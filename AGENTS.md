@@ -43,10 +43,11 @@ npm run build
 npm run dev
 ```
 
-Headless test suites need no approval. Ask before a headed full suite the user has
-not asked for, and name the test type (headless or headed) whenever a run is
-mentioned. For a visual
-change, inspect it in a dedicated headed browser and close that browser after.
+While iterating, run only the headless tests for the code you touched
+(`node --test test/<file>.test.mjs`). Ask the user before running the full
+`npm test` suite or any full browser suite, and name the test type (headless or
+headed) whenever a run is mentioned. For a visual change, inspect it in a
+dedicated headed browser and close that browser after.
 
 ## Change discipline
 
@@ -56,4 +57,6 @@ change, inspect it in a dedicated headed browser and close that browser after.
 - Keep vertical datum and surface type in elevation provenance.
 - Keep attribution visible and update data notices when adding a source.
 - Do not commit generated `web/vendor/` or `web/city-config.generated.js`.
-- Do not commit, push, publish or deploy unless explicitly requested.
+- Commit your own finished work locally once its tests pass, staging only your
+  files (`git commit -- <your files>`). Do not push, publish or deploy unless
+  explicitly requested.
