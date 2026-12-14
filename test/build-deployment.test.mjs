@@ -8,6 +8,19 @@ import test from 'node:test';
 
 const run = promisify(execFile);
 
+test('the installed and locked Station3D versions match the exact planner tag', async () => {
+    const readJson = async url => JSON.parse(await readFile(url, 'utf8'));
+    const [planner, lock, engine] = await Promise.all([
+        readJson(new URL('../package.json', import.meta.url)),
+        readJson(new URL('../package-lock.json', import.meta.url)),
+        readJson(new URL(import.meta.resolve('station3d/package.json'))),
+    ]);
+    const pin = planner.dependencies.station3d;
+    assert.equal(pin, `github:Poglavar/station3d#v${engine.version}`);
+    assert.equal(lock.packages[''].dependencies.station3d, pin);
+    assert.equal(lock.packages['node_modules/station3d'].version, engine.version);
+});
+
 test('Zagreb deployment build emits branded metadata and isolated asset base', async () => {
     const output = await mkdtemp(join(tmpdir(), 'utp-build-'));
     try {
