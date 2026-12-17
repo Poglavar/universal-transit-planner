@@ -4943,7 +4943,8 @@ function showDepotPopup(station, placement) {
                     const depotOffset = lineProfile
                         ? getOffsetOnLine(L.latLng(station.latlng[0], station.latlng[1]), lineProfile)
                         : 0;
-                    addTrainToLine(line, depotOffset || 0);
+                    // The author's own change of the fleet is a change of the proposal: Save must open.
+                    if (addTrainToLine(line, depotOffset || 0)) markProjectDirty();
                     refreshDepotPopup(station, side);
                     attachDepotLineRowListeners(el);
                 }
@@ -10934,7 +10935,7 @@ function attachSelectionHandlers(root) {
             if (rejectProjectMutation()) return;
             if (selectedObject?.type !== 'line') return;
             const line = selectedObject.ref;
-            addTrainToLine(line);
+            if (addTrainToLine(line)) markProjectDirty();
             renderSelectionSheet();
         } else if (btn.classList.contains('sel-popup-btn-delete')) {
             if (rejectProjectMutation()) return;
@@ -10954,7 +10955,9 @@ function attachSelectionHandlers(root) {
             } else if (selectedObject.type === 'train') {
                 const { train, line } = selectedObject.ref;
                 deselectObject();
+                const trainsBefore = (line.trains || []).length;
                 removeTrainFromLine(line, train);
+                if ((line.trains || []).length < trainsBefore) markProjectDirty();
             } else if (selectedObject.type === 'transferLink') {
                 const linkId = selectedObject.id;
                 deselectObject();
