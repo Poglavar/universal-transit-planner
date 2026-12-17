@@ -843,65 +843,6 @@ if (window.visualViewport) {
 syncViewportChrome();
 syncSidebarForViewport(true);
 
-// ─── Swipe-to-close for mobile selection sheet ────────────────────────────
-(function initSheetSwipe() {
-    let startY = 0;
-    let currentTranslateY = 0;
-    let dragging = false;
-
-    selectionSheet.addEventListener('touchstart', function(e) {
-        if (!mobileSidebarMedia.matches || currentMode === 'edit') return;
-        if (selectionSheet.scrollTop > 0) return;
-        // A touch on the elevation-profile canvas is a PVI drag, not a
-        // swipe-to-dismiss — dragging a point downward must not close the sheet.
-        if (e.target.closest?.('.sel-profile-canvas')) return;
-        startY = e.touches[0].clientY;
-        currentTranslateY = 0;
-    }, { passive: true });
-
-    selectionSheet.addEventListener('touchmove', function(e) {
-        if (!startY) return;
-        const deltaY = e.touches[0].clientY - startY;
-
-        if (!dragging) {
-            if (deltaY > 0 && selectionSheet.scrollTop <= 0) {
-                dragging = true;
-                selectionSheet.classList.add('dragging');
-            } else {
-                return;
-            }
-        }
-
-        if (dragging) {
-            e.preventDefault();
-            currentTranslateY = Math.max(0, deltaY);
-            selectionSheet.style.transform = `translateY(${currentTranslateY}px)`;
-        }
-    }, { passive: false });
-
-    selectionSheet.addEventListener('touchend', function() {
-        if (dragging) {
-            selectionSheet.classList.remove('dragging');
-            if (currentTranslateY > 80) {
-                selectionSheet.style.transition = 'transform 0.2s ease-out';
-                selectionSheet.style.transform = 'translateY(100%)';
-                setTimeout(() => {
-                    selectionSheet.style.transform = '';
-                    selectionSheet.style.transition = '';
-                    deselectObject();
-                }, 200);
-            } else {
-                selectionSheet.style.transition = 'transform 0.15s ease-out';
-                selectionSheet.style.transform = '';
-                setTimeout(() => { selectionSheet.style.transition = ''; }, 150);
-            }
-        }
-        startY = 0;
-        dragging = false;
-        currentTranslateY = 0;
-    }, { passive: true });
-})();
-
 function parseWalkTimeValue(value) {
     const parsed = String(parseInt(value, 10));
     return ALLOWED_WALK_TIME_VALUES.has(parsed) ? parsed : null;
@@ -3557,6 +3498,7 @@ function askConfirm(message, { title = 'Potvrda', confirmLabel = 'Potvrdi', canc
     const titleEl = document.getElementById('confirmModalTitle');
     const okButton = document.getElementById('confirmModalOk');
     const cancelButton = document.getElementById('confirmModalCancel');
+    const closeButton = document.getElementById('confirmModalClose');
     titleEl.textContent = title;
     messageEl.textContent = message;
     okButton.textContent = confirmLabel;
@@ -3569,6 +3511,7 @@ function askConfirm(message, { title = 'Potvrda', confirmLabel = 'Potvrdi', canc
             modal.classList.add('hidden');
             okButton.onclick = null;
             cancelButton.onclick = null;
+            closeButton.onclick = null;
             modal.onclick = null;
             document.removeEventListener('keydown', onKeyDown, true);
             resolve(answer);
@@ -3579,6 +3522,7 @@ function askConfirm(message, { title = 'Potvrda', confirmLabel = 'Potvrdi', canc
         };
         okButton.onclick = () => finish(true);
         cancelButton.onclick = () => finish(false);
+        closeButton.onclick = () => finish(false);
         modal.onclick = (event) => { if (event.target === modal) finish(false); };
         document.addEventListener('keydown', onKeyDown, true);
     });
@@ -4989,10 +4933,12 @@ function showDepotPopup(station, placement) {
             const deleteBtn = e.target.closest('.depot-popup-delete-line');
             if (deleteBtn) {
                 const lineId = Number(deleteBtn.dataset.lineId);
-                removeLineHighlight();
-                deleteLine(lineId);
-                refreshDepotPopup(station, side);
-                attachDepotLineRowListeners(el);
+                void requestDeleteLine(lineId).then((deleted) => {
+                    if (!deleted) return;
+                    removeLineHighlight();
+                    refreshDepotPopup(station, side);
+                    attachDepotLineRowListeners(el);
+                });
                 return;
             }
 
@@ -5114,7 +5060,7 @@ function showNextStationPicker() {
         const name = getStationDisplayName(candidate.station);
         buttonsHTML += `<button class="line-picker-btn" data-station-id="${candidate.station.id}" data-via-tracks="${candidate.viaTrackIds.join(',')}">${escapeHtml(name)}</button>`;
     }
-    buttonsHTML += `<button class="line-picker-finish">Zavrsi liniju</button>`;
+    buttonsHTML += `<button class="line-picker-finish">Završi liniju</button>`;
     buttonsHTML += `<button class="line-picker-cancel">Prekini</button>`;
 
     // Picker stays at depot until a station beyond depot is added, then follows last-added station
@@ -8593,6 +8539,9 @@ function offerRailConnectionChoice(train, line, arrivalDirection, terminusOffset
         train.atTerminus = true;
     };
     railConnectionChoices.appendChild(turnButton);
+    // The header's × turns back too: closing without a choice must not leave
+    // the train waiting for good.
+    document.getElementById('railConnectionChoiceClose').onclick = () => turnButton.click();
 
     for (const choice of choices) {
         const target = choice.port;
@@ -9325,7 +9274,7 @@ function createRailStationsLayer(stations) {
         stations,
         'rail-station-marker',
         '<span class="rail-station-marker-diamond"></span>',
-        'Postojeca zeljeznicka stanica'
+        'Postojeća željeznička stanica'
     );
 }
 
@@ -9334,7 +9283,7 @@ function createTramStopsLayer(stops) {
         stops,
         'tram-stop-marker',
         '<span class="tram-stop-marker-dot"></span>',
-        'Postojeca tramvajska stanica'
+        'Postojeća tramvajska stanica'
     );
 }
 
@@ -10529,6 +10478,50 @@ function refreshTrackStationLevels(track) {
 }
 
 
+// Deleting asks first, naming what goes with the object. A deletion that a
+// line blocks is refused straight away by the delete itself, with nothing to
+// confirm.
+function confirmDeletion(kind, facts) {
+    const prompt = window.__deleteConfirmation.deletionPrompt(kind, facts, I18N.t);
+    return askConfirm(prompt.message, {
+        title: prompt.title, confirmLabel: prompt.confirmLabel, cancelLabel: I18N.t('cancel'),
+    });
+}
+
+async function requestDeleteTrack(trackId) {
+    const track = project.tracks.find(t => t.id === trackId);
+    if (!track || rejectProjectMutation()) return;
+    const blocked = project.lines.some(l => lineUsesTrack(l, trackId));
+    if (!blocked && !(await confirmDeletion('track', {
+        name: I18N.t('trackName', { id: track.id }),
+        lengthKm: track.lengthKm,
+        stationCount: project.stations.filter(s => s.trackId === trackId).length,
+    }))) return;
+    deleteTrack(trackId);
+}
+
+async function requestRemoveStation(stationId) {
+    const station = _stationById.get(stationId);
+    if (!station || rejectProjectMutation()) return;
+    const blocked = station.lineId != null && project.lines.some(l => l.id === station.lineId);
+    if (!blocked && !(await confirmDeletion('station', {
+        name: getStationDisplayName(station),
+        depot: station.stationType === 'depot',
+    }))) return;
+    removeStation(stationId);
+}
+
+async function requestDeleteLine(lineId) {
+    const line = project.lines.find(l => l.id === lineId);
+    if (!line || rejectProjectMutation()) return false;
+    if (!(await confirmDeletion('line', {
+        name: I18N.t('lineName', { number: line.number || line.id }),
+        trainCount: (line.trains || []).length,
+    }))) return false;
+    deleteLine(lineId);
+    return true;
+}
+
 function deleteTrack(trackId) {
     if (rejectProjectMutation()) return;
     const idx = project.tracks.findIndex(t => t.id === trackId);
@@ -10649,8 +10642,25 @@ function formatTrackElectrificationLength(lengthM) {
     return `${km < 10 ? km.toFixed(2) : km.toFixed(1)} km`;
 }
 
+// The network's default stands in for a route with no electrification of its
+// own (the electrification editor colours it the same way); null when it
+// does not apply.
+function trackElectrificationNetworkDefault(track) {
+    if ((track?.electrificationSegments || []).length > 0) return null;
+    const api = window.__trackElectrification;
+    const resolved = api.resolve(track, {
+        trackMode: api.trackModeFor(track),
+        networkDefault: CITY_CONFIG.trackDefaults?.[api.trackModeFor(track)],
+        provenance: 'authored',
+    });
+    return resolved.provenance === 'network-default' ? resolved : null;
+}
+
 function trackElectrificationSummaryLabel(track) {
-    const summary = trackElectrificationSummary(track);
+    const assumed = trackElectrificationNetworkDefault(track);
+    const summary = assumed
+        ? { status: assumed.status, totalM: Number(track.lengthKm) * 1000 }
+        : trackElectrificationSummary(track);
     if (summary.status === 'overhead') {
         return `Kontaktni vod · ${formatTrackElectrificationLength(summary.totalM)}`;
     }
@@ -10663,23 +10673,25 @@ function trackElectrificationSummaryLabel(track) {
         + `${formatTrackElectrificationLength(summary.totalM)} elektrificirano`;
 }
 
-function trackElectrificationSourceLabel(track) {
-    const sources = [...new Set((track?.electrificationSegments || [])
-        .map(segment => String(segment?.source || '').trim())
-        .filter(Boolean))];
-    if (sources.length > 1) return 'Mješoviti izvori';
-    if (CITY_CONFIG.sourceLabels?.[sources[0]]) return CITY_CONFIG.sourceLabels[sources[0]];
-    if (sources[0] === 'osm') return 'OSM';
-    if (sources[0] === 'authored') return 'Autorski podatak';
-    if (sources[0] === 'unknown') return 'Nepoznato';
-    if (sources.length === 1) return sources[0];
-    const api = window.__trackElectrification;
-    const resolved = api.resolve(track, {
-        trackMode: api.trackModeFor(track),
-        networkDefault: CITY_CONFIG.trackDefaults?.[api.trackModeFor(track)],
-        provenance: 'authored',
-    });
-    return api.provenanceLabelHr(resolved.provenance);
+// Where the electrification value comes from, as a small note under it:
+// "pretpostavka za mrežu" for the network's default, "izvor: …" for outside
+// data, nothing for what the user set (or an unknown value).
+function trackElectrificationProvenanceNoteHTML(track) {
+    let note = '';
+    if (trackElectrificationNetworkDefault(track)) {
+        note = I18N.t('electrificationAssumed');
+    } else if (trackElectrificationSummary(track).status !== 'unknown') {
+        const sources = [...new Set((track?.electrificationSegments || [])
+            .map(segment => String(segment?.source || '').trim())
+            .filter(Boolean))];
+        if (sources.length > 1) {
+            note = I18N.t('electrificationSource', { source: I18N.t('electrificationMixedSources') });
+        } else if (sources.length === 1) {
+            const named = CITY_CONFIG.sourceLabels?.[sources[0]] || (sources[0] === 'osm' ? 'OSM' : null);
+            if (named) note = I18N.t('electrificationSource', { source: named });
+        }
+    }
+    return note ? `<span class="sel-value-note">${escapeHtml(note)}</span>` : '';
 }
 
 function applyTrackElectrificationRange(track, fromM, toM) {
@@ -10848,6 +10860,7 @@ function startTrackElectrificationEditor(track) {
 // Builds the inner HTML for the shared selection bottom sheet.
 function buildSelectionHTML(type, ref) {
     let titleText, isEditable, detailsHTML, showDelete, extraActionsHTML = '', trailingActionsHTML = '';
+    let gridActions = false;   // a route's 2×2: [Uredi][Ukloni] / [Nastavi od početka][Nastavi od kraja]
 
     if (type === 'track') {
         const track = ref;
@@ -10878,15 +10891,16 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row"><span class="sel-label">Stanica:</span><span class="sel-value">${stationCount}</span></div>
             <div class="sel-row"><span class="sel-label">Linije:</span><span class="sel-value">${linesLabel}</span></div>
             <div class="sel-row"><span class="sel-label">Visinski profil:</span><span class="sel-value">${vpSummary}</span></div>
-            <div class="sel-row"><span class="sel-label">Elektrifikacija:</span><span class="sel-value">${trackElectrificationSummaryLabel(track)}</span></div>
-            <div class="sel-row"><span class="sel-label">Izvor:</span><span class="sel-value">${escapeHtml(trackElectrificationSourceLabel(track))}</span></div>
+            <div class="sel-row"><span class="sel-label">Elektrifikacija:</span><span class="sel-value">${trackElectrificationSummaryLabel(track)}${trackElectrificationProvenanceNoteHTML(track)}</span></div>
             ${vpViolationHTML}
         `;
         // Geometry work starts from the route itself: edit its nodes, or carry
         // it on from a free end, without hunting for the map tools first. Not
         // while a route is being drawn: either would end that drawing.
         if (projectLifecyclePolicy().canEdit && currentMode !== 'drawLine') {
+            gridActions = true;
             extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-edit-track" type="button">${I18N.t('trackEdit')}</button>`;
+            extraActionsHTML += selectionDeleteButtonHTML();
             const lastIndex = track.latlngs.length - 1;
             if (isTrackEndpointFree(track, 0)) {
                 extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-extend" type="button" data-endpoint="start">${I18N.t('trackExtendStart')}</button>`;
@@ -10895,7 +10909,7 @@ function buildSelectionHTML(type, ref) {
                 extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-extend" type="button" data-endpoint="end">${I18N.t('trackExtendEnd')}</button>`;
             }
         }
-        showDelete = true;
+        showDelete = !gridActions;
     } else if (type === 'line') {
         const line = ref;
         titleText = `Linija ${line.number || line.id}`;
@@ -11065,17 +11079,28 @@ function buildSelectionHTML(type, ref) {
 
     const editableClass = isEditable ? ' is-editable' : '';
     const editableAttrs = isEditable ? ' role="button" tabindex="0" title="Kliknite za promjenu imena stanice"' : '';
+    // The shared popup header (transit.css, "Popup chrome"): the title, then
+    // – (minimise to the corner chip) and ×.
     return `<div class="sel-popup-inner">
-        <div class="sel-popup-title${editableClass}"${editableAttrs}>${escapeHtml(titleText)}</div>
-        ${isEditable ? '<input class="sel-popup-title-input hidden" type="text" maxlength="120">' : ''}
+        <div class="popup-header">
+            <div class="popup-title sel-popup-title${editableClass}"${editableAttrs}>${escapeHtml(titleText)}</div>
+            ${isEditable ? '<input class="popup-title sel-popup-title-input hidden" type="text" maxlength="120">' : ''}
+            <div class="popup-controls">
+                <button class="popup-icon-btn popup-minimize" type="button" aria-label="${I18N.t('panelMinimize')}" title="${I18N.t('panelMinimize')}">–</button>
+                <button class="popup-icon-btn popup-close" type="button" aria-label="${I18N.t('panelClose')}" title="${I18N.t('panelClose')}">×</button>
+            </div>
+        </div>
         <div class="sel-popup-details">${detailsHTML}</div>
-        <div class="sel-popup-actions">
+        <div class="sel-popup-actions${gridActions ? ' is-grid' : ''}">
             ${extraActionsHTML}
-            ${showDelete ? '<button class="sel-popup-btn sel-popup-btn-delete" type="button">Ukloni</button>' : ''}
-            <button class="sel-popup-btn sel-popup-btn-neutral" type="button">Zatvori</button>
             ${trailingActionsHTML}
+            ${showDelete ? selectionDeleteButtonHTML() : ''}
         </div>
     </div>`;
+}
+
+function selectionDeleteButtonHTML() {
+    return `<button class="sel-popup-btn sel-popup-btn-delete" type="button">${I18N.t('remove')}</button>`;
 }
 
 // Attaches delegated event handlers to a popup or sheet root element.
@@ -11188,18 +11213,14 @@ function attachSelectionHandlers(root) {
         } else if (btn.classList.contains('sel-popup-btn-delete')) {
             if (rejectProjectMutation()) return;
             if (!selectedObject) return;
+            // Routes, stations and lines ask first; the panel stays open
+            // behind the question and closes once the object is gone.
             if (selectedObject.type === 'track') {
-                const trackId = selectedObject.id;
-                deselectObject();
-                deleteTrack(trackId);
+                requestDeleteTrack(selectedObject.id);
             } else if (selectedObject.type === 'line') {
-                const lineId = selectedObject.id;
-                deselectObject();
-                deleteLine(lineId);
+                requestDeleteLine(selectedObject.id);
             } else if (selectedObject.type === 'station') {
-                const stationId = selectedObject.id;
-                deselectObject();
-                removeStation(stationId);
+                requestRemoveStation(selectedObject.id);
             } else if (selectedObject.type === 'train') {
                 const { train, line } = selectedObject.ref;
                 deselectObject();
@@ -11250,8 +11271,11 @@ function attachSelectionHandlers(root) {
                 deselectObject();
                 startLineBuildingMode(station);
             }
-        } else if (btn.classList.contains('sel-popup-btn-neutral')) {
+        } else if (btn.classList.contains('popup-close')) {
             deselectObject();
+        } else if (btn.classList.contains('popup-minimize')) {
+            selectionSheetCollapsed = true;
+            renderSelectionSheet();
         }
     }, listenerOptions);
 
@@ -11360,22 +11384,8 @@ function renderSelectionSheet() {
         selectionSheetCollapsed = false;
     }
     selectionSheet.innerHTML = buildSelectionHTML(selectedObject.type, selectedObject.ref);
-    const titleEl = selectionSheet.querySelector('.sel-title, h3, strong');
+    const titleEl = selectionSheet.querySelector('.sel-popup-title, h3, strong');
     selectionSheet.dataset.chipTitle = (titleEl?.textContent || '').trim() || 'ⓘ Info';
-    const collapseBtn = document.createElement('button');
-    collapseBtn.type = 'button';
-    collapseBtn.className = 'selection-sheet-collapse';
-    collapseBtn.setAttribute('aria-label', 'Sažmi panel');
-    // SVG avoids the font-dependent baseline of "⌄", which sat visibly high
-    // even inside a flex-centred button.
-    collapseBtn.innerHTML = '<svg viewBox="0 0 16 10" aria-hidden="true">'
-        + '<path d="M2 2l6 6 6-6" fill="none" stroke="currentColor" '
-        + 'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    collapseBtn.onclick = () => {
-        selectionSheetCollapsed = true;
-        renderSelectionSheet();
-    };
-    selectionSheet.prepend(collapseBtn);
     selectionSheet.classList.toggle('hidden', selectionSheetCollapsed);
     selectionSheet.setAttribute('aria-label', 'Odabrani objekt');
     attachSelectionHandlers(selectionSheet);
@@ -14941,7 +14951,7 @@ function updateTracksListUI() {
         btn.onclick = (e) => {
             e.stopPropagation();
             if (blockSidebarRouteActionDuringEdit()) return;
-            deleteTrack(parseInt(btn.dataset.delTrackId));
+            requestDeleteTrack(parseInt(btn.dataset.delTrackId));
         };
     });
 
@@ -15003,7 +15013,7 @@ function updateRoutesListUI() {
         btn.onclick = (e) => {
             e.stopPropagation();
             if (blockSidebarRouteActionDuringEdit()) return;
-            deleteLine(parseInt(btn.dataset.delLineId));
+            requestDeleteLine(parseInt(btn.dataset.delLineId));
         };
     });
 }
@@ -15476,6 +15486,10 @@ infoModal.onclick = (e) => { if (e.target === infoModal) closeInfoModal(); };
 openGameLogBtn.onclick = () => openGameLog();
 if (openChainageBtn) openChainageBtn.onclick = () => openChainageDialog();
 closeGameLogBtn.onclick = () => closeGameLog();
+// The shared header's × does what Esc does (transit.css, "Popup chrome").
+document.getElementById('sharePopupClose').onclick = () => closeSharePopup();
+document.getElementById('saveModalClose').onclick = () => saveModal.classList.add('hidden');
+document.getElementById('discardDraftClose').onclick = () => closeDiscardDraftModal();
 clearGameLogBtn.onclick = () => { gameLog.length = 0; renderGameLog(); };
 gameLogModal.onclick = (e) => { if (e.target === gameLogModal) closeGameLog(); };
 document.getElementById('closeCivilObjects').onclick = () => closeCivilObjectsPanel();
@@ -15539,6 +15553,10 @@ document.addEventListener('keydown', (e) => {
         }
         if (!infoModal.classList.contains('hidden')) {
             closeInfoModal();
+            return;
+        }
+        if (!gameLogModal.classList.contains('hidden')) {
+            closeGameLog();
             return;
         }
         if (routeGaugePickerOpen) {

@@ -115,14 +115,12 @@
     box-sizing: border-box;
 }
 .civil-objects-panel.hidden { display: none; }
-.civil-objects-panel-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex: 0 0 auto;
-}
+/* Laid out by the shared .popup-header (transit.css). */
+.civil-objects-panel-header { flex: 0 0 auto; }
 .civil-objects-panel-header h3 { margin: 0; font-size: 1rem; }
+/* With the sidebar closed its ☰ floats over the top-right corner: keep the
+   panel's × clear of it. */
+body:not(.sidebar-open) .civil-objects-panel-header { padding-right: 48px; }
 .civil-objects-hint {
     margin: 4px 0 8px;
     color: #6b7280;

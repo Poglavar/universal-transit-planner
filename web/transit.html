@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261217-3"></script>
+    <script src="i18n.js?v=20261217-4"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
     <meta name="description"
@@ -37,8 +37,8 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261217-3">
-    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20260731-1">
+    <link rel="stylesheet" href="transit.css?v=20261217-4">
+    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261217-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
          a 3D deep link shows the loading curtain below as soon as transit.js runs, long
          before the loader at the end of <body> would add them, and the unstyled curtain
@@ -191,17 +191,6 @@
             <div class="line-controls-hint">Cijena za površinu; visinu trase uređujete u visinskom profilu odabrane trase.</div>
         </div>
 
-        <!-- Selection info panel (shown when a map object is clicked) -->
-        <div id="selectionPanel" class="hidden">
-            <button id="selectionTitle" class="selection-title-button" type="button"></button>
-            <input id="selectionTitleInput" class="selection-title-input hidden" type="text" maxlength="120">
-            <div id="selectionDetails"></div>
-            <div class="selection-actions">
-                <button id="selectionDelete" class="selection-delete-btn" type="button">Obri&scaron;i</button>
-                <button id="selectionDeselect" class="selection-deselect-btn" type="button">Zatvori</button>
-            </div>
-        </div>
-
         <!-- Catchment stats for single point -->
         <div id="catchmentStats" class="hidden">
             <h3>Doseg pješaka</h3>
@@ -269,7 +258,11 @@
                     aria-controls="sharePopup">Podijeli</button>
             </div>
             <div id="sharePopup" class="share-popup hidden" role="dialog" aria-modal="false"
-                aria-label="Podijeli projekt">
+                aria-labelledby="sharePopupTitle">
+                <div class="popup-header">
+                    <h3 id="sharePopupTitle" class="popup-title">Podijeli projekt</h3>
+                    <div class="popup-controls"><button id="sharePopupClose" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori" title="Zatvori">&times;</button></div>
+                </div>
                 <label class="share-popup-label" for="shareLink">Link na projekt:</label>
                 <div class="share-popup-row">
                     <input type="text" id="shareLink" readonly class="share-link-input">
@@ -297,8 +290,11 @@
 
     <!-- Save modal -->
     <div id="saveModal" class="modal-overlay hidden">
-        <div class="modal">
-            <h3>Spremi projekt</h3>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
+            <div class="popup-header">
+                <h3 id="saveModalTitle">Spremi projekt</h3>
+                <div class="popup-controls"><button id="saveModalClose" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori" title="Zatvori">&times;</button></div>
+            </div>
             <label for="authorInput">Naziv projekta:</label>
             <input type="text" id="authorInput" maxlength="100" placeholder="e.g. Central metro" autofocus>
             <p id="saveModalError" class="modal-error hidden"></p>
@@ -311,7 +307,10 @@
 
     <div id="discardDraftModal" class="modal-overlay hidden">
         <div class="modal" role="dialog" aria-modal="true" aria-labelledby="discardDraftTitle">
-            <h3 id="discardDraftTitle"></h3>
+            <div class="popup-header">
+                <h3 id="discardDraftTitle"></h3>
+                <div class="popup-controls"><button id="discardDraftClose" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori" title="Zatvori">&times;</button></div>
+            </div>
             <p id="discardDraftMessage" class="modal-message"></p>
             <div class="modal-buttons">
                 <button id="discardDraftCancel" class="modal-btn-cancel" type="button"></button>
@@ -323,10 +322,9 @@
 
     <div id="infoModal" class="modal-overlay hidden">
         <div class="modal info-modal" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
-            <div class="info-modal-header">
+            <div class="popup-header">
                 <h3 id="infoModalTitle">Info i upute</h3>
-                <button id="closeInfoModal" class="info-close-btn" type="button"
-                    aria-label="Zatvori info prozor">&times;</button>
+                <div class="popup-controls"><button id="closeInfoModal" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori info prozor" title="Zatvori">&times;</button></div>
             </div>
 
             <div class="info-modal-content"></div>
@@ -356,10 +354,9 @@
 
     <div id="gameLogModal" class="modal-overlay hidden">
         <div class="modal info-modal game-log-modal" role="dialog" aria-modal="true" aria-labelledby="gameLogTitle">
-            <div class="info-modal-header">
+            <div class="popup-header">
                 <h3 id="gameLogTitle">Dnevnik sesije</h3>
-                <button id="closeGameLog" class="info-close-btn" type="button"
-                    aria-label="Zatvori dnevnik">&times;</button>
+                <div class="popup-controls"><button id="closeGameLog" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori dnevnik" title="Zatvori">&times;</button></div>
             </div>
             <div id="gameLogContent" class="game-log-content"></div>
             <div class="game-log-actions">
@@ -373,10 +370,9 @@
          than a dialog so the map stays visible and a row can point at it.
          Opened by the 📋 in the elevation strip's header; populated by transit.js. -->
     <aside id="civilObjectsPanel" class="civil-objects-panel hidden" aria-labelledby="civilObjectsTitle">
-        <div class="civil-objects-panel-header">
+        <div class="civil-objects-panel-header popup-header">
             <h3 id="civilObjectsTitle">Objekti na mreži</h3>
-            <button id="closeCivilObjects" class="info-close-btn" type="button"
-                aria-label="Zatvori popis objekata">&times;</button>
+            <div class="popup-controls"><button id="closeCivilObjects" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori popis objekata" title="Zatvori">&times;</button></div>
         </div>
         <p class="civil-objects-hint">Kliknite zaglavlje stupca za sortiranje, a redak da ga
             pokažete na karti.</p>
@@ -388,8 +384,9 @@
     <div id="confirmModal" class="modal-overlay hidden">
         <div class="modal info-modal confirm-modal" role="dialog" aria-modal="true"
             aria-labelledby="confirmModalTitle">
-            <div class="info-modal-header">
+            <div class="popup-header">
                 <h3 id="confirmModalTitle">Potvrda</h3>
+                <div class="popup-controls"><button id="confirmModalClose" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori" title="Zatvori">&times;</button></div>
             </div>
             <p id="confirmModalMessage" class="confirm-modal-message"></p>
             <div class="confirm-modal-actions">
@@ -449,8 +446,11 @@
             </div>
         </div>
         <div class="elevation-dock-settings hidden">
-            <button class="elevation-dock-settings-close" type="button"
-                aria-label="Zatvori postavke" title="Zatvori postavke">&times;</button>
+            <div class="popup-header">
+                <h3 class="popup-title elevation-dock-settings-title">Lijepljenje visina</h3>
+                <div class="popup-controls"><button class="popup-icon-btn popup-close elevation-dock-settings-close" type="button"
+                    aria-label="Zatvori postavke" title="Zatvori">&times;</button></div>
+            </div>
             <label>Vijadukt: <input type="number" class="snap-over-input" min="1" max="30" step="0.5"> m iznad terena</label>
             <label>Tunel: <input type="number" class="snap-under-input" min="1" max="30" step="0.5"> m ispod terena</label>
             <div class="elevation-dock-settings-hint">
@@ -539,7 +539,10 @@
     <div id="railConnectionChoiceModal" class="modal-overlay hidden">
         <div class="modal rail-connection-choice" role="dialog" aria-modal="true"
             aria-labelledby="railConnectionChoiceTitle">
-            <h3 id="railConnectionChoiceTitle">Kraj linije</h3>
+            <div class="popup-header">
+                <h3 id="railConnectionChoiceTitle">Kraj linije</h3>
+                <div class="popup-controls"><button id="railConnectionChoiceClose" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori: okreni se i vrati" title="Zatvori">&times;</button></div>
+            </div>
             <p>Odaberite nastavak vožnje.</p>
             <div id="railConnectionChoices" class="rail-connection-choices"></div>
         </div>
@@ -569,7 +572,7 @@
     <script src="location-registry.js"></script>
     <script src="planner-location-context.js?v=20260813-1"></script>
     <!-- Pure OSM/authored electrification resolver shared with the map and 3D world. -->
-    <script src="track-electrification.js?v=20261217-1"></script>
+    <script src="track-electrification.js?v=20261217-2"></script>
     <script src="track-topology.js?v=20260919-1"></script>
     <!-- window.__railReferenceProjects: clipped reference-rail context shared
          by the map and 3D/simulation views. -->
@@ -583,6 +586,7 @@
     <script src="route-edit-midpoints.js?v=20261217-1"></script>
     <script src="route-edit.js?v=20261217-4"></script>
     <script src="work-bar-state.js?v=20261217-4"></script>
+    <script src="delete-confirmation.js?v=20261217-1"></script>
     <script src="work-bar.js?v=20261217-4"></script>
     <script src="route-direction.js?v=20260716-1"></script>
     <!-- Namespaced planner-grade globals for transit.js: __plannerGrade (solver),
@@ -621,7 +625,7 @@
     <script src="terrain-map-layer.js?v=20260802-1"></script>
     <script src="relief-viewer-link.js?v=20260803-1"></script>
     <script src="station3d-deeplink.js?v=20260904-1"></script>
-    <script src="transit.js?v=20261217-6"></script>
+    <script src="transit.js?v=20261217-7"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->

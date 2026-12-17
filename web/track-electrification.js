@@ -21,12 +21,6 @@
         [STATUS.UNKNOWN]: 'Nepoznato',
     });
 
-    const PROVENANCE_LABELS_HR = Object.freeze({
-        osm: 'OSM',
-        authored: 'Autorski podatak',
-        'network-default': 'Pretpostavljeno prema zadanoj vrijednosti mreže',
-    });
-
     const MAP_STYLES = Object.freeze({
         [STATUS.OVERHEAD]: Object.freeze({ color: '#06b6d4', dashArray: null }),
         [STATUS.CONDUCTOR_RAIL]: Object.freeze({ color: '#f59e0b', dashArray: '10 5' }),
@@ -448,10 +442,6 @@
         return STATUS_LABELS_HR[status] || STATUS_LABELS_HR[STATUS.UNKNOWN];
     }
 
-    function provenanceLabelHr(provenance) {
-        return PROVENANCE_LABELS_HR[provenance] || PROVENANCE_LABELS_HR.osm;
-    }
-
     function mapStyle(status) {
         return MAP_STYLES[status] || MAP_STYLES[STATUS.UNKNOWN];
     }
@@ -459,7 +449,6 @@
     return Object.freeze({
         STATUS,
         STATUS_LABELS_HR,
-        PROVENANCE_LABELS_HR,
         MAP_STYLES,
         parseFiniteMeasurement,
         explicitStatus,
@@ -480,7 +469,6 @@
         fieldsForAuthoredChoice,
         shouldRenderOverhead,
         statusLabelHr,
-        provenanceLabelHr,
         mapStyle,
     });
 }));

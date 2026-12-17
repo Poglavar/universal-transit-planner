@@ -1058,33 +1058,47 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
     flex-direction: column;
 }
 
-.info-modal-header {
+/* Popup chrome: every dialog and panel has one header, its title and then,
+   at the top right, – (minimise, where a panel can be) and ×. × does what
+   Esc does. */
+.popup-header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     margin-bottom: 8px;
 }
-
-.info-modal-header h3 {
+.popup-header > h3,
+.popup-header > .popup-title {
+    flex: 1;
+    min-width: 0;
     margin: 0;
 }
-
-.info-close-btn {
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    margin-top: 0;
+.popup-controls {
+    display: flex;
+    flex-shrink: 0;
+    gap: 4px;
+    margin-left: auto;
+}
+.popup-icon-btn {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    margin: 0;
     padding: 0;
-    font-size: 1.4rem;
-    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 400 20px/1 system-ui, sans-serif;
     background: #eef2f7;
     color: #334155;
     border: 1px solid #d3dce6;
+    border-radius: 6px;
+    cursor: pointer;
 }
-
-.info-close-btn:hover:not(:disabled) {
-    background: #e2e8f0;
+.popup-icon-btn:hover:not(:disabled) { background: #e2e8f0; }
+.popup-icon-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@media (pointer: coarse) {
+    .popup-icon-btn { width: 40px; min-width: 40px; height: 40px; }
 }
 
 .info-modal-content {
@@ -1381,43 +1395,6 @@ body.is-exporting #saveModal {
     transform: scale(1);
 }
 
-/* --- Legacy sidebar selection panel (kept hidden; replaced by bottom panel) --- */
-#selectionPanel { display: none !important; }
-.selection-title-button {
-    display: block;
-    width: 100%;
-    margin: 0 0 6px 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: #0b5ed7;
-    font-size: 0.95rem;
-    font-weight: 700;
-    text-align: left;
-    cursor: default;
-}
-.selection-title-button.is-editable { cursor: text; }
-.selection-title-input {
-    width: 100%;
-    margin: 0 0 8px 0;
-    padding: 8px 10px;
-    border: 1px solid rgba(15, 23, 42, 0.18);
-    border-radius: 6px;
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: #0b5ed7;
-    background: #fff;
-}
-#selectionDetails { font-size: 0.85rem; color: #333; line-height: 1.5; }
-#selectionDetails .sel-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
-#selectionDetails .sel-label { color: #555; }
-#selectionDetails .sel-value { font-weight: bold; }
-#selectionDetails .sel-catchment-group {
-    border: 2px solid #1e293b;
-    border-radius: 6px;
-    padding: 4px 8px;
-    margin: 4px 0;
-}
 /* --- Depot map popup --- */
 .depot-popup-icon { background: transparent; border: 0; }
 .depot-popup {
@@ -1579,6 +1556,8 @@ body.is-exporting #saveModal {
 }
 .sel-popup-title-input.hidden { display: none; }
 .sel-popup-details { font-size: 0.82rem; color: #333; line-height: 1.5; }
+/* Where a value comes from ("pretpostavka za mrežu", "izvor: OSM"), under it. */
+.sel-value-note { display: block; font-size: 0.74rem; font-weight: 400; color: #64748b; text-align: right; }
 .sel-popup-details .sel-row { display: flex; justify-content: space-between; margin-bottom: 2px; gap: 12px; }
 .sel-popup-details .sel-label { color: #555; }
 .sel-popup-details .sel-value { font-weight: bold; }
@@ -1758,29 +1737,12 @@ body.is-exporting #saveModal {
     border: 1px solid #cbd5e1;
     border-radius: 8px;
     box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
-    padding: 10px 42px 10px 12px;
+    padding: 10px 12px;
     font-size: 0.8rem;
     color: #223;
 }
-.elevation-dock .elevation-dock-settings-close {
-    position: absolute;
-    top: 5px;
-    right: 6px;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: #64748b;
-    font-size: 20px;
-    line-height: 24px;
-    cursor: pointer;
-}
-.elevation-dock .elevation-dock-settings-close:hover {
-    background: #e2e8f0;
-    color: #0f172a;
-}
+.elevation-dock .elevation-dock-settings .popup-header { margin-bottom: 0; }
+.elevation-dock .elevation-dock-settings-title { font-size: 0.85rem; }
 .elevation-dock .elevation-dock-settings.hidden { display: none; }
 .elevation-dock .elevation-dock-settings label {
     display: flex;
@@ -1879,12 +1841,19 @@ body.is-exporting #saveModal {
 .sel-popup-actions { display: flex; gap: 6px; margin-top: 8px; }
 .sel-popup-btn {
     flex: 1; font-size: 0.82em; padding: 5px 8px;
-    border: none; border-radius: 4px; cursor: pointer;
-    background: #dc3545; color: white;
+    border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer;
+    background: #f1f5f9; color: #0f172a;
 }
-.sel-popup-btn:hover { background: #c82333; }
-.sel-popup-btn.sel-popup-btn-neutral { background: #6c757d; }
-.sel-popup-btn.sel-popup-btn-neutral:hover { background: #5a6268; }
+.sel-popup-btn:hover:not(:disabled) { background: #e2e8f0; }
+/* Only removal is drawn red. */
+.sel-popup-btn.sel-popup-btn-delete { background: #fff; color: #b91c1c; border-color: #fca5a5; }
+.sel-popup-btn.sel-popup-btn-delete:hover:not(:disabled) { background: #fee2e2; }
+/* A route's actions: [Uredi][Ukloni] over [Nastavi od početka][Nastavi od kraja]. */
+#selectionSheet .sel-popup-actions.is-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+}
+#selectionSheet .sel-popup-actions.is-grid .sel-popup-btn { min-width: 0; }
 /* Click popup on real-world ZET trams / HŽ trains: line label + "U kabinu" button. */
 .tram-cab-popup { min-width: 130px; text-align: center; }
 .tram-cab-popup-line { font-weight: 700; margin-bottom: 6px; font-size: 0.95em; }
@@ -1919,40 +1888,8 @@ body.is-exporting #saveModal {
     transition: top 0.18s ease;
 }
 #selectionSheet:not(.hidden) { display: block; }
-/* Collapse control: shrinks the sheet to a corner chip so the map and the
+/* The minimised sheet (its header's –): a corner chip, so the map and the
    elevation strip stay usable while something is selected. */
-#selectionSheet .selection-sheet-collapse {
-    position: absolute;
-    top: 6px;
-    right: 10px;
-    width: 30px;
-    height: 30px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid #cbd5e1;
-    border-radius: 50%;
-    background: #fff;
-    color: #334;
-    line-height: 0;
-    cursor: pointer;
-    z-index: 5;
-    padding: 0;
-}
-#selectionSheet .selection-sheet-collapse svg {
-    display: block;
-    width: 16px;
-    height: 10px;
-}
-#selectionSheet .selection-sheet-collapse:hover {
-    border-color: #60a5fa;
-    background: #eff6ff;
-    color: #1d4ed8;
-}
-#selectionSheet .selection-sheet-collapse:focus-visible {
-    outline: 2px solid #2563eb;
-    outline-offset: 2px;
-}
 .selection-sheet-chip {
     position: fixed;
     /* Share one horizontal toolbar row with the 📝 edit control. */
@@ -1974,19 +1911,6 @@ body.is-exporting #saveModal {
     cursor: pointer;
 }
 .selection-sheet-chip.hidden { display: none; }
-#selectionSheet::before {
-    content: '';
-    display: block;
-    width: 36px;
-    height: 4px;
-    background: rgba(0, 0, 0, 0.22);
-    border-radius: 2px;
-    margin: 10px auto 4px;
-}
-#selectionSheet.dragging {
-    transition: none !important;
-    overflow-y: hidden;
-}
 #selectionSheet .sel-popup-inner {
     padding: 16px 20px calc(16px + env(safe-area-inset-bottom));
 }
@@ -2822,10 +2746,10 @@ body.is-exporting #saveModal {
     .modal-btn-cancel:hover { background: #e9ecef; }
     .modal-btn-confirm:hover { background: #007bff; }
     .modal-btn-danger:hover { background: #dc2626; }
-    .info-close-btn:hover:not(:disabled) { background: #eef2f7; }
+    .popup-icon-btn:hover:not(:disabled) { background: #eef2f7; }
     .sim-clock-btn:hover { background: rgba(15, 23, 42, 0.88); }
-    .sel-popup-btn:hover { background: #dc3545; }
-    .sel-popup-btn.sel-popup-btn-neutral:hover { background: #6c757d; }
+    .sel-popup-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .sel-popup-btn.sel-popup-btn-delete:hover:not(:disabled) { background: #fff; }
     .sel-popup-btn-add-line:hover { background: #16a34a !important; }
     .sel-depot-line-row:hover { background: transparent; }
     .line-picker-btn:hover { background: #fff; }

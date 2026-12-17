@@ -3,7 +3,7 @@
 const { test, expect } = require('./fixtures.cjs');
 const {
   barButton, clickMap, clickRoute, drag, drawRoute, mapSpot, nodeSpot,
-  openPlanner, openTools, plannerState, routeSpot, sheet, startRoute,
+  openPlanner, openTools, placeStation, plannerState, routeSpot, sheet, startRoute, stationSpot,
 } = require('./planner-ui.cjs');
 
 const TOOLS = {
@@ -734,6 +734,176 @@ test.describe('height profile', () => {
 });
 
 // ─── On a phone (touch, centre target) ──────────────────────────────────────
+
+// ─── Popups and removal ─────────────────────────────────────────────────────
+
+// The × of a popup sits in its top-right corner (`fromRight` px at most from its right edge), and
+// nothing lies over it.
+async function expectCloseTopRight(popup, fromRight = 40) {
+  const closeButton = popup.locator('.popup-header .popup-close');
+  const [box, close] = await Promise.all([popup.boundingBox(), closeButton.boundingBox()]);
+  expect(box.x + box.width - (close.x + close.width)).toBeLessThan(fromRight);
+  expect(close.y - box.y).toBeLessThan(40);
+  expect(await closeButton.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+  })).toBe(true);
+}
+
+test.describe('popups and removal', () => {
+  test('the route panel has – and × at the top right, and no "Zatvori" among its actions', async ({ page }) => {
+    await drawRoute(page);
+    await clickRoute(page, 0, 0.3);
+    const panel = sheet(page);
+    await expect(panel).toBeVisible();
+    await expectCloseTopRight(panel);
+    await expect(panel.locator('.sel-popup-actions button', { hasText: 'Zatvori' })).toHaveCount(0);
+    // – minimises it to the corner chip, which brings it back.
+    await panel.locator('.popup-minimize').click();
+    await expect(panel).toBeHidden();
+    await page.locator('.selection-sheet-chip').click();
+    await expect(panel).toBeVisible();
+    // × closes it, as Esc does.
+    await panel.locator('.popup-close').click();
+    await expect(panel).toBeHidden();
+    expect(await page.evaluate(() => selectedObject)).toBeNull();
+    await clickRoute(page, 0, 0.3);
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+  });
+
+  test('a route\'s actions sit two by two, and only "Ukloni" is red', async ({ page }) => {
+    await drawRoute(page);
+    await clickRoute(page, 0, 0.3);
+    const order = ['sel-popup-btn-edit-track', 'sel-popup-btn-delete', 'sel-popup-btn-extend', 'sel-popup-btn-extend'];
+    const buttons = sheet(page).locator('.sel-popup-actions button');
+    await expect(buttons).toHaveCount(4);
+    const facts = await buttons.evaluateAll(list => list.map((button) => {
+      const box = button.getBoundingClientRect();
+      const style = getComputedStyle(button);
+      return { className: button.className, x: Math.round(box.x), y: Math.round(box.y), color: style.color, background: style.backgroundColor };
+    }));
+    facts.forEach((fact, index) => expect(fact.className).toContain(order[index]));
+    expect([facts[0].y === facts[1].y, facts[2].y === facts[3].y, facts[2].y > facts[0].y]).toEqual([true, true, true]);
+    expect(facts[0].x).toBe(facts[2].x);
+    const [, remove, ...rest] = facts;
+    for (const other of [facts[0], ...rest]) {
+      expect(other.color).toBe(facts[0].color);
+      expect(other.background).toBe(facts[0].background);
+      expect(other.color).not.toBe(remove.color);
+    }
+    expect(facts[0].background).not.toBe('rgb(220, 53, 69)');   // the old red of every button
+  });
+
+  test('"Ukloni" on a route asks first, naming its stations; Odustani and × keep it', async ({ page }) => {
+    await drawRoute(page);
+    await placeStation(page, 0, 0.3);
+    await page.keyboard.press('Escape');
+    await clickRoute(page, 0, 0.7);
+    const dialog = page.locator('#confirmModal');
+    await sheet(page).locator('.sel-popup-btn-delete').click();
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#confirmModalTitle')).toHaveText('Obrisati trasu?');
+    await expect(page.locator('#confirmModalMessage')).toContainText('stanice na njoj: 1');
+    await expectCloseTopRight(dialog.locator('.modal'));
+    await page.locator('#confirmModalCancel').click();
+    await expect(dialog).toBeHidden();
+    await sheet(page).locator('.sel-popup-btn-delete').click();
+    await dialog.locator('.popup-close').click();
+    await expect(dialog).toBeHidden();
+    expect((await plannerState(page)).tracks.length).toBe(1);
+    await sheet(page).locator('.sel-popup-btn-delete').click();
+    await page.locator('#confirmModalOk').click();
+    await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(0);
+    expect((await plannerState(page)).stations.length).toBe(0);
+    await expect(sheet(page)).toBeHidden();
+  });
+
+  test('the route list\'s ✕ asks first too', async ({ page }) => {
+    await drawRoute(page);
+    await page.locator('[data-del-track-id]').first().click();
+    await expect(page.locator('#confirmModal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#confirmModal')).toBeHidden();
+    expect((await plannerState(page)).tracks.length).toBe(1);
+  });
+
+  test('"Ukloni" on a station asks first, then removes only the station', async ({ page }) => {
+    await drawRoute(page);
+    await placeStation(page, 0, 0.5);
+    await page.keyboard.press('Escape');
+    const spot = await stationSpot(page, 0);
+    await page.mouse.click(spot.x, spot.y);
+    await sheet(page).locator('.sel-popup-btn-delete').click();
+    await expect(page.locator('#confirmModalTitle')).toHaveText('Obrisati stanicu?');
+    await page.locator('#confirmModalOk').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(0);
+    expect((await plannerState(page)).tracks.length).toBe(1);
+  });
+
+  test('each dialog and panel closes with its × at the top right, and with Esc', async ({ page }) => {
+    const closers = [
+      { open: () => page.locator('#openInfoModal').click(), popup: page.locator('#infoModal .modal'), esc: true },
+      { open: () => page.locator('#openGameLog').click(), popup: page.locator('#gameLogModal .modal'), esc: true },
+    ];
+    for (const { open, popup, esc } of closers) {
+      await open();
+      await expect(popup).toBeVisible();
+      await expectCloseTopRight(popup);
+      await popup.locator('.popup-close').click();
+      await expect(popup).toBeHidden();
+      if (!esc) continue;
+      await open();
+      await expect(popup).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(popup).toBeHidden();
+    }
+    // The strip's ⚙ settings and 📋 list of structures, for a selected route.
+    await drawRoute(page);
+    await clickRoute(page, 0, 0.3);
+    await page.locator('.elevation-dock-settings-btn').click();
+    const settings = page.locator('.elevation-dock-settings');
+    await expect(settings).toBeVisible();
+    await expectCloseTopRight(settings);
+    await settings.locator('.popup-close').click();
+    await expect(settings).toBeHidden();
+    await page.locator('.elevation-dock-objects').click();
+    const objects = page.locator('#civilObjectsPanel');
+    await expect(objects).toBeVisible();
+    await expectCloseTopRight(objects, 80);   // left of the ☰, which floats in the corner
+    await objects.locator('.popup-close').click();
+    await expect(objects).toBeHidden();
+    // Leaving a drawing: the question's × closes it and drawing stays paused, as with Esc.
+    await startRoute(page);
+    await clickMap(page, 0.2, 0.7);
+    await clickMap(page, 0.35, 0.74);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    const discard = page.locator('#discardDraftModal .modal');
+    await expect(discard).toBeVisible();
+    await expectCloseTopRight(discard);
+    await discard.locator('.popup-close').click();
+    await expect(discard).toBeHidden();
+    expect(await page.evaluate(() => ({ mode: currentMode, points: currentLinePoints.length })))
+      .toEqual({ mode: 'drawLine', points: 2 });
+  });
+
+  // A tram route with no electrification of its own takes the network's default, as the
+  // electrification editor colours it; the panel says so instead of "Nepoznato".
+  test('a route on the network default shows that value, marked as assumed; there is no "Izvor" row', async ({ page }) => {
+    await drawRoute(page, undefined, { gauge: 'g1000' });
+    await clickRoute(page, 0, 0.3);
+    const row = sheet(page).locator('.sel-row', { hasText: 'Elektrifikacija' });
+    await expect(row.locator('.sel-value')).toContainText('Kontaktni vod');
+    await expect(row.locator('.sel-value-note')).toHaveCount(0);   // set when drawn: nothing assumed
+    await expect(sheet(page).locator('.sel-row', { hasText: 'Izvor' })).toHaveCount(0);
+    // As a saved route without a value of its own (e.g. from an older save) comes back.
+    await page.evaluate(() => { project.tracks[0].electrified = null; renderSelectionSheet(); });
+    await expect(row.locator('.sel-value')).toContainText('Kontaktni vod');
+    await expect(row.locator('.sel-value-note')).toHaveText('pretpostavka za mrežu');
+  });
+});
 
 async function pan(page, dx, dy) {
   await page.evaluate(([x, y]) => new Promise(resolve => {
