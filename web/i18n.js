@@ -154,6 +154,11 @@
             electrificationMixedSources: "several sources",
             remove: "Remove",
             deleteLineConfirm: "Delete line",
+            discardChangesTitle: "Discard the changes?",
+            discardChangesSavedMessage: "Every change since the last save will be thrown away and the saved version comes back. This cannot be undone.",
+            discardChangesUnsavedMessage: "The project has not been saved, so every track, station and line will be removed. This cannot be undone.",
+            discardChangesConfirm: "Discard changes",
+            discardAllConfirm: "Discard everything",
         }),
         hr: Object.freeze({
             newTrack: "＋ Nova trasa",
@@ -300,6 +305,11 @@
             electrificationMixedSources: "više izvora",
             remove: "Ukloni",
             deleteLineConfirm: "Obriši liniju",
+            discardChangesTitle: "Odbaciti izmjene?",
+            discardChangesSavedMessage: "Sve izmjene od zadnjeg spremanja bit će odbačene i vratit će se spremljena verzija. Ovo se ne može poništiti.",
+            discardChangesUnsavedMessage: "Projekt nije spremljen, pa će sve trase, stanice i linije biti uklonjene. Ovo se ne može poništiti.",
+            discardChangesConfirm: "Odbaci izmjene",
+            discardAllConfirm: "Odbaci sve",
         }),
     });
 
@@ -314,6 +324,7 @@
         'Dnevnik': 'Activity log',
         'Dnevnik sesije': 'Session log',
         'Podijeli projekt': 'Share project',
+        'Odbaci izmjene': 'Discard changes',
         'Lijepljenje visina': 'Height snapping',
         'Završi liniju': 'Finish the line',
         'Kilometraža': 'Chainage',

@@ -4,6 +4,7 @@ const { test, expect } = require('./fixtures.cjs');
 const {
   barButton, clickMap, clickRoute, drag, drawRoute, mapSpot, nodeSpot,
   openPlanner, openTools, placeStation, plannerState, routeSpot, sheet, startRoute, stationSpot,
+  waitForPlanner,
 } = require('./planner-ui.cjs');
 
 const TOOLS = {
@@ -902,6 +903,57 @@ test.describe('popups and removal', () => {
     await page.evaluate(() => { project.tracks[0].electrified = null; renderSelectionSheet(); });
     await expect(row.locator('.sel-value')).toContainText('Kontaktni vod');
     await expect(row.locator('.sel-value-note')).toHaveText('pretpostavka za mrežu');
+  });
+});
+
+// ─── Odbaci izmjene ─────────────────────────────────────────────────────────
+
+test.describe('discarding changes', () => {
+  // The page's own "leave this page?" question must not follow the one the user just answered.
+  const countLeaveQuestions = (page) => {
+    const asked = [];
+    page.on('dialog', (dialog) => { asked.push(dialog.type()); void dialog.accept(); });
+    return asked;
+  };
+
+  test('"Odbaci izmjene" shows with unsaved work; Odustani keeps it', async ({ page }) => {
+    const button = page.locator('#discardChanges');
+    await expect(button).toBeHidden();
+    await drawRoute(page);
+    await expect(button).toBeVisible();
+    await button.click();
+    await expect(page.locator('#confirmModalTitle')).toHaveText('Odbaciti izmjene?');
+    await page.locator('#confirmModalCancel').click();
+    expect((await plannerState(page)).tracks.length).toBe(1);
+  });
+
+  test('an unsaved project starts empty in the same place and language, asking once', async ({ page }) => {
+    const asked = countLeaveQuestions(page);
+    await drawRoute(page);
+    await page.locator('#discardChanges').click();
+    await expect(page.locator('#confirmModalMessage')).toContainText('nije spremljen');
+    await Promise.all([
+      page.waitForURL(url => url.searchParams.get('new') === '1' && url.searchParams.get('lang') === 'hr'),
+      page.locator('#confirmModalOk').click(),
+    ]);
+    await waitForPlanner(page);
+    expect((await plannerState(page)).tracks.length).toBe(0);
+    await expect(page.locator('#discardChanges')).toBeHidden();
+    expect(asked).toEqual([]);
+  });
+
+  test('a saved project goes back to its saved version, asking once', async ({ page }) => {
+    const asked = countLeaveQuestions(page);
+    await drawRoute(page);
+    // As if this project had been saved as #77 and then changed.
+    await page.evaluate(() => { savedProjectId = 77; updateShareActionAvailability(); });
+    await page.locator('#discardChanges').click();
+    await expect(page.locator('#confirmModalMessage')).toContainText('spremljena verzija');
+    await Promise.all([
+      page.waitForURL(url => url.searchParams.get('project') === '77' && url.searchParams.get('lang') === 'hr'),
+      page.locator('#confirmModalOk').click(),
+    ]);
+    expect(asked).toEqual([]);
   });
 });
 

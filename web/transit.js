@@ -5362,7 +5362,7 @@ function startExtendFromEndpoint(track, endpointIndex) {
 }
 
 window.addEventListener('beforeunload', event => {
-    if (!hasDraftLine() && !projectDirty) return;
+    if (discardingChanges || (!hasDraftLine() && !projectDirty)) return;
     event.preventDefault();
     event.returnValue = '';
 });
@@ -15113,6 +15113,10 @@ function updateProjectSummary() {
 // ─── Save Project ───────────────────────────────────────────────────────────
 const saveBtn = document.getElementById('saveProject');
 const shareBtn = document.getElementById('shareProject');
+const discardChangesBtn = document.getElementById('discardChanges');
+// Set once the user has confirmed throwing their changes away, so leaving the
+// page for the saved version does not ask a second time.
+let discardingChanges = false;
 const sharePopup = document.getElementById('sharePopup');
 const shareLinkInput = document.getElementById('shareLink');
 const copyShareLinkBtn = document.getElementById('copyShareLink');
@@ -15170,6 +15174,7 @@ function setShareActionPending(button, pending, pendingText) {
 
 function updateShareActionAvailability() {
     const hasSavedProject = Boolean(savedProjectId);
+    discardChangesBtn.classList.toggle('hidden', !projectDirty);
     [downloadScreenshotBtn, copyScreenshotBtn].forEach(button => {
         button.disabled = !hasSavedProject;
     });
@@ -15528,6 +15533,23 @@ saveBtn.onclick = () => {
 };
 
 modalCancel.onclick = () => saveModal.classList.add('hidden');
+// "Odbaci izmjene": back to the saved version by reloading it, so no editor,
+// undo history or 3D window keeps a piece of the discarded work. A project
+// that was never saved starts empty in the same place. Both keep the language
+// and the world parameters, and ask once: the page's own "leave?" question is
+// skipped for a reload the user has just confirmed.
+discardChangesBtn.onclick = async () => {
+    const saved = Boolean(savedProjectId);
+    const confirmed = await askConfirm(I18N.t(saved ? 'discardChangesSavedMessage' : 'discardChangesUnsavedMessage'), {
+        title: I18N.t('discardChangesTitle'),
+        confirmLabel: I18N.t(saved ? 'discardChangesConfirm' : 'discardAllConfirm'),
+        cancelLabel: I18N.t('cancel'),
+    });
+    if (!confirmed) return;
+    discardingChanges = true;
+    if (saved) window.location.href = preserveWorldParams(`?project=${encodeURIComponent(savedProjectId)}`);
+    else startFreshProjectInLocation(getProjectLocationId());
+};
 saveModal.onclick = (e) => { if (e.target === saveModal) saveModal.classList.add('hidden'); };
 authorInput.onkeydown = (e) => { if (e.key === 'Enter') modalConfirm.click(); if (e.key === 'Escape') saveModal.classList.add('hidden'); };
 document.addEventListener('keydown', (e) => {

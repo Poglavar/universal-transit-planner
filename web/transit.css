@@ -930,6 +930,15 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
 }
 .save-actions { display: flex; gap: 8px; }
 #saveProject { flex: 1; }
+/* Destructive, drawn like "Ukloni": white with red text. */
+.discard-changes-btn {
+    flex: 1;
+    background: #fff;
+    color: #b91c1c;
+    border: 1px solid #fca5a5;
+}
+.discard-changes-btn:hover:not(:disabled) { background: #fee2e2; }
+.discard-changes-btn.hidden { display: none; }
 #shareProject { flex: 1; }
 #shareProject.share-unavailable { opacity: 0.45; cursor: not-allowed; }
 #shareProject.share-unavailable:hover { background-color: #6c757d; }
