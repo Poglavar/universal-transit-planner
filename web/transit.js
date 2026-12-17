@@ -8606,7 +8606,8 @@ function removeTrainFromLine(line, train) {
 function startLineTrain(line) {
     // Remember how many trains existed before reset (e.g. vertex drag).
     // Fall back to savedTrainCount (set during project load) if no trains are running yet.
-    const previousTrainCount = line.trains ? line.trains.length : (line.savedTrainCount ?? 0);
+    // saved-lines.js: a line saved without trains stays without, a new line gets one.
+    const trainCount = SavedLines.trainsToStart(line.trains ? line.trains.length : null, line.savedTrainCount);
     stopLineTrain(line);
 
     // Rebuild motion profile: multi-station lines build from station paths, single-track use track geometry
@@ -8637,7 +8638,6 @@ function startLineTrain(line) {
     line.trains = [];
 
     // Restore previous train count, or create 1 if fresh line
-    const trainCount = Math.max(1, previousTrainCount);
     const stops = line.stationStops || [];
     for (let i = 0; i < trainCount; i++) {
         let offset;
@@ -15687,7 +15687,7 @@ async function loadSavedProject(projectId) {
                     if (st) st.lineId = runtimeLineId;
                 }
 
-                line.savedTrainCount = lineData.trainCount || 1;
+                line.savedTrainCount = lineData.trainCount;
                 runtimeLineIds.push(runtimeLineId);
                 project.lines.push(line);
 
@@ -15705,7 +15705,7 @@ async function loadSavedProject(projectId) {
                     color: lineColor,
                     gauge: normalizeGauge(track?.gauge),
                     trackId,
-                    savedTrainCount: lineData.trainCount || 1,
+                    savedTrainCount: lineData.trainCount,
                 };
                 runtimeLineIds.push(runtimeLineId);
                 project.lines.push(line);

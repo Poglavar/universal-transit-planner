@@ -14,8 +14,8 @@
 
     // One saved line as the planner reads it: a service along its stations, or, in saves from
     // before a line listed its stations, one whole track. null when it names neither. The train
-    // count is kept only when the save holds a whole number of trains; without one the planner
-    // starts the line with a single train.
+    // count is kept only when the save holds a whole number of trains, none included; without
+    // one the planner starts the line with a single train (trainsToStart).
     function readSavedLine(line, trackCount) {
         const trains = Number.isInteger(line?.trainCount) && line.trainCount >= 0 ? { trainCount: line.trainCount } : {};
         if (Array.isArray(line?.stationIndices) && line.stationIndices.length >= 2) {
@@ -31,10 +31,19 @@
         return { trackIndex, ...trains };
     }
 
+    // How many trains a line starts with. A line with trains running keeps as many when they
+    // are put back. Else a line read from a saved proposal runs the count it was saved with,
+    // and that may be none: the author deleted its last train. Else (a line just drawn, whose
+    // list of trains is still empty, or a save without a count) it starts with one.
+    function trainsToStart(runningCount, savedCount) {
+        if (Number.isInteger(runningCount) && runningCount > 0) return runningCount;
+        return Number.isInteger(savedCount) && savedCount >= 0 ? savedCount : 1;
+    }
+
     // The saved lines that name a service, in their saved order.
     function readSavedLines(rawLines, trackCount) {
         return (Array.isArray(rawLines) ? rawLines : []).map(line => readSavedLine(line, trackCount)).filter(Boolean);
     }
 
-    return { readSavedLine, readSavedLines };
+    return { readSavedLine, readSavedLines, trainsToStart };
 }));
