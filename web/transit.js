@@ -338,8 +338,15 @@ let catchmentRequestToken = 0;
 let currentLinePoints = [];
 let currentLineLayer = null;
 let currentLineVertexMarkers = [];
-let finishLineMarker = null;
-let hoveringFinishMarker = false;
+// Undo/redo of the unfinished route, one entry per added, moved or removed
+// point. Finishing hands the route to the network history (route-edit.js).
+const draftHistory = window.__routeEditHistory.createHistory(200);
+// Esc pauses drawing instead of discarding it: the points stay, the line stops
+// following the pointer, and the next map click carries on.
+let draftPenLifted = false;
+// A drawing started from edit mode (extending a route, or a new route while
+// editing) goes back to edit mode when it ends, keeping one undo history.
+let drawingReturnsToEdit = false;
 let drawingStartJunctionTrackId = null;
 let drawingStartReferenceConnection = null;
 let drawingTrackLevel = 0;
@@ -350,66 +357,6 @@ let lastReferenceRailSnap = null;
 let pendingRailConnectionIntents = [];
 let loadedRailJunctions = [];
 
-
-const drawingToolbarIcon = L.divIcon({
-    className: 'drawing-toolbar-icon',
-    html: `<div class="drawing-toolbar">
-        <button class="draw-tool-btn" data-action="undo" title="Poništi zadnju točku">↩️</button>
-        <button class="draw-tool-btn" data-action="cancel" title="Odustani od trase">💥</button>
-        <button class="draw-tool-btn" data-action="finish" title="Završi trasu">✅</button>
-    </div>`,
-    iconSize: [0, 0],
-    iconAnchor: [0, 0],
-});
-
-function updateFinishLineMarker() {
-    syncMapActionButtons();
-    if (currentLinePoints.length < 1) {
-        if (finishLineMarker) { map.removeLayer(finishLineMarker); finishLineMarker = null; }
-        hoveringFinishMarker = false;
-        return;
-    }
-    const last = currentLinePoints[currentLinePoints.length - 1];
-    const latlng = L.latLng(last[0], last[1]);
-    if (!finishLineMarker) {
-        finishLineMarker = L.marker(latlng, { icon: drawingToolbarIcon, zIndexOffset: 1000 }).addTo(map);
-        finishLineMarker.on('click', (e) => {
-            L.DomEvent.stopPropagation(e);
-            const btn = e.originalEvent?.target.closest('[data-action]');
-            if (!btn || btn.disabled) return;
-            const action = btn.dataset.action;
-            if (action === 'finish') {
-                if (currentLinePoints.length >= 2) finishCurrentTrack();
-            } else if (action === 'undo') {
-                undoLastVertex();
-            } else if (action === 'cancel') {
-                cancelCurrentLine();
-                setMode('explore');
-            }
-        });
-        finishLineMarker.on('mouseover', () => {
-            hoveringFinishMarker = true;
-            if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
-            updateCurrentLinePreview();
-        });
-        finishLineMarker.on('mouseout', () => {
-            hoveringFinishMarker = false;
-        });
-    } else {
-        finishLineMarker.setLatLng(latlng);
-    }
-    // Keep ✅ disabled until there are at least 2 points
-    const el = finishLineMarker.getElement();
-    if (el) {
-        const finishBtn = el.querySelector('[data-action="finish"]');
-        if (finishBtn) finishBtn.disabled = currentLinePoints.length < 2;
-    }
-}
-
-function removeFinishLineMarker() {
-    if (finishLineMarker) { map.removeLayer(finishLineMarker); finishLineMarker = null; }
-    hoveringFinishMarker = false;
-}
 
 // Project state
 const project = {
@@ -634,6 +581,7 @@ const toggleReferenceConnectionBtn = document.getElementById('toggleReferenceCon
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
 const mapActionPanel = document.getElementById('mapActionPanel');
 const mapGaugePicker = document.getElementById('mapGaugePicker');
+const gaugePickScrim = document.getElementById('gaugePickScrim');
 const toggleRailStationsBtn = document.getElementById('toggleRailStations');
 const toggleRailStationsText = document.getElementById('toggleRailStationsText');
 const toggleReferenceRailProjectsBtn = document.getElementById('toggleReferenceRailProjects');
@@ -1705,6 +1653,7 @@ function currentTrackProfileHash(track) {
 
 function scheduleTrackVerticalProfile(track) {
     if (!window.__verticalProfile || !window.__plannerGrade) return;
+    track._verticalProfileFailed = false;   // a new attempt is under way
     clearTimeout(track._verticalProfileTimer);
     track._verticalProfileTimer = setTimeout(() => {
         void computeTrackVerticalProfile(track);
@@ -2039,7 +1988,7 @@ function resolveTrackVerticalProfile(track, lockedPvis) {
     // trench, which costs more. Without this the station prices stayed at their
     // load-time guess and the project total drifted from the object bill.
     refreshTrackStationLevels(track);
-    if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
+    refreshTrackViews(track);
     stampSettledProfileHash(track);
     return true;
 }
@@ -2181,6 +2130,11 @@ async function computeTrackVerticalProfile(track) {
         resolveTrackVerticalProfile(track);
     } catch (err) {
         console.warn(`[grade] vertical profile for track ${track.id} failed:`, err?.message || err);
+        // Only the latest attempt reports; the strip and the panel stop waiting.
+        if (track._verticalProfileToken === token) {
+            track._verticalProfileFailed = true;
+            refreshTrackViews(track);
+        }
     }
 }
 
@@ -2285,29 +2239,12 @@ function removeElevationEditNear(track, dM) {
     });
 }
 
-// Snapshot the profile + geo-anchored edits so the edit that follows undoes cleanly.
-function pushProfileUndo(track) {
-    if (!track || !track.verticalProfile) return;
-    if (!track._profileUndo) track._profileUndo = [];
-    track._profileUndo.push({
-        profile: track.verticalProfile,
-        edits: (track._elevationEdits || []).map((e) => ({ ...e })),
-    });
-    if (track._profileUndo.length > 50) track._profileUndo.shift();
-}
-
-function undoTrackProfileEdit(track) {
-    if (!track || !track._profileUndo || track._profileUndo.length === 0) return false;
-    const snap = track._profileUndo.pop();
-    setTrackVerticalProfile(track, snap.profile);
-    track._elevationEdits = snap.edits;
-    applyDerivedTrackLevels(track);
-    invalidateLineElevationCaches(track);
-    rebuildTrackDecor(track);
-    track.cost = computeTrackConstructionCost(track);   // restore the snapshot's cost too
-    if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
-    markTrackProfileEdited();
-    return true;
+// Height edits join the one editing history with the map's edits, so ↶ and
+// Ctrl/Cmd+Z step back through both in the order they were made. The route is
+// snapshotted before the edit (anchors already materialized, see
+// applyLocalPviEdit) and the step is recorded only if the edit took.
+function recordProfileEdit(snapshot, label) {
+    pushRouteEditUndoSnapshot(snapshot, label, I18N.t('undoneStep', { step: label }));
 }
 
 // A committed elevation edit reshapes the built track (grade → tunnels/cuts) and
@@ -2384,7 +2321,7 @@ function rederiveTrackProfileFromPvis(track, pvis, stationCenters = null) {
     // trench, which costs more. Without this the station prices stayed at their
     // load-time guess and the project total drifted from the object bill.
     refreshTrackStationLevels(track);
-    if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
+    refreshTrackViews(track);
     stampSettledProfileHash(track);
     return true;
 }
@@ -2409,7 +2346,7 @@ async function applyLocalPviEdit(track, dM, elevAslM) {
     // every pin's geographic anchor, leaving "Preračunaj automatski" to re-solve
     // the whole route from scratch as if the user had pinned nothing.
     ensureElevationEditsFromProfile(track);
-    pushProfileUndo(track);
+    const before = captureRouteEditTrackSnapshot(track);
     // Retarget an existing node only when this edit IS that node — a drag hands
     // back the handle's own dM, so it matches to the centimetre. A click that
     // inserts a node lands where it was clicked; the old 20 m window made it
@@ -2422,8 +2359,10 @@ async function applyLocalPviEdit(track, dM, elevAslM) {
         pvis.sort((a, b) => a.dM - b.dM);
     }
     upsertElevationEdit(track, dM, elev);   // geo-anchor for future recomputes
-    if (rederiveTrackProfileFromPvis(track, pvis)) markTrackProfileEdited();
-    else track._profileUndo?.pop();
+    if (rederiveTrackProfileFromPvis(track, pvis)) {
+        recordProfileEdit(before, I18N.t('stepNodeHeight'));
+        markTrackProfileEdited();
+    }
 }
 
 // Drag a station's platform bar: raise or lower the WHOLE level span to one
@@ -2500,7 +2439,7 @@ async function applyStationPlateauEdit(track, dM0, dM1, elevAslM) {
 
     // Anchors first, then the snapshot — see applyLocalPviEdit.
     ensureElevationEditsFromProfile(track);
-    pushProfileUndo(track);
+    const before = captureRouteEditTrackSnapshot(track);
     // Geo-anchors follow the same rule as the PVIs: drop every edit inside the
     // span, then anchor the two ends, so a later recompute or geometry edit
     // rebuilds the platform level instead of resurrecting a pin that tilts it.
@@ -2524,8 +2463,10 @@ async function applyStationPlateauEdit(track, dM0, dM1, elevAslM) {
             ? { dM: centreDM, dM0: targetLo, dM1: targetHi }
             : input
     ));
-    if (rederiveTrackProfileFromPvis(track, pvis, stationCenters)) markTrackProfileEdited();
-    else track._profileUndo?.pop();
+    if (rederiveTrackProfileFromPvis(track, pvis, stationCenters)) {
+        recordProfileEdit(before, I18N.t('stepStationHeight'));
+        markTrackProfileEdited();
+    }
 }
 
 // Double-click a node: delete it (the line joins its neighbours), unless it is
@@ -2552,7 +2493,7 @@ async function removeLocalPvi(track, dM) {
         .filter((_, i) => i !== idx)
         .map(p => ({ dM: p.dM, elevAslM: p.elevAslM, locked: !!p.locked }));
     ensureElevationEditsFromProfile(track);      // anchors first — see applyLocalPviEdit
-    pushProfileUndo(track);
+    const before = captureRouteEditTrackSnapshot(track);
     removeElevationEditNear(track, removedDM);   // drop its geo-anchor too
     if (rederiveTrackProfileFromPvis(track, pvis)) {
         // Some nodes are STRUCTURALLY required — a station's level platform
@@ -2564,13 +2505,11 @@ async function removeLocalPvi(track, dM) {
         const regenerated = track.verticalProfile.pvis.some(
             (p) => Math.abs(p.dM - removedDM) <= PVI_SAME_NODE_TOLERANCE_M);
         if (regenerated) {
-            track._profileUndo?.pop();
             setStatusMessage('Ovaj čvor drži stanica ili nagib — ne može se ukloniti.', true);
         } else {
+            recordProfileEdit(before, I18N.t('stepRemoveHeightNode'));
             markTrackProfileEdited();
         }
-    } else {
-        track._profileUndo?.pop();
     }
 }
 
@@ -2598,14 +2537,13 @@ async function recomputeTrackProfile(track) {
     }
     ensureElevationEditsFromProfile(track);      // anchors first — see applyLocalPviEdit
     const pins = getLockPvisFromEdits(track);
-    pushProfileUndo(track);
+    const before = captureRouteEditTrackSnapshot(track);
 
     if (pins.length === 0) {
         if (resolveTrackVerticalProfile(track)) {
+            recordProfileEdit(before, I18N.t('stepStraightenProfile'));
             markTrackProfileEdited();
             setStatusMessage('Visinski profil preračunat automatski.');
-        } else {
-            track._profileUndo?.pop();
         }
         return;
     }
@@ -2617,46 +2555,31 @@ async function recomputeTrackProfile(track) {
     );
 
     if (rederiveTrackProfileFromPvis(track, pvis)) {
+        recordProfileEdit(before, I18N.t('stepStraightenProfile'));
         markTrackProfileEdited();
         setStatusMessage(
             `Visinski profil izravnan između ${pins.length} pričvršćenih čvorova `
             + '(ravne dionice; pričvršćene visine nepromijenjene).',
         );
-    } else {
-        track._profileUndo?.pop();
     }
 }
 
-// "Undo my changes": clear every pin → the fully-automatic profile.
+// "Vrati automatski profil": clear every pin → the fully-automatic profile.
+// One step in the editing history like any other, so ↶ brings the pins back.
 async function resetTrackProfileLocks(track) {
     if (!await ensureTrackTerrainProfile(track)) {
         setStatusMessage('Ne mogu dohvatiti teren za preračun visine.', true);
         return;
     }
-    pushProfileUndo(track);
+    ensureElevationEditsFromProfile(track);
+    const before = captureRouteEditTrackSnapshot(track);
     track._elevationEdits = [];
-    if (resolveTrackVerticalProfile(track, [])) markTrackProfileEdited();
-    else track._profileUndo?.pop();
-    track._profileUndo = [];   // a full reset is the new baseline
-}
-
-// Cmd/Ctrl-Z steps back through elevation edits — but only while the strip is
-// open AND there is edit history, so it never hijacks a global undo otherwise.
-let elevationUndoKeyBound = false;
-function ensureElevationUndoKey() {
-    if (elevationUndoKeyBound) return;
-    elevationUndoKeyBound = true;
-    document.addEventListener('keydown', (e) => {
-        if (!((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey)) return;
-        if (window.__routeEditHistory?.isEditableTarget(e.target)) return;
-        const dock = document.getElementById('elevationDock');
-        if (!dock || dock.classList.contains('hidden')) return;
-        const track = elevationDockTrack;
-        if (!track || !track._profileUndo || track._profileUndo.length === 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        undoTrackProfileEdit(track);
-    }, true);
+    if (resolveTrackVerticalProfile(track, [])) {
+        recordProfileEdit(before, I18N.t('stepAutomaticProfile'));
+        markTrackProfileEdited();
+    } else {
+        track._elevationEdits = before.elevationEdits || [];
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2667,6 +2590,35 @@ function ensureElevationUndoKey() {
 // PVI-edit callbacks as the (removed) popup strip. Everything map-aware lives
 // here; the drawing stays pure in profile-strip.js / profile-render.js.
 let elevationDockStrip = null;      // handle from __profileStrip.attach
+let elevationDockEditable = false;  // whether the strip accepts height edits now
+// The work bar's "Visine" switch: whether editing shows the height strip.
+let editProfileVisible = true;
+
+// The route whose heights the dock shows: while editing, the route being
+// worked on (unless "Visine" is off); otherwise the selected route.
+// After a route's data changes: its panel if it is the selected object (the
+// panel refreshes the strip too), else the strip if it shows that route, as it
+// does for the route being edited, which is not a selection.
+function refreshTrackViews(track) {
+    if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
+    else if (elevationDockTargetTrack() === track) updateElevationDock();
+}
+
+function elevationDockTargetTrack() {
+    if (currentMode === 'edit') {
+        const focused = typeof routeEditFocusTrack !== 'undefined' ? routeEditFocusTrack : null;
+        return editProfileVisible && focused && project.tracks.includes(focused) ? focused : null;
+    }
+    return selectedObject?.type === 'track' ? selectedObject.ref : null;
+}
+
+// "Uredi visine" on a selected route's strip: edit that route with its
+// heights showing.
+function startHeightEditing(track) {
+    if (!track || !project.tracks.includes(track)) return;
+    editProfileVisible = true;
+    enterEditMode({ focusTrack: track });
+}
 let elevationDockTrack = null;      // track currently shown
 let elevationDockProfile = null;    // its verticalProfile ref (rebuild guard)
 let elevationDockElectrificationKey = '';
@@ -2677,7 +2629,9 @@ let elevationDockOut = null;
 let elevationDockRenderGeneration = 0;
 const elevationDockOverlayLoads = new WeakMap();
 
-function setElevationDockLoading(track, loading) {
+// `failed`: the profile could not be computed (no terrain, or the solve
+// failed); the strip says so instead of showing the spinner.
+function setElevationDockLoading(track, loading, { failed = false } = {}) {
     const dock = document.getElementById('elevationDock');
     if (!dock) return;
     // Visibility belongs to having a selected track, not to being busy. The
@@ -2687,15 +2641,16 @@ function setElevationDockLoading(track, loading) {
         dock.classList.remove('hidden');
         dock.setAttribute('aria-hidden', 'false');
     }
-    dock.classList.toggle('is-loading', !!loading);
-    dock.setAttribute('aria-busy', loading ? 'true' : 'false');
+    dock.classList.toggle('is-loading', !!loading && !failed);
+    dock.classList.toggle('is-failed', !!failed);
+    dock.setAttribute('aria-busy', loading && !failed ? 'true' : 'false');
     const host = dock.querySelector('.elevation-dock-canvas-host');
     if (host) host.inert = !!loading;
     dock.querySelectorAll('.elevation-dock-actions button')
         .forEach((button) => { button.disabled = !!loading; });
-    if (loading) {
+    if (loading || failed) {
         const title = dock.querySelector('.elevation-dock-title');
-        if (title) title.textContent = `Trasa ${track?.id ?? ''} — računanje profila…`;
+        if (title) title.textContent = I18N.t(failed ? 'profileFailedTitle' : 'profileComputingTitle', { id: track?.id ?? '' });
     }
 }
 
@@ -3144,12 +3099,19 @@ function updateElevationDock() {
     // has to be told: it rides above the strip, so its offset is only right if
     // it is recomputed after the strip has appeared or gone.
     queueMicrotask(syncViewportChrome);
-    const track = selectedObject?.type === 'track' ? selectedObject.ref : null;
+    const track = elevationDockTargetTrack();
+    const editable = currentMode === 'edit';
+    dock.classList.toggle('is-editable', editable);
+    const editHeightsBtn = dock.querySelector('.elevation-dock-edit');
+    if (editHeightsBtn) {
+        editHeightsBtn.hidden = editable || !track || !projectLifecyclePolicy().canEdit;
+        editHeightsBtn.onclick = () => startHeightEditing(track);
+    }
     const fresh = track && trackHasFreshAslProfile(track) && track.verticalProfile;
     if (!fresh) {
         teardownElevationDock();
         if (track) {
-            setElevationDockLoading(track, true);
+            setElevationDockLoading(track, true, { failed: Boolean(track._verticalProfileFailed) });
         } else {
             setElevationDockLoading(null, false);
             dock.classList.add('hidden');
@@ -3164,11 +3126,16 @@ function updateElevationDock() {
     const electrificationKey = profileElectrificationKey(electrificationSegments);
     const resetBtn = dock.querySelector('.elevation-dock-reset');
     const recomputeBtn = dock.querySelector('.elevation-dock-recompute');
-    // Both edit buttons appear only once the user has actually edited the profile.
+    // Both edit buttons appear only while editing, once the user has actually
+    // edited the profile. The strip follows the same switch.
     const syncDockButtons = () => {
         const edited = (track._elevationEdits?.length > 0) || track.verticalProfile.pvis.some(p => p.locked);
-        if (resetBtn) resetBtn.hidden = !edited;
-        if (recomputeBtn) recomputeBtn.hidden = !edited;
+        if (resetBtn) resetBtn.hidden = !editable || !edited;
+        if (recomputeBtn) recomputeBtn.hidden = !editable || !edited;
+        if (elevationDockStrip && elevationDockEditable !== editable) {
+            elevationDockEditable = editable;
+            elevationDockStrip.update({ editable });
+        }
     };
     // Cheap guard: same track + same profile object => only refresh the buttons,
     // don't rebuild the canvas (renderSelectionSheet fires often).
@@ -3210,7 +3177,6 @@ function updateElevationDock() {
         ? elevationDockStrip.getViewState()
         : null;
     teardownElevationDock();
-    ensureElevationUndoKey();
     elevationDockTrack = track;
     elevationDockProfile = track.verticalProfile;
     elevationDockElectrificationKey = electrificationKey;
@@ -3276,7 +3242,9 @@ function updateElevationDock() {
     const dockRoadCrossings = track._roadCrossings?.geomHash === currentTrackGeomHash(track)
         ? track._roadCrossings.crossings
         : [];
+    elevationDockEditable = editable;
     elevationDockStrip = window.__profileStrip.attach(host, {
+        editable,
         profile: track.verticalProfile,
         terrainPoints: dockTerrainPoints,
         terrainLabel: CITY_CONFIG.providerLabels?.terrain
@@ -4606,8 +4574,10 @@ function pixelsToLatDeg(px) {
     return (bounds.getNorth() - bounds.getSouth()) / heightPx * px;
 }
 
+// Unfinished work worth guarding: points the user placed. An extension's
+// first point is the route's own end, which is not lost by leaving.
 function hasDraftLine() {
-    return currentLinePoints.length > 0;
+    return draftAddedPointCount() > 0;
 }
 
 
@@ -4615,67 +4585,51 @@ function hasDraftLine() {
 let routeGaugePickerOpen = false;
 
 function setRouteGaugePickerOpen(open) {
+    const opening = !!open && !routeGaugePickerOpen;
     routeGaugePickerOpen = !!open;
     if (mapGaugePicker) mapGaugePicker.classList.toggle('hidden', !routeGaugePickerOpen);
+    gaugePickScrim?.classList.toggle('hidden', !routeGaugePickerOpen);
+    document.body.classList.toggle('gauge-picking', routeGaugePickerOpen);
     if (toggleTrackDrawingBtn) {
         toggleTrackDrawingBtn.classList.toggle('pending', routeGaugePickerOpen);
         toggleTrackDrawingBtn.setAttribute('aria-expanded', String(routeGaugePickerOpen));
     }
     syncMapActionButtons();
+    if (opening) mapGaugePicker?.querySelector('[data-gauge]')?.focus();
 }
 
+// A click anywhere but the gauge choice cancels it, as outside a menu.
+gaugePickScrim?.addEventListener('click', () => {
+    setRouteGaugePickerOpen(false);
+    setStatusMessage('Pokretanje nove trase otkazano.');
+});
+
+// Applies the tool buttons' model (work-bar-state.js): each button's label,
+// pressed state and whether it can be used now, with the reason when not.
 function syncMapActionButtons() {
-    const canEdit = projectLifecyclePolicy().canEdit;
-    if (toggleTrackDrawingBtn) {
-        const active = currentMode === 'drawLine' || routeGaugePickerOpen;
-        const hasUnfinishedTrack = currentMode === 'drawLine' && hasDraftLine();
-        toggleTrackDrawingBtn.classList.toggle('active', active);
-        toggleTrackDrawingBtn.setAttribute('aria-pressed', String(active));
-        toggleTrackDrawingBtn.textContent = I18N.t(active ? 'finishAction' : 'newTrack');
-        toggleTrackDrawingBtn.setAttribute('aria-label', I18N.t(active ? 'finishTrackLabel' : 'newTrackLabel'));
-        toggleTrackDrawingBtn.disabled = !canEdit || hasUnfinishedTrack;
-        toggleTrackDrawingBtn.title = hasUnfinishedTrack
-            ? I18N.t('finishTrackHint')
-            : '';
-    }
-    if (toggleStationPlacementBtn) {
-        const active = currentMode === 'placeStation';
-        toggleStationPlacementBtn.classList.toggle('active', active);
-        toggleStationPlacementBtn.setAttribute('aria-pressed', String(active));
-        toggleStationPlacementBtn.textContent = I18N.t(active ? 'finishAction' : 'newStation');
-        toggleStationPlacementBtn.setAttribute('aria-label', I18N.t(active ? 'finishStationLabel' : 'newStationLabel'));
-        toggleStationPlacementBtn.disabled = !canEdit;
-    }
-    if (toggleRouteEditingBtn) {
-        const active = currentMode === 'edit';
-        toggleRouteEditingBtn.classList.toggle('active', active);
-        toggleRouteEditingBtn.setAttribute('aria-pressed', String(active));
-        toggleRouteEditingBtn.textContent = I18N.t(active ? 'finishAction' : 'editNetwork');
-        toggleRouteEditingBtn.setAttribute(
-            'aria-label',
-            I18N.t(active ? 'finishNetworkLabel' : 'editNetworkLabel'),
-        );
-        toggleRouteEditingBtn.disabled = !canEdit;
-    }
-    if (toggleElectrificationEditingBtn) {
-        const active = !!trackElectrificationEditor;
-        const hasSelectedTrack = selectedObject?.type === 'track';
-        toggleElectrificationEditingBtn.disabled = !canEdit || (!active && !hasSelectedTrack);
-        toggleElectrificationEditingBtn.classList.toggle('active', active);
-        toggleElectrificationEditingBtn.setAttribute('aria-pressed', String(active));
-        toggleElectrificationEditingBtn.textContent = active
-            ? '✓ Završi elektrifikaciju'
-            : '⚡ Uredi elektrifikaciju';
-        toggleElectrificationEditingBtn.title = hasSelectedTrack || active
-            ? ''
-            : 'Prvo odaberite trasu na karti.';
-    }
-    if (toggleReferenceConnectionBtn) {
-        toggleReferenceConnectionBtn.disabled = !canEdit
-            || !locationSupportsReferenceRail();
-        toggleReferenceConnectionBtn.classList.toggle('active', referenceConnectionMode);
-        toggleReferenceConnectionBtn.setAttribute('aria-pressed', String(referenceConnectionMode));
-    }
+    const model = window.__workBarState.toolButtonsModel({
+        canEdit: projectLifecyclePolicy().canEdit,
+        mode: currentMode,
+        picking: routeGaugePickerOpen,
+        hasTracks: project.tracks.length > 0,
+        hasSelectedTrack: selectedObject?.type === 'track',
+        electrificationActive: Boolean(trackElectrificationEditor),
+        referenceRailAvailable: locationSupportsReferenceRail(),
+    }, I18N.t);
+    const apply = (button, state, { pressed = state.active } = {}) => {
+        if (!button) return;
+        if (state.label) button.textContent = state.label;
+        if (state.ariaLabel) button.setAttribute('aria-label', state.ariaLabel);
+        button.classList.toggle('active', pressed);
+        button.setAttribute('aria-pressed', String(pressed));
+        button.disabled = !state.enabled;
+        button.title = state.title;
+    };
+    apply(toggleTrackDrawingBtn, model.track);
+    apply(toggleStationPlacementBtn, model.station);
+    apply(toggleRouteEditingBtn, model.routeEdit);
+    apply(toggleElectrificationEditingBtn, model.electrification);
+    apply(toggleReferenceConnectionBtn, model.reference, { pressed: referenceConnectionMode });
 }
 
 function setMode(mode) {
@@ -4694,13 +4648,30 @@ function setMode(mode) {
         clearFreshVertex({ rerender: false });
         removeVertexHandles();
         removePreviewVertex();
-        closeVertexLevelPopup();
+        clearTrackVertexSelection();
+        if (mode !== 'drawLine') routeEditFocusTrack = null;
         selectionSheet.classList.add('hidden');
         selectionSheet.innerHTML = '';
     }
+    // Drawing and network editing form one working session with one undo
+    // history; it starts when either is entered from anywhere else, so an old
+    // snapshot can never roll back changes made outside the session.
+    const sessionModes = ['drawLine', 'edit'];
+    if (sessionModes.includes(mode) && !sessionModes.includes(previousMode)) {
+        clearRouteEditUndoHistory();
+    }
+    if (mode === 'drawLine') {
+        draftHistory.clear();
+        draftPenLifted = false;
+        drawingReturnsToEdit = previousMode === 'edit';
+    }
     currentMode = mode;
+    // The red problem outlines belong to edit mode; left on the map they would
+    // catch clicks meant for drawing.
+    if (previousMode === 'edit') refreshTrackProblemOutlines();
     updateSelectionSheetChip();
     mapContainer.classList.toggle('edit-mode', mode === 'edit');
+    mapContainer.classList.toggle('draw-mode', mode === 'drawLine');
     lineControlsDiv.classList.toggle('hidden', mode !== 'drawLine');
     syncMapActionButtons();
 
@@ -4732,23 +4703,23 @@ function setMode(mode) {
     syncExclusiveEditInteractivity();
 
     syncAllCommittedStationDistanceLabels();
-    updateStatus();
+    refreshWorkBar();
 }
 
 if (toggleTrackDrawingBtn) {
     toggleTrackDrawingBtn.addEventListener('click', () => {
+        // The task under way is finished in the work bar, not here.
         if (currentMode === 'drawLine') {
-            if (hasDraftLine()) return;
-            setMode('explore');
-            setStatusMessage('Crtanje trase isključeno. Pritisnite „Uredi mrežu” za promjenu geometrije ili stanica.');
+            setMapActionsOpen(false);
             return;
         }
-        if (currentMode === 'edit') finishEditMode();
+        // From edit mode the new route is drawn within the same session, and
+        // drawing returns to editing when it ends.
         if (currentMode === 'placeStation') setMode('explore');
         const nextOpen = !routeGaugePickerOpen;
         setRouteGaugePickerOpen(nextOpen);
         setStatusMessage(nextOpen
-            ? 'Odaberite vrstu kolosijeka, zatim kliknite početak nove trase.'
+            ? I18N.t('pickGaugePrompt')
             : 'Pokretanje nove trase otkazano.');
     });
 }
@@ -4760,32 +4731,48 @@ if (mapGaugePicker) {
         const gauge = normalizeGauge(button.dataset.gauge);
         const radio = document.querySelector(`input[name="trackGauge"][value="${gauge}"]`);
         if (radio) radio.checked = true;
-        if (selectedObject) deselectObject();
+        if (selectedObject) deselectObject({ keepMode: true });
         setMode('drawLine');
+        // The task has its controls in the work bar; the tools step aside.
+        setMapActionsOpen(false);
         setStatusMessage(`Nova ${GAUGES[gauge].label} trasa: kliknite početnu točku, zatim nastavite trasu.`);
     });
 }
 
 if (toggleStationPlacementBtn) {
     toggleStationPlacementBtn.addEventListener('click', () => {
-        const enable = currentMode !== 'placeStation';
-        setRouteGaugePickerOpen(false);
-        if (selectedObject) deselectObject();
-        setMode(enable ? 'placeStation' : 'explore');
-        setStatusMessage(enable
-            ? 'Postavljanje stanica: kliknite željeno mjesto na trasi.'
-            : 'Postavljanje stanica isključeno. Odaberite trasu za pregled ili uređivanje.');
+        if (currentMode === 'placeStation') {
+            setMapActionsOpen(false);
+            return;
+        }
+        requestDraftDiscard(() => {
+            setRouteGaugePickerOpen(false);
+            if (selectedObject) deselectObject();
+            setMode('placeStation');
+            setMapActionsOpen(false);
+            setStatusMessage(I18N.t('workHintStation'));
+        });
     });
 }
 
 if (toggleRouteEditingBtn) {
     toggleRouteEditingBtn.addEventListener('click', () => {
         if (currentMode === 'edit') {
-            finishEditMode();
+            setMapActionsOpen(false);
             return;
         }
-        if (currentMode === 'drawLine' || currentMode === 'placeStation') setMode('explore');
+        setMapActionsOpen(false);
         setRouteGaugePickerOpen(false);
+        if (currentMode === 'drawLine') {
+            // Leaving a drawing for the editor ends it the usual way; an
+            // unfinished route is only dropped after asking.
+            requestDraftDiscard(() => {
+                endDrawingSession();
+                if (currentMode !== 'edit') enterEditMode();
+            });
+            return;
+        }
+        if (currentMode === 'placeStation') setMode('explore');
         enterEditMode();
     });
 }
@@ -4793,8 +4780,7 @@ if (toggleRouteEditingBtn) {
 if (toggleElectrificationEditingBtn) {
     toggleElectrificationEditingBtn.addEventListener('click', () => {
         if (trackElectrificationEditor) {
-            stopTrackElectrificationEditor();
-            setStatusMessage('Uređivanje elektrifikacije završeno.');
+            setMapActionsOpen(false);
             return;
         }
         if (selectedObject?.type !== 'track') {
@@ -4828,8 +4814,9 @@ if (toggleReferenceConnectionBtn) {
 }
 
 // The map tools stay collapsed behind the 📝 button until asked for, so the
-// map is unobstructed by default. Collapsing them also leaves whatever mode
-// they armed — the panel is the only way back out of it on a touch device.
+// map is unobstructed by default. Collapsing them no longer ends drawing,
+// editing or station placement: those have their own way out in the work bar,
+// and an unfinished route must never be lost to a tidy-up of the screen.
 let mapActionsOpen = false;
 
 function setMapActionsOpen(open) {
@@ -4839,11 +4826,9 @@ function setMapActionsOpen(open) {
         toggleMapActionsBtn.classList.toggle('active', open);
         toggleMapActionsBtn.setAttribute('aria-expanded', String(open));
     }
-    if (!open) {
-        setRouteGaugePickerOpen(false);
-        if (currentMode !== 'explore') setMode('explore');
-        if (trackElectrificationEditor) stopTrackElectrificationEditor();
-    }
+    // The gauge choice lives in the panel and goes with it. Tasks the panel
+    // started (drawing, editing, electrification) carry on in the work bar.
+    if (!open) setRouteGaugePickerOpen(false);
     syncViewportChrome();
 }
 
@@ -5410,7 +5395,9 @@ function startExtendFromEndpoint(track, endpointIndex) {
     const pt = endpoint === 'start' ? track.latlngs[0] : track.latlngs[track.latlngs.length - 1];
     const latlng = L.latLng(pt[0], pt[1]);
 
-    deselectObject();
+    // Started from edit mode (its ⊕ handle), the extension stays in the same
+    // working session: same undo history, and back to editing when it ends.
+    if (selectedObject) deselectObject({ keepMode: true });
 
     const radio = document.querySelector(`input[name="trackGauge"][value="${normalizeGauge(track.gauge)}"]`);
     if (radio) radio.checked = true;
@@ -5424,17 +5411,8 @@ function startExtendFromEndpoint(track, endpointIndex) {
     );
 
     currentLinePoints.push([latlng.lat, latlng.lng]);
-    const marker = L.circleMarker(latlng, {
-        radius: 5, color: '#333', fillColor: '#fff', fillOpacity: 1, weight: 2,
-    }).addTo(map);
-    currentLineVertexMarkers.push(marker);
-
-    const style = getTrackStyle(track.gauge);
-    currentLineLayer = L.polyline(currentLinePoints, style).addTo(map);
-
-    updateFinishLineMarker();
+    renderDraft();
     setStatusMessage('Produžite trasu — kliknite točke, spojite na drugu trasu ili završite.');
-    updateStatus();
 }
 
 window.addEventListener('beforeunload', event => {
@@ -9013,6 +8991,9 @@ function showToast(message, isError = false, action = null) {
         });
         toast.appendChild(actionBtn);
     }
+    // Two at a time: a burst of messages must not stack up over the map. The
+    // oldest goes first (the container lays out newest on top).
+    while (toastContainer.children.length >= 2) toastContainer.firstElementChild.remove();
     toastContainer.appendChild(toast);
     toast.addEventListener('animationend', (e) => {
         if (e.animationName === 'toast-out') toast.remove();
@@ -10485,7 +10466,7 @@ function afterTrackGeometryChange(track, { refetchCatchments = false } = {}) {
     // Geometry rules are warnings, not refusals — so whatever is still broken
     // has to stay visible on the map after every committed edit.
     scheduleTrackProblemOutlines();
-    if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
+    refreshTrackViews(track);
     if (refetchCatchments) refreshTrackStationCatchments(track);
 }
 
@@ -10652,6 +10633,7 @@ function stopTrackElectrificationEditor({ rerender = true } = {}) {
     trackElectrificationEditor = null;
     mapContainer.classList.remove('track-electrification-edit-mode');
     if (rerender && selectedObject?.type === 'track') renderSelectionSheet();
+    refreshWorkBar();
 }
 
 function trackElectrificationSummary(track) {
@@ -10829,6 +10811,19 @@ function rebuildTrackElectrificationEditorLayers() {
         layers.push(marker);
     });
     trackElectrificationEditor.layers = layers;
+    refreshWorkBar();
+}
+
+// The state a click on a stretch applies, chosen in the work bar.
+const ELECTRIFICATION_CHOICE_KEYS = {
+    contact_line: 'electrificationChoiceContactLine',
+    no: 'electrificationChoiceNone',
+    unknown: 'electrificationChoiceUnknown',
+};
+function chooseTrackElectrificationState(choice) {
+    if (!trackElectrificationEditor || !ELECTRIFICATION_CHOICE_KEYS[choice] || rejectProjectMutation()) return;
+    trackElectrificationEditor.choice = choice;
+    setStatusMessage(I18N.t('electrificationChosen', { choice: I18N.t(ELECTRIFICATION_CHOICE_KEYS[choice]) }));
 }
 
 function startTrackElectrificationEditor(track) {
@@ -10842,6 +10837,7 @@ function startTrackElectrificationEditor(track) {
     };
     mapContainer.classList.add('track-electrification-edit-mode');
     selectionSheetCollapsed = false;
+    setMapActionsOpen(false);
     rebuildTrackElectrificationEditorLayers();
     renderSelectionSheet();
     setStatusMessage(
@@ -10864,30 +10860,12 @@ function buildSelectionHTML(type, ref) {
             ? linesOnTrack.map(l => `<span class="sel-link" data-link-type="line" data-link-id="${l.id}">Linija ${l.number || l.id}</span>`).join(', ')
             : 'Nema linija';
         // Elevation is the auto-grade now (shown as "Visinski profil" below and
-        const electrificationEditorActive = isTrackElectrificationEditorActive(track);
-        const editorChoice = trackElectrificationEditor?.choice || 'contact_line';
-        const rangeStartIndex = trackElectrificationEditor?.rangeStartIndex;
-        const electrificationEditorHTML = electrificationEditorActive
-            ? `<div class="track-electrification-editor">
-                <div class="track-electrification-editor-hint">Odaberite stanje pa kliknite dionicu. Za dulji raspon kliknite početni i završni čvor.</div>
-                <div class="track-electrification-choices" role="group" aria-label="Stanje elektrifikacije dionice">
-                    <button type="button" data-electrification-choice="contact_line" class="${editorChoice === 'contact_line' ? 'active' : ''}">Kontaktni vod</button>
-                    <button type="button" data-electrification-choice="no" class="${editorChoice === 'no' ? 'active' : ''}">Bez elektrifikacije</button>
-                    <button type="button" data-electrification-choice="unknown" class="${editorChoice === 'unknown' ? 'active' : ''}">Nepoznato</button>
-                </div>
-                <div class="track-electrification-range-hint">${
-                    Number.isInteger(rangeStartIndex)
-                        ? `Početni čvor: ${rangeStartIndex + 1}. Kliknite završni čvor.`
-                        : 'Klik na jednu dionicu primjenjuje odabrano stanje odmah.'
-                }</div>
-            </div>`
-            : '';
         // as the coloured route on the map); the old ±1 "Razine" breakdown is retired.
         const vp = track.verticalProfile;
         const vpFresh = trackHasFreshAslProfile(track);
         const vpSummary = vpFresh && window.__profileRender
             ? window.__profileRender.regimeSummaryLabel(vp, track.lengthKm * 1000)
-            : 'Računa se…';
+            : I18N.t(track._verticalProfileFailed ? 'profileFailedShort' : 'profileComputingShort');
         const vpViolationHTML = vpFresh && vp.violations.length > 0
             ? `<div class="sel-profile-warn">⚠ ${escapeHtml(vp.violations[0].message)}</div>`
             : '';
@@ -10902,9 +10880,21 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row"><span class="sel-label">Visinski profil:</span><span class="sel-value">${vpSummary}</span></div>
             <div class="sel-row"><span class="sel-label">Elektrifikacija:</span><span class="sel-value">${trackElectrificationSummaryLabel(track)}</span></div>
             <div class="sel-row"><span class="sel-label">Izvor:</span><span class="sel-value">${escapeHtml(trackElectrificationSourceLabel(track))}</span></div>
-            ${electrificationEditorHTML}
             ${vpViolationHTML}
         `;
+        // Geometry work starts from the route itself: edit its nodes, or carry
+        // it on from a free end, without hunting for the map tools first. Not
+        // while a route is being drawn: either would end that drawing.
+        if (projectLifecyclePolicy().canEdit && currentMode !== 'drawLine') {
+            extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-edit-track" type="button">${I18N.t('trackEdit')}</button>`;
+            const lastIndex = track.latlngs.length - 1;
+            if (isTrackEndpointFree(track, 0)) {
+                extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-extend" type="button" data-endpoint="start">${I18N.t('trackExtendStart')}</button>`;
+            }
+            if (isTrackEndpointFree(track, lastIndex)) {
+                extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-extend" type="button" data-endpoint="end">${I18N.t('trackExtendEnd')}</button>`;
+            }
+        }
         showDelete = true;
     } else if (type === 'line') {
         const line = ref;
@@ -11182,13 +11172,13 @@ function attachSelectionHandlers(root) {
         const btn = e.target.closest('button');
         if (!btn) return;
 
-        if (btn.matches('[data-electrification-choice]')) {
-            if (rejectProjectMutation()) return;
-            if (selectedObject?.type !== 'track'
-                || !isTrackElectrificationEditorActive(selectedObject.ref)) return;
-            trackElectrificationEditor.choice = btn.dataset.electrificationChoice;
-            renderSelectionSheet();
-            setStatusMessage(`Odabrano: ${btn.textContent.trim()}. Kliknite dionicu ili dva čvora.`);
+        if (btn.classList.contains('sel-popup-btn-edit-track')) {
+            if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
+            enterEditMode({ focusTrack: selectedObject.ref });
+        } else if (btn.classList.contains('sel-popup-btn-extend')) {
+            if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
+            const track = selectedObject.ref;
+            startExtendFromEndpoint(track, btn.dataset.endpoint === 'start' ? 0 : track.latlngs.length - 1);
         } else if (btn.classList.contains('line-popup-add-train')) {
             if (rejectProjectMutation()) return;
             if (selectedObject?.type !== 'line') return;
@@ -11404,18 +11394,20 @@ function closeSelectionDisplay() {
     updateElevationDock();
 }
 
-function deselectObject() {
+// keepMode: only drop the selection. Without it, deselecting is also how the
+// selection sheet's close leaves edit mode.
+function deselectObject({ keepMode = false } = {}) {
     elevationDockRenderGeneration += 1;
     stopStationTitleEdit(true);
     removeDepotPopup();
     stopTrackElectrificationEditor({ rerender: false });
     if (!selectedObject) {
-        if (currentMode === 'edit') setMode('explore');
+        if (currentMode === 'edit' && !keepMode) setMode('explore');
         closeSelectionDisplay();
         return;
     }
 
-    const wasEditing = currentMode === 'edit';
+    const wasEditing = currentMode === 'edit' && !keepMode;
 
     if (selectedObject.type === 'track') {
         const track = selectedObject.ref;
@@ -11519,14 +11511,12 @@ function handleObjectClick(e, type, id, ref, pointerLatLng = null) {
     L.DomEvent.stopPropagation(e);
     const clickLatLng = pointerLatLng || e.latlng;
     if (currentMode === 'edit') {
-        // Track/line clicks insert route nodes; stations are drag-only here.
-        if (type === 'track') {
+        // Track/line clicks pick the route to work on and, close enough in,
+        // insert a node there; stations are drag-only here.
+        const track = type === 'track' ? ref : type === 'line' ? getTrackForLine(ref) : null;
+        if (track) {
             removePreviewVertex();
-            insertTrackVertex(ref, clickLatLng.lat, clickLatLng.lng);
-        } else if (type === 'line') {
-            removePreviewVertex();
-            const track = getTrackForLine(ref);
-            if (track) insertTrackVertex(track, clickLatLng.lat, clickLatLng.lng);
+            handleEditModeTrackClick(track, clickLatLng.lat, clickLatLng.lng);
         }
         return;
     }
@@ -11615,8 +11605,10 @@ function attachTrackHover(track) {
     target.on('mousemove', (e) => {
         if (currentMode === 'edit' && !draggingVertex) {
             if (!canStartVertexPlacement()) {
+                // Too far out to place a node precisely: a click picks the
+                // route instead, and its "+" handles add nodes.
                 removePreviewVertex();
-                setMapCursor('zoom-in');
+                setMapCursor('pointer');
                 return;
             }
             const snap = nearestPointOnTrack(track, e.latlng.lat, e.latlng.lng);
@@ -11986,7 +11978,7 @@ function snapDrawingToReferenceRail(latlng, maxScreenPx = 30) {
 
 // ─── Map Events ─────────────────────────────────────────────────────────────
 map.on('mousemove', function (e) {
-    if (!draggingVertex && !hoveringFinishMarker
+    if (!draggingVertex
         && currentMode !== 'drawLine' && currentMode !== 'placeStation') {
         const hadProximityHover = !!proximityHoveredTrack;
         const nearbyTrack = nearestTrackInScreenSpace(e.latlng);
@@ -11998,7 +11990,7 @@ map.on('mousemove', function (e) {
             resumeModePreview();
         }
     }
-    if (hoveringObject || draggingVertex || hoveringFinishMarker) return;
+    if (hoveringObject || draggingVertex) return;
 
     if (currentMode === 'placeStation') {
         // Station placement is an explicit tool: only this mode snaps to
@@ -12047,6 +12039,25 @@ map.on('mousemove', function (e) {
         if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
         setMapCursor('');
     } else if (currentMode === 'drawLine') {
+        updateDrawingPointerPreview(e.latlng);
+    }
+});
+
+// Where the next point would go if the pointer were pressed at `latlng`:
+// the junction or existing-rail marker when it would snap, and the draft line
+// stretched to it. Driven by the mouse, and on touch screens by the centre
+// target as the map is panned under it.
+function updateDrawingPointerPreview(pointerLatLng) {
+    if (currentMode !== 'drawLine') return;
+    if (draftPenLifted) {
+        if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
+        lastSnappedLatLng = null;
+        lastSnappedTrackId = null;
+        lastReferenceRailSnap = null;
+        return;
+    }
+    const e = { latlng: pointerLatLng };
+    {
         const referenceSnap = snapDrawingToReferenceRail(e.latlng);
         // A shared exact node becomes a functional network switch. Only expose
         // tracks whose gauge and full vertical level match this draft.
@@ -12078,12 +12089,11 @@ map.on('mousemove', function (e) {
             lastSnappedTrackId = null;
             if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
         }
-        const pointerLatLng = lastSnappedLatLng || e.latlng;
-        if (currentLinePoints.length > 0) {
-            updateCurrentLinePreview(pointerLatLng);
-        }
     }
-});
+    if (currentLinePoints.length > 0) {
+        updateCurrentLinePreview(lastSnappedLatLng || e.latlng);
+    }
+}
 
 map.on('mouseout', function () {
     if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
@@ -13791,14 +13801,168 @@ walkTimeOptions.forEach(option => {
 });
 
 // ─── Line Drawing Handler ───────────────────────────────────────────────────
+// The unfinished route ("draft"): its points, where it starts (a junction on
+// an existing route or a connection to existing rail) and its level. Every
+// change to it goes through recordDraftChange, so each one can be undone and
+// redone, and renderDraft redraws it from these values alone.
+function captureDraftState() {
+    return {
+        points: currentLinePoints.map(point => [point[0], point[1]]),
+        startJunctionTrackId: drawingStartJunctionTrackId,
+        startReferenceConnection: drawingStartReferenceConnection,
+        level: drawingTrackLevel,
+    };
+}
+
+function applyDraftState(state) {
+    currentLinePoints = state.points.map(point => [point[0], point[1]]);
+    drawingStartJunctionTrackId = state.startJunctionTrackId;
+    drawingStartReferenceConnection = state.startReferenceConnection;
+    drawingTrackLevel = state.level;
+    draftPenLifted = false;
+    renderDraft();
+}
+
+function recordDraftChange(before, label) {
+    const after = captureDraftState();
+    draftHistory.push({
+        label,
+        undo: () => applyDraftState(before),
+        redo: () => applyDraftState(after),
+    });
+    refreshWorkBar();
+}
+
+// Points the user placed; an extension's first point is the route's own end.
+function draftAddedPointCount() {
+    return Math.max(0, currentLinePoints.length - (extendingTrack ? 1 : 0));
+}
+
+function draftGauge() {
+    return normalizeGauge(extendingTrack?.track?.gauge
+        || document.querySelector('input[name="trackGauge"]:checked')?.value);
+}
+
+// Bends that are too tight are a warning while drawing, as they are while
+// editing: the point is placed, the line turns red and dashed, and the stretch
+// stays marked in edit mode until it is fixed. Said once per new fault.
+let draftCurveWarningCount = 0;
+function warnDraftCurves(latlngs) {
+    const check = getDraftTrackCurveCheck(latlngs);
+    if (check.violations.length > draftCurveWarningCount) {
+        showTrackCurveViolation(check.gauge, check.latlngs, check.violations);
+    }
+    draftCurveWarningCount = check.violations.length;
+}
+
+function createDraftVertexMarker(index) {
+    // An extension starts at the route's own end, which belongs to the route.
+    const fixed = Boolean(extendingTrack) && index === 0;
+    const marker = L.marker(currentLinePoints[index], {
+        icon: L.divIcon({
+            className: `draft-vertex-handle${fixed ? ' is-fixed' : ''}`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7],
+        }),
+        draggable: !fixed,
+        keyboard: false,
+        zIndexOffset: 900,
+    }).addTo(map);
+    // Markers do not pass clicks to the map, so a double-click whose second
+    // click lands on the point just placed must finish the route here.
+    marker.on('dblclick', (e) => {
+        L.DomEvent.stopPropagation(e);
+        if (currentLinePoints.length >= 2) finishCurrentTrack();
+    });
+    // A marker with no click handler lets the click through to the map, which
+    // would add a new point on top of this one.
+    marker.on('click', L.DomEvent.stopPropagation);
+    let before = null;
+    marker.on('dragstart', () => {
+        before = captureDraftState();
+        draggingVertex = true;
+        if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
+    });
+    marker.on('drag', () => {
+        const position = marker.getLatLng();
+        currentLinePoints[index] = [position.lat, position.lng];
+        updateCurrentLinePreview();
+    });
+    marker.on('dragend', () => {
+        draggingVertex = false;
+        if (index === 0 && !extendingTrack) resnapDraftStart();
+        recordDraftChange(before, I18N.t('stepMovePoint'));
+        renderDraft();
+        warnDraftCurves(currentLinePoints);
+    });
+    return marker;
+}
+
+// A dragged first point joins whatever it is dropped on, exactly as a first
+// click there would, and lets go of what it was joined to before.
+function resnapDraftStart() {
+    const [lat, lng] = currentLinePoints[0];
+    const latlng = L.latLng(lat, lng);
+    drawingStartJunctionTrackId = null;
+    drawingStartReferenceConnection = null;
+    drawingTrackLevel = 0;
+    const referenceSnap = snapDrawingToReferenceRail(latlng);
+    if (referenceSnap) {
+        currentLinePoints[0] = [referenceSnap.lat, referenceSnap.lng];
+        drawingStartReferenceConnection = referenceSnap;
+        return;
+    }
+    const trackSnap = project.tracks.length > 0
+        ? snapToTrack(lat, lng, 30, { gauge: draftGauge(), requiredLevel: null, fullLevelOnly: true })
+        : null;
+    if (trackSnap) {
+        currentLinePoints[0] = [trackSnap.latlng.lat, trackSnap.latlng.lng];
+        drawingStartJunctionTrackId = trackSnap.trackId;
+        drawingTrackLevel = normalizeTrackLevel(trackSnap.level);
+    }
+}
+
+function renderDraft() {
+    currentLineVertexMarkers.forEach(marker => map.removeLayer(marker));
+    currentLineVertexMarkers = [];
+    if (currentLinePoints.length === 0) {
+        if (currentLineLayer) map.removeLayer(currentLineLayer);
+        currentLineLayer = null;
+    } else {
+        if (!currentLineLayer) {
+            currentLineLayer = L.polyline(currentLinePoints, getTrackStyle(draftGauge())).addTo(map);
+        }
+        currentLinePoints.forEach((_, index) => currentLineVertexMarkers.push(createDraftVertexMarker(index)));
+        updateCurrentLinePreview();
+    }
+    syncMapActionButtons();
+    refreshWorkBar();
+}
+
+// A second press on the point just placed (a double "Dodaj točku", a click on
+// the last point) adds nothing: on a route it would otherwise join that route
+// with a route of zero length and split it there.
+const DRAFT_REPEAT_POINT_PX = 3;
+function isRepeatOfLastDraftPoint(latlng) {
+    const last = currentLinePoints[currentLinePoints.length - 1];
+    if (!last) return false;
+    return map.latLngToContainerPoint(L.latLng(last[0], last[1]))
+        .distanceTo(map.latLngToContainerPoint(latlng)) < DRAFT_REPEAT_POINT_PX;
+}
+
 function handleLineClick(e) {
     // Recompute at click time because touch devices may not emit a preceding
     // mousemove. This is also the final same-gauge/same-level gate.
+    draftPenLifted = false;
     const referenceSnap = snapDrawingToReferenceRail(e.latlng);
     const trackSnap = referenceSnap ? null : snapDrawingToCompatibleTrack(e.latlng.lat, e.latlng.lng);
     const latlng = referenceSnap ? L.latLng(referenceSnap.lat, referenceSnap.lng) : trackSnap?.latlng || e.latlng;
     const snappedToTrack = !!trackSnap;
     const snappedTrackId = trackSnap?.trackId ?? null;
+    if (isRepeatOfLastDraftPoint(latlng)) {
+        refreshWorkBar();
+        return;
+    }
 
     // First vertex of a fresh track: enforce the project's location NOW, not at
     // finish, so a route is never drawn only to be thrown away. A mismatch with
@@ -13807,8 +13971,7 @@ function handleLineClick(e) {
         if (checkFirstDrawPointLocation(latlng.lat, latlng.lng) !== 'ok') return;
     }
 
-    const candidatePoints = [...currentLinePoints, [latlng.lat, latlng.lng]];
-    if (!validateDraftTrackCurves(candidatePoints)) return;
+    warnDraftCurves([...currentLinePoints, [latlng.lat, latlng.lng]]);
 
     if (referenceSnap && currentLinePoints.length >= 1) {
         currentLinePoints.push([latlng.lat, latlng.lng]);
@@ -13825,6 +13988,7 @@ function handleLineClick(e) {
         return;
     }
 
+    const before = captureDraftState();
     // If snapping to an existing track on the first click, record the start junction
     if (referenceSnap && currentLinePoints.length === 0) {
         drawingStartReferenceConnection = referenceSnap;
@@ -13837,31 +14001,13 @@ function handleLineClick(e) {
     }
 
     currentLinePoints.push([latlng.lat, latlng.lng]);
-
-    // Add vertex marker
-    const marker = L.circleMarker(latlng, {
-        radius: 5, color: '#333', fillColor: '#fff', fillOpacity: 1, weight: 2,
-    }).addTo(map);
-    currentLineVertexMarkers.push(marker);
-
-    // Update or create polyline preview (grey track style)
-    const gauge = document.querySelector('input[name="trackGauge"]:checked').value;
-    const style = getTrackStyle(gauge);
-    if (currentLineLayer) {
-        currentLineLayer.setStyle(style);
-        currentLineLayer.setLatLngs(currentLinePoints);
-    } else {
-        currentLineLayer = L.polyline(currentLinePoints, style).addTo(map);
-    }
-
-    updateFinishLineMarker();
-    updateStatus();
+    recordDraftChange(before, I18N.t('stepAddPoint'));
+    renderDraft();
 }
 
 function cleanUpDrawingArtifacts() {
     currentLineVertexMarkers.forEach(m => map.removeLayer(m));
     currentLineVertexMarkers = [];
-    removeFinishLineMarker();
     if (currentLineLayer) map.removeLayer(currentLineLayer);
     currentLineLayer = null;
     currentLinePoints = [];
@@ -13869,6 +14015,64 @@ function cleanUpDrawingArtifacts() {
     drawingStartReferenceConnection = null;
     drawingTrackLevel = 0;
     extendingTrack = null;
+    draftPenLifted = false;
+    draftCurveWarningCount = 0;
+    draftHistory.clear();
+    syncMapActionButtons();
+    refreshWorkBar();
+}
+
+// Ends drawing. A finished route (focusTrack) opens in edit mode so it can be
+// corrected straight away; so does any drawing that was started from edit
+// mode. One undo history runs through all of it.
+function endDrawingSession(focusTrack = null) {
+    const backToEdit = (drawingReturnsToEdit || Boolean(focusTrack)) && project.tracks.length > 0;
+    drawingReturnsToEdit = false;
+    cleanUpDrawingArtifacts();
+    if (backToEdit) enterEditMode({ focusTrack });
+    else setMode('explore');
+}
+
+function requestDrawingCancel() {
+    if (currentMode !== 'drawLine') return;
+    if (draftAddedPointCount() === 0) {
+        endDrawingSession();
+        return;
+    }
+    openDiscardDraftModal(() => endDrawingSession(), {
+        title: I18N.t('discardDraftTitle'),
+        message: I18N.t('discardDraftMessage'),
+        cancelLabel: I18N.t('keepDrawing'),
+        confirmLabel: I18N.t('discardTrack'),
+    });
+}
+
+// Esc never throws a route away by itself: the first press pauses drawing,
+// the second asks what to do with the points.
+function handleDrawingEscape() {
+    const intent = window.__workBarState.escapeIntent({
+        mode: currentMode,
+        draftPoints: draftAddedPointCount(),
+        penLifted: draftPenLifted,
+    });
+    if (intent === 'leave') {
+        endDrawingSession();
+        setStatusMessage('Crtanje trase isključeno.');
+    } else if (intent === 'lift-pen') {
+        draftPenLifted = true;
+        if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
+        updateCurrentLinePreview();
+        refreshWorkBar();
+    } else if (intent === 'ask') {
+        openDiscardDraftModal(() => endDrawingSession(), {
+            title: I18N.t('unfinishedDraftTitle'),
+            message: I18N.t('unfinishedDraftMessage'),
+            cancelLabel: I18N.t('keepDrawing'),
+            confirmLabel: I18N.t('discardTrack'),
+            finishLabel: currentLinePoints.length >= 2 ? I18N.t('finishTrack') : null,
+            finishAction: () => finishCurrentTrack(),
+        });
+    }
 }
 
 // Merges drawn points into the track being extended, updating its geometry and derived data.
@@ -13939,23 +14143,24 @@ function finishCurrentTrack() {
     const trackLevel = normalizeTrackLevel(drawingTrackLevel);
     const hasStartJunction = drawingStartJunctionTrackId != null;
 
-    if (latlngs.length < 2) { cleanUpDrawingArtifacts(); setMode('explore'); return; }
-    if (!validateDraftTrackCurves(latlngs)) return;
+    if (latlngs.length < 2) { endDrawingSession(); return; }
 
     // A project stays within one prepared location (see location-registry.js).
     const locCheck = validateNewTrackLocation(latlngs);
     if (!locCheck.ok) {
-        cleanUpDrawingArtifacts();
-        setMode('explore');
+        endDrawingSession();
         setStatusMessage(locCheck.message, true);
         return;
     }
+    const networkBefore = captureNetworkState(extendingTrack ? [extendingTrack.track] : []);
 
     // Extending an existing track: merge new points into it
     if (extendingTrack) {
+        const extended = extendingTrack.track;
         mergeExtensionIntoTrack(latlngs);
-        cleanUpDrawingArtifacts();
-        setMode('explore');
+        pushNetworkCommit(networkBefore, I18N.t('stepExtendTrack'));
+        endDrawingSession(extended);
+        setStatusMessage(`Trasa produžena: ${extended.lengthKm.toFixed(1)} km`);
         return;
     }
 
@@ -13966,17 +14171,14 @@ function finishCurrentTrack() {
         latlngs[0] = startResult.latlng;
     }
 
-    if (latlngs.length < 2) { cleanUpDrawingArtifacts(); setMode('explore'); return; }
-
-    cleanUpDrawingArtifacts();
-
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
     if (startReferenceConnection) {
         queueReferenceConnectionIntent(track, 'start', startReferenceConnection, latlngs[1]);
     }
+    pushNetworkCommit(networkBefore, I18N.t(hasStartJunction ? 'stepTrackWithSwitch' : 'stepNewTrack'));
 
-    setMode('explore');
+    endDrawingSession(track);
     setStatusMessage(hasStartJunction
         ? `Trasa spojena skretnicom: ${track.lengthKm.toFixed(1)} km`
         : `Trasa dodana: ${track.lengthKm.toFixed(1)} km`);
@@ -13989,14 +14191,14 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection) {
     const latlngs = [...currentLinePoints];
     const trackLevel = normalizeTrackLevel(drawingTrackLevel);
     const startReferenceConnection = drawingStartReferenceConnection;
-    if (latlngs.length < 2 || !validateDraftTrackCurves(latlngs)) return;
+    if (latlngs.length < 2) return;
     const locCheck = validateNewTrackLocation(latlngs);
     if (!locCheck.ok) {
-        cleanUpDrawingArtifacts();
-        setMode('explore');
+        endDrawingSession();
         setStatusMessage(locCheck.message, true);
         return;
     }
+    const networkBefore = captureNetworkState(extendingTrack ? [extendingTrack.track] : []);
 
     if (extendingTrack) {
         const sourceTrack = extendingTrack.track;
@@ -14004,13 +14206,12 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection) {
         const pointBeforeJunction = latlngs[latlngs.length - 2];
         mergeExtensionIntoTrack(latlngs);
         queueReferenceConnectionIntent(sourceTrack, sourceEndpoint, endReferenceConnection, pointBeforeJunction);
-        cleanUpDrawingArtifacts();
-        setMode('explore');
+        pushNetworkCommit(networkBefore, I18N.t('stepExtendToRail'));
+        endDrawingSession(sourceTrack);
         setStatusMessage('Trasa produžena i pripremljena za spajanje na postojeću prugu. Spremite projekt za potvrdu veze.');
         return;
     }
 
-    cleanUpDrawingArtifacts();
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
     if (startReferenceConnection) {
@@ -14022,7 +14223,8 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection) {
         endReferenceConnection,
         latlngs[latlngs.length - 2],
     );
-    setMode('explore');
+    pushNetworkCommit(networkBefore, I18N.t('stepTrackToRail'));
+    endDrawingSession(track);
     setStatusMessage('Trasa pripremljena za spajanje na postojeću prugu. Dodajte liniju i spremite projekt za potvrdu veze.');
     updateTracksListUI();
     updateProjectSummary();
@@ -14033,26 +14235,26 @@ function finishCurrentTrackWithJunction(endTrackId) {
     let latlngs = [...currentLinePoints];
     const trackLevel = normalizeTrackLevel(drawingTrackLevel);
 
-    if (latlngs.length < 2) { cleanUpDrawingArtifacts(); setMode('explore'); return; }
-    if (!validateDraftTrackCurves(latlngs)) return;
+    if (latlngs.length < 2) { endDrawingSession(); return; }
 
     // A project stays within one prepared location (see location-registry.js).
     const locCheck = validateNewTrackLocation(latlngs);
     if (!locCheck.ok) {
-        cleanUpDrawingArtifacts();
-        setMode('explore');
+        endDrawingSession();
         setStatusMessage(locCheck.message, true);
         return;
     }
+    const networkBefore = captureNetworkState(extendingTrack ? [extendingTrack.track] : []);
 
     // Extending an existing track and snapping end to another track
     if (extendingTrack) {
+        const extended = extendingTrack.track;
         // Handle end junction: split/snap the target track at the endpoint
         const endResult = connectToTrack(endTrackId, latlngs[latlngs.length - 1][0], latlngs[latlngs.length - 1][1]);
         latlngs[latlngs.length - 1] = endResult.latlng;
         mergeExtensionIntoTrack(latlngs);
-        cleanUpDrawingArtifacts();
-        setMode('explore');
+        pushNetworkCommit(networkBefore, I18N.t('stepExtendWithSwitch'));
+        endDrawingSession(extended);
         const brokenExt = validateAllLinesConnectivity();
         if (brokenExt) {
             setStatusMessage(`Upozorenje: ${brokenExt} možda ima prekinutu vezu.`, true);
@@ -14085,14 +14287,11 @@ function finishCurrentTrackWithJunction(endTrackId) {
         latlngs[latlngs.length - 1] = endResult.latlng;
     }
 
-    if (latlngs.length < 2) { cleanUpDrawingArtifacts(); setMode('explore'); return; }
-
-    cleanUpDrawingArtifacts();
-
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
+    pushNetworkCommit(networkBefore, I18N.t('stepTrackWithSwitch'));
 
-    setMode('explore');
+    endDrawingSession(track);
 
     // After track topology changes (splits), verify all lines are still connected
     const brokenLine = validateAllLinesConnectivity();
@@ -14107,22 +14306,6 @@ function finishCurrentTrackWithJunction(endTrackId) {
 
 function cancelCurrentLine() {
     cleanUpDrawingArtifacts();
-}
-
-function undoLastVertex() {
-    if (currentLinePoints.length === 0) return;
-    currentLinePoints.pop();
-    const marker = currentLineVertexMarkers.pop();
-    if (marker) map.removeLayer(marker);
-    if (currentLinePoints.length === 0) {
-        cancelCurrentLine();
-        setMode('explore');
-        return;
-    }
-    if (currentLineLayer) currentLineLayer.setLatLngs(currentLinePoints);
-    updateCurrentLinePreview();
-    updateFinishLineMarker();
-    updateStatus();
 }
 
 function deleteLine(lineId) {
@@ -14698,6 +14881,8 @@ function flyToLine(line) {
 }
 
 function updateTracksListUI() {
+    // Station placement and network editing need a route to work on.
+    syncMapActionButtons();
     // Rebuilding the list DOM destroys any hovered row before its mouseleave
     // fires, which would orphan the hover highlight polyline on the map.
     removeSidebarHighlight();
@@ -14945,6 +15130,7 @@ const discardDraftTitle = document.getElementById('discardDraftTitle');
 const discardDraftMessage = document.getElementById('discardDraftMessage');
 const discardDraftCancelBtn = document.getElementById('discardDraftCancel');
 const discardDraftConfirmBtn = document.getElementById('discardDraftConfirm');
+const discardDraftFinishBtn = document.getElementById('discardDraftFinish');
 const infoModal = document.getElementById('infoModal');
 const closeInfoModalBtn = document.getElementById('closeInfoModal');
 const authorInput = document.getElementById('authorInput');
@@ -15184,19 +15370,35 @@ function toggleSharePopup() {
     }
 }
 
+let pendingDraftFinishAction = null;
+
 function closeDiscardDraftModal() {
     discardDraftModal.classList.add('hidden');
     pendingDraftDiscardAction = null;
+    pendingDraftFinishAction = null;
 }
 
-function openDiscardDraftModal(action, { title, message, cancelLabel, confirmLabel } = {}) {
+// finishLabel/finishAction add a third choice, used when Esc asks what to do
+// with an unfinished route: finish it, keep drawing, or throw it away.
+function openDiscardDraftModal(action, {
+    title, message, cancelLabel, confirmLabel, finishLabel = null, finishAction = null,
+} = {}) {
     pendingDraftDiscardAction = action;
+    pendingDraftFinishAction = finishLabel && finishAction ? finishAction : null;
     discardDraftTitle.textContent = title ?? 'Odbaciti skicu linije?';
     discardDraftMessage.textContent = message ?? 'Linija nije dovršena. Ako nastavite, trenutna skica će biti odbačena.';
     discardDraftCancelBtn.textContent = cancelLabel ?? 'Nastavi crtati';
     discardDraftConfirmBtn.textContent = confirmLabel ?? 'Odbaci liniju';
+    discardDraftFinishBtn.textContent = finishLabel || '';
+    discardDraftFinishBtn.classList.toggle('hidden', !pendingDraftFinishAction);
     discardDraftModal.classList.remove('hidden');
     discardDraftCancelBtn.focus();
+}
+
+function confirmDraftFinish() {
+    const finishAction = pendingDraftFinishAction;
+    closeDiscardDraftModal();
+    finishAction?.();
 }
 
 function confirmDraftDiscard() {
@@ -15277,8 +15479,17 @@ closeGameLogBtn.onclick = () => closeGameLog();
 clearGameLogBtn.onclick = () => { gameLog.length = 0; renderGameLog(); };
 gameLogModal.onclick = (e) => { if (e.target === gameLogModal) closeGameLog(); };
 document.getElementById('closeCivilObjects').onclick = () => closeCivilObjectsPanel();
-discardDraftCancelBtn.onclick = () => closeDiscardDraftModal();
+// "Nastavi crtati" means it: a drawing paused by Esc picks up again.
+discardDraftCancelBtn.onclick = () => {
+    closeDiscardDraftModal();
+    if (currentMode === 'drawLine' && draftPenLifted) {
+        draftPenLifted = false;
+        updateCurrentLinePreview();
+        refreshWorkBar();
+    }
+};
 discardDraftConfirmBtn.onclick = () => confirmDraftDiscard();
+discardDraftFinishBtn.onclick = () => confirmDraftFinish();
 discardDraftModal.onclick = (e) => { if (e.target === discardDraftModal) closeDiscardDraftModal(); };
 
 saveBtn.onclick = () => {
@@ -15307,6 +15518,9 @@ saveModal.onclick = (e) => { if (e.target === saveModal) saveModal.classList.add
 authorInput.onkeydown = (e) => { if (e.key === 'Enter') modalConfirm.click(); if (e.key === 'Escape') saveModal.classList.add('hidden'); };
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        // Something nearer the focus (a field, the elevation strip) has
+        // already dealt with this Esc.
+        if (e.defaultPrevented) return;
         if (!discardDraftModal.classList.contains('hidden')) {
             closeDiscardDraftModal();
             return;
@@ -15335,8 +15549,7 @@ document.addEventListener('keydown', (e) => {
         }
         if (currentMode === 'drawLine') {
             e.preventDefault();
-            setMode('explore');
-            setStatusMessage('Crtanje trase isključeno.');
+            handleDrawingEscape();
             return;
         }
         if (currentMode === 'placeStation') {

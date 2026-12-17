@@ -19,12 +19,18 @@ function body(name, next) {
 function button() {
     return { classList: { toggle() {} }, attributes: {}, setAttribute(k, v) { this.attributes[k] = v; } };
 }
+const workBarState = await read('web/work-bar-state.js');
 for (const language of ['en', 'hr']) {
+    // The 📝 tools only start tasks; the work bar finishes them. So across mode changes each button
+    // keeps its own name in the chosen language, and the task under way is shown pressed.
     test(`${language}: editor button labels and accessible names survive repeated mode changes`, () => {
         const buttons = [button(), button(), button()];
+        const window = {};
+        vm.runInNewContext(workBarState, { module: undefined, globalThis: window });
         const context = vm.createContext({
-            I18N: i18n(language), projectLifecyclePolicy: () => ({ canEdit: true }), hasDraftLine: () => false,
-            currentMode: 'explore', routeGaugePickerOpen: false,
+            window, I18N: i18n(language), projectLifecyclePolicy: () => ({ canEdit: true }),
+            currentMode: 'explore', routeGaugePickerOpen: false, project: { tracks: [{}] }, selectedObject: null,
+            trackElectrificationEditor: null, locationSupportsReferenceRail: () => false, referenceConnectionMode: false,
             toggleTrackDrawingBtn: buttons[0], toggleStationPlacementBtn: buttons[1], toggleRouteEditingBtn: buttons[2],
             toggleElectrificationEditingBtn: null, toggleReferenceConnectionBtn: null,
         });
@@ -34,9 +40,9 @@ for (const language of ['en', 'hr']) {
             vm.runInContext('syncMapActionButtons()', context);
             for (const [i, key] of ['newTrack', 'newStation', 'editNetwork'].entries()) {
                 const active = mode === ['drawLine', 'placeStation', 'edit'][i];
-                assert.equal(buttons[i].textContent, context.I18N.t(active ? 'finishAction' : key));
-                const label = active ? ['finishTrackLabel', 'finishStationLabel', 'finishNetworkLabel'][i] : `${key}Label`;
-                assert.equal(buttons[i].attributes['aria-label'], context.I18N.t(label));
+                assert.equal(buttons[i].textContent, context.I18N.t(key));
+                assert.equal(buttons[i].attributes['aria-label'], context.I18N.t(`${key}Label`));
+                assert.equal(buttons[i].attributes['aria-pressed'], String(active), `${key} in ${mode}`);
             }
         }
     });
@@ -77,14 +83,17 @@ test('heatmap activity and leaderboard loading/disabled values use named message
     assert.match(leaderboard, /const lockedValue = isFixed \? `×\$\{field.fixedValue\}` : i18n.t\('comingSoon'\)/);
 });
 
+// Both pages ask for the same revision of the message catalogue, and every script that uses it is
+// requested with a version, so a changed file is never served from a browser's cache.
 test('both entrypoints request the matching localization revision instead of cached scripts', async () => {
     const plannerHtml = await read('web/transit.html');
+    const version = (page, script) => page.match(new RegExp(`src="${script.replace('.', '\\.')}\\?v=(\\d{8}-\\d+)"`))?.[1];
+    assert.ok(version(plannerHtml, 'i18n.js'), 'i18n.js');
+    assert.equal(version(html, 'i18n.js'), version(plannerHtml, 'i18n.js'));
     for (const [page, scripts] of [
-        [plannerHtml, ['i18n.js', 'transit.js', 'planner-cab-hint.js']],
-        [html, ['i18n.js', 'leaderboard.js']],
+        [plannerHtml, ['transit.js', 'planner-cab-hint.js', 'work-bar-state.js', 'work-bar.js']],
+        [html, ['leaderboard.js']],
     ]) {
-        for (const script of scripts) {
-            assert.ok(page.includes(`src="${script}?v=20261015-1"`), script);
-        }
+        for (const script of scripts) assert.ok(version(page, script), script);
     }
 });

@@ -106,6 +106,10 @@ function restoreRouteEditTrackSnapshot(snapshot) {
         throw new Error('Trasa za poništavanje više nije u projektu.');
     }
     cancelTrackVerticalProfileWork(track);
+    // A step that changed only heights leaves the stations where they are, so
+    // their walk catchments need no refetch.
+    const geometryChanged = snapshot.latlngs.length !== track.latlngs.length
+        || snapshot.latlngs.some((point, i) => point[0] !== track.latlngs[i][0] || point[1] !== track.latlngs[i][1]);
     track.latlngs.splice(0, track.latlngs.length, ...snapshot.latlngs.map(point => [...point]));
     track.levels.splice(0, track.levels.length, ...snapshot.levels);
     track.electrificationSegments = copyRouteEditRecords(snapshot.electrificationSegments);
@@ -139,15 +143,21 @@ function restoreRouteEditTrackSnapshot(snapshot) {
         ...snapshot.pendingRailConnectionIntents,
     );
     clearFreshVertex({ rerender: false });
-    afterTrackGeometryChange(track, { refetchCatchments: true });
+    afterTrackGeometryChange(track, { refetchCatchments: geometryChanged });
 }
 
+// Undo and redo are one swap: whichever state is on the map now is captured
+// before the saved one is put back, so the same entry can go either way.
 function pushRouteEditUndoSnapshot(snapshot, label, undoMessage) {
-    return routeEditUndoHistory.push({
-        label,
-        undoMessage,
-        undo: () => restoreRouteEditTrackSnapshot(snapshot),
-    });
+    let saved = snapshot;
+    const swap = () => {
+        const current = captureRouteEditTrackSnapshot(saved.track);
+        restoreRouteEditTrackSnapshot(saved);
+        saved = current;
+    };
+    const entry = routeEditUndoHistory.push({ label, undoMessage, undo: swap, redo: swap });
+    refreshWorkBar();
+    return entry;
 }
 
 function undoLastRouteEdit(expectedEntry = null) {
@@ -159,10 +169,160 @@ function undoLastRouteEdit(expectedEntry = null) {
         console.error('Network edit undo failed:', error);
         setStatusMessage(error.message || 'Poništavanje izmjene nije uspjelo.', true);
         return false;
+    } finally {
+        refreshWorkBar();
     }
     if (!entry) return false;
-    setStatusMessage(entry.undoMessage || `Poništeno: ${entry.label}.`);
+    clearTrackVertexSelection();
+    setStatusMessage(entry.undoMessage || I18N.t('undoneStep', { step: entry.label }));
     return true;
+}
+
+function redoLastRouteEdit() {
+    let entry;
+    try {
+        entry = routeEditUndoHistory.redo();
+    } catch (error) {
+        console.error('Network edit redo failed:', error);
+        setStatusMessage(error.message || 'Ponavljanje izmjene nije uspjelo.', true);
+        return false;
+    } finally {
+        refreshWorkBar();
+    }
+    if (!entry) return false;
+    clearTrackVertexSelection();
+    setStatusMessage(I18N.t('redoneStep', { step: entry.label }));
+    return true;
+}
+
+// ─── Undo of a whole drawing commit ─────────────────────────────────────────
+// Finishing a route can add a track, split the route it joins into two and
+// merge points into the route it extends. The state that covers all of it is
+// small: which track objects are in the project (a split replaces one object
+// with two, so the old one can simply be put back), which track each station
+// sits on, and the full state of any track changed in place.
+function captureNetworkState(mutatedTracks = []) {
+    return {
+        tracks: [...project.tracks],
+        stationTracks: (project.stations || []).map(station => [station, station.trackId]),
+        trackSnapshots: mutatedTracks.map(track => captureRouteEditTrackSnapshot(track)),
+        pendingRailConnectionIntents: [...pendingRailConnectionIntents],
+        // The route being worked on comes back with the network around it, so
+        // redoing a join returns to the new branch, not to a half of the split.
+        focusTrack: routeEditFocusTrack,
+    };
+}
+
+function setTrackOnMap(track, visible) {
+    if (visible) {
+        for (const layer of [track.layer, track.hitLayer]) {
+            if (layer && !map.hasLayer(layer)) layer.addTo(map);
+        }
+        rebuildTrackDecor(track);
+        rebuildStationEnvelopes(track);
+        return;
+    }
+    cancelTrackVerticalProfileWork(track);
+    for (const layer of [track.layer, track.hitLayer, track.decorGroup, track.stationEnvelopeGroup]) {
+        if (layer && map.hasLayer(layer)) map.removeLayer(layer);
+    }
+}
+
+function restoreNetworkState(state) {
+    const wanted = new Set(state.tracks);
+    const removed = project.tracks.filter(track => !wanted.has(track));
+    const added = state.tracks.filter(track => !project.tracks.includes(track));
+    const changed = new Set([...removed, ...added]);
+    // The track list and each station's track come back before any route is
+    // drawn again: a route's decor and station boxes are built from them.
+    project.tracks.splice(0, project.tracks.length, ...state.tracks);
+    for (const [station, trackId] of state.stationTracks) {
+        if (project.stations.includes(station)) station.trackId = trackId;
+    }
+    for (const track of removed) setTrackOnMap(track, false);
+    // Taking a route off the map stopped its height-profile work; a route
+    // brought back needs it again.
+    for (const track of added) {
+        setTrackOnMap(track, true);
+        scheduleTrackVerticalProfile(track);
+    }
+    pendingRailConnectionIntents.splice(
+        0,
+        pendingRailConnectionIntents.length,
+        ...state.pendingRailConnectionIntents,
+    );
+    for (const snapshot of state.trackSnapshots) {
+        if (routeEditTrackSnapshotChanged(snapshot)) restoreRouteEditTrackSnapshot(snapshot);
+        changed.add(snapshot.track);
+    }
+    for (const line of project.lines || []) {
+        if ([...changed].some(track => wanted.has(track) && lineUsesTrack(line, track.id))) {
+            rebuildLineProfilePreservingTrains(line);
+        }
+    }
+    if (selectedObject?.type === 'track' && !wanted.has(selectedObject.ref)) deselectObject({ keepMode: true });
+    routeEditFocusTrack = state.focusTrack && wanted.has(state.focusTrack) ? state.focusTrack : null;
+    syncExclusiveEditInteractivity();
+    updateTracksListUI();
+    updateProjectSummary();
+    markProjectDirty();
+    scheduleTrackProblemOutlines();
+    refreshRouteEditHandles();
+}
+
+function pushNetworkCommit(before, label) {
+    let saved = before;
+    const mutated = before.trackSnapshots.map(snapshot => snapshot.track);
+    const swap = () => {
+        const current = captureNetworkState(mutated);
+        restoreNetworkState(saved);
+        saved = current;
+    };
+    routeEditUndoHistory.push({ label, undoMessage: I18N.t('undoneStep', { step: label }), undo: swap, redo: swap });
+    refreshWorkBar();
+}
+
+// One undo/redo for the keyboard and the work bar. While drawing it steps
+// through the unfinished route's points; while editing, through the session's
+// network changes, the routes finished in it included.
+function canUndoWork() {
+    if (currentMode === 'drawLine') return draftHistory.size > 0;
+    return currentMode === 'edit' && !draggingVertex && routeEditUndoHistory.size > 0;
+}
+
+function canRedoWork() {
+    if (currentMode === 'drawLine') return draftHistory.redoSize > 0;
+    return currentMode === 'edit' && !draggingVertex && routeEditUndoHistory.redoSize > 0;
+}
+
+// What the next undo and redo would take back or put back, for the work bar's
+// buttons; empty when there is nothing to take.
+function pendingWorkStepLabels() {
+    const history = currentMode === 'drawLine' ? draftHistory : routeEditUndoHistory;
+    return {
+        undo: canUndoWork() ? history.peek()?.label || '' : '',
+        redo: canRedoWork() ? history.peekRedo()?.label || '' : '',
+    };
+}
+
+function undoWork() {
+    if (!canUndoWork()) return false;
+    if (currentMode === 'drawLine') {
+        draftHistory.undo();
+        refreshWorkBar();
+        return true;
+    }
+    return undoLastRouteEdit();
+}
+
+function redoWork() {
+    if (!canRedoWork()) return false;
+    if (currentMode === 'drawLine') {
+        draftHistory.redo();
+        refreshWorkBar();
+        return true;
+    }
+    return redoLastRouteEdit();
 }
 
 function routeEditPointListsEqual(left, right) {
@@ -185,16 +345,16 @@ function routeEditTrackSnapshotChanged(snapshot) {
 // gets first refusal while it is open. Native text-field undo also wins.
 document.addEventListener('keydown', event => {
     const historyApi = window.__routeEditHistory;
-    if (!historyApi.isUndoShortcut(event) || historyApi.isEditableTarget(event.target)) return;
-    if (currentMode === 'drawLine') {
-        if (currentLinePoints.length === 0) return;
+    if (historyApi.isEditableTarget(event.target) || isPlannerDialogOpen()) return;
+    if (historyApi.isUndoShortcut(event)) {
+        if (!canUndoWork()) return;
         event.preventDefault();
-        undoLastVertex();
-        return;
+        undoWork();
+    } else if (historyApi.isRedoShortcut(event)) {
+        if (!canRedoWork()) return;
+        event.preventDefault();
+        redoWork();
     }
-    if (currentMode !== 'edit' || draggingVertex || routeEditUndoHistory.size === 0) return;
-    event.preventDefault();
-    undoLastRouteEdit();
 });
 
 // Every standing fault on one track, as segment ranges with a reason. Whole
@@ -263,6 +423,7 @@ function refreshTrackProblemOutlines() {
     }
     const problems = getProjectGeometryProblems();
     trackGeometryProblemCount = problems.length;
+    refreshWorkBar();
     // Drawn while editing only. Imported and reconstructed routes carry plenty
     // of pre-existing faults — project 107 alone has 69 — and painting those
     // over the ordinary view would bury the ones the current edit just made.
@@ -285,7 +446,18 @@ function refreshTrackProblemOutlines() {
             dashArray: '9, 7',
             lineCap: 'round',
             interactive: true,
-        }).bindTooltip(problem.message, { sticky: true, className: 'track-problem-tooltip' }));
+        }).bindTooltip(problem.message, { sticky: true, className: 'track-problem-tooltip' })
+            // Touch screens have no hover: a tap on the red stretch says what
+            // is wrong with it, and makes its route the one being worked on.
+            .on('click', (event) => {
+                if (currentMode !== 'edit') return;
+                L.DomEvent.stopPropagation(event);
+                if (project.tracks.includes(problem.track)) routeEditFocusTrack = problem.track;
+                clearTrackVertexSelection();
+                refreshRouteEditMidpointHandles();
+                refreshWorkBar();
+                setStatusMessage(problem.message, true);
+            }));
     }
     if (layers.length === 0) return;
     trackProblemOutlineLayer = L.featureGroup(layers).addTo(map);
@@ -821,8 +993,8 @@ function acceptTrackVertexCurveEdit(track) {
     if (routeEditTrackSnapshotChanged(state.undoSnapshot)) {
         pushRouteEditUndoSnapshot(
             state.undoSnapshot,
-            'pomicanje čvora',
-            'Pomicanje čvora je poništeno.',
+            I18N.t('stepMoveNode'),
+            I18N.t('undoneMoveNode'),
         );
     }
     if (validation.legal) return true;
@@ -1015,9 +1187,9 @@ function removeVertexHandles() {
     if (!draggingVertex) vertexDragOriginalState = null;
     clearVertexMergePreview();
     clearVertexDragLegalityPreview();
-    closeVertexLevelPopup();
+    removeRouteEditMidpointHandles();
     hiddenVertexHandleCount = 0;
-    updateHiddenVertexHandleHint();
+    refreshWorkBar();
 }
 
 
@@ -1184,31 +1356,60 @@ function findNearestSurfaceRampEndpoint(track, chainage, boundaryM, direction, r
     return best;
 }
 
-let vertexLevelPopup = null;
+// The node picked by a click or tap. Its actions — remove it, or on a touch
+// screen move it to the centre target — are in the work bar, which also says
+// why a node cannot be removed. It survives the handle rebuild that every pan
+// and zoom triggers, since moving the map is how a node is moved on a phone.
 let activeVertexSelection = null;
 
-function closeVertexLevelPopup() {
-    if (vertexLevelPopup) {
-        map.closePopup(vertexLevelPopup);
-        vertexLevelPopup = null;
-    }
+function clearTrackVertexSelection() {
+    if (!activeVertexSelection) return;
     activeVertexSelection = null;
+    syncSelectedVertexHandle();
+    refreshWorkBar();
+}
+
+function selectTrackVertex(track, vertexIndex) {
+    if (!track || !Number.isInteger(vertexIndex) || !track.latlngs?.[vertexIndex]) return;
+    activeVertexSelection = { track, vertexIndex };
+    routeEditFocusTrack = track;
+    syncSelectedVertexHandle();
+    refreshRouteEditMidpointHandles();
+    refreshWorkBar();
+}
+
+function syncSelectedVertexHandle() {
+    for (const handle of activeVertexHandles) {
+        const selected = Boolean(activeVertexSelection)
+            && handle._track === activeVertexSelection.track
+            && handle._vertexIndex === activeVertexSelection.vertexIndex;
+        handle.getElement()?.classList.toggle('is-selected', selected);
+    }
+}
+
+function selectedVertexRole() {
+    if (!activeVertexSelection) return null;
+    const { track, vertexIndex } = activeVertexSelection;
+    if (!project.tracks.includes(track) || !track.latlngs?.[vertexIndex]) return null;
+    return getTrackVertexRole(track, vertexIndex);
 }
 
 function getTrackVertexRole(track, vertexIndex) {
     const lastIndex = track.latlngs.length - 1;
     const level = track.levels?.[vertexIndex] ?? 0;
-    if (vertexIndex === 0 || vertexIndex === lastIndex) {
-        return { kind: 'endpoint', removable: false, reason: 'Krajnji čvor trase ne može se ukloniti.' };
-    }
+    // A junction first, endpoint or not: it is pinned to the routes it joins,
+    // so a move away from them is refused, as a drag of it is.
     if (isTrackVertexJunction(track, vertexIndex)) {
-        return { kind: 'junction', removable: false, reason: 'Čvor je spoj s drugom trasom.' };
+        return { kind: 'junction', removable: false, movable: false, reason: I18N.t('nodeIsJunction') };
+    }
+    if (vertexIndex === 0 || vertexIndex === lastIndex) {
+        return { kind: 'endpoint', removable: false, movable: true, reason: I18N.t('nodeIsEnd') };
     }
     // Levels are DERIVED from the strip's profile now (with fractional ramp
     // shaping), so "this vertex marks a ramp boundary" stopped being an
     // authored fact — the old guard silently refused removal along every
     // derived transition. Removing a vertex simply re-derives the profile.
-    return { kind: 'ordinary', removable: true, reason: '' };
+    return { kind: 'ordinary', removable: true, movable: true, reason: '' };
 }
 
 // 1 čvor / 2 čvora / 5 čvorova. The counting rule itself lives in
@@ -1396,7 +1597,7 @@ function removeTrackVertices(track, requestedIndices) {
         buildTrackChainage(track).offsets,
     );
     reprojectStationsAfterVertexMove(track, stationProjections);
-    closeVertexLevelPopup();
+    clearTrackVertexSelection();
     // Reprojection can move stations onto the straightened chord, so their
     // position-bound catchments must be refetched along with the geometry.
     afterTrackGeometryChange(track, { refetchCatchments: true });
@@ -1415,8 +1616,8 @@ function removeTrackVertices(track, requestedIndices) {
     const skipped = blocked.length > 0 ? ` Zadržano čvorova: ${blocked.length}.` : '';
     const undoEntry = pushRouteEditUndoSnapshot(
         undoSnapshot,
-        removable.length === 1 ? 'uklanjanje čvora' : 'uklanjanje čvorova',
-        removable.length === 1 ? 'Čvor je vraćen.' : `Vraćeno čvorova: ${removable.length}.`,
+        I18N.t(removable.length === 1 ? 'stepRemoveNode' : 'stepRemoveNodes'),
+        removable.length === 1 ? I18N.t('undoneRemoveNode') : I18N.t('undoneRemoveNodes', { count: removable.length }),
     );
     setStatusMessage(warnings.length > 0
         ? `${removedText}, ali: ${warnings.join('; ')}.${skipped}`
@@ -1430,49 +1631,11 @@ function removeTrackVertices(track, requestedIndices) {
 // Small popup for inspecting/removing a track vertex. Elevation is authored in
 // the profile strip now (the map is display-only for height), so this no longer
 // carries the raise/lower level controls — only node removal + a drag hint.
-function openVertexLevelPopup(track, vertexIndex) {
-    closeVertexLevelPopup();
-    const role = getTrackVertexRole(track, vertexIndex);
-    activeVertexSelection = { track, vertexIndex };
-    const hint = role.removable
-        ? 'Povucite čvor da promijenite trasu, ili ga uklonite. Visinu uređujete u visinskom profilu ispod karte.'
-        : (role.reason || 'Povucite čvor da promijenite trasu. Visinu uređujete u visinskom profilu ispod karte.');
-    const html = `<div class="vertex-level-popup" data-track-id="${track.id}" data-vertex-index="${vertexIndex}">
-        <button class="vertex-remove-btn" data-remove-vertex ${role.removable ? '' : `disabled title="${escapeHtml(role.reason)}"`}>Ukloni čvor</button>
-        <div class="vertex-level-hint">${escapeHtml(hint)}</div>
-    </div>`;
-
-    vertexLevelPopup = L.popup({
-        closeButton: false,
-        className: 'vertex-level-map-popup',
-        offset: [28, -10],
-        autoPan: false,
-    })
-        .setLatLng(track.latlngs[vertexIndex])
-        .setContent(html)
-        .openOn(map);
-
-    vertexLevelPopup.once('remove', () => {
-        vertexLevelPopup = null;
-        activeVertexSelection = null;
-    });
-
-    const popupEl = vertexLevelPopup.getElement();
-    if (!popupEl) return;
-    popupEl.addEventListener('click', e => {
-        L.DomEvent.stopPropagation(e);
-        const removeButton = e.target.closest('[data-remove-vertex]');
-        if (removeButton && !removeButton.disabled) requestTrackVertexRemoval(track, vertexIndex);
-    });
-    popupEl.addEventListener('mouseenter', () => { hoveringObject = true; });
-    popupEl.addEventListener('mouseleave', () => { hoveringObject = false; });
-}
-
 document.addEventListener('keydown', event => {
     if (event.key !== 'Delete' && event.key !== 'Backspace') return;
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable) return;
-    if (!activeVertexSelection) return;
+    if (!activeVertexSelection || isPlannerDialogOpen()) return;
     event.preventDefault();
     requestTrackVertexRemoval(activeVertexSelection.track, activeVertexSelection.vertexIndex);
 });
@@ -1605,8 +1768,9 @@ function showTrackVertexHandles(track, { append = false } = {}) {
         activeVertexHandles.push(handle);
 
         // Free endpoints: click to extend (enter draw mode from this point).
-        // Other vertices: click opens the raise/lower level popup; right-click
-        // (long-press on mobile) opens it on any vertex, endpoints included.
+        // Other vertices: click selects the node, whose actions are in the
+        // work bar; right-click (long-press on mobile) selects any vertex,
+        // endpoints included.
         if (isFreeEndpoint) {
             handle.on('click', (e) => {
                 L.DomEvent.stopPropagation(e);
@@ -1615,17 +1779,20 @@ function showTrackVertexHandles(track, { append = false } = {}) {
         } else {
             handle.on('click', (e) => {
                 L.DomEvent.stopPropagation(e);
-                openVertexLevelPopup(track, index);
+                selectTrackVertex(track, index);
             });
         }
         handle.on('contextmenu', (e) => {
             L.DomEvent.stopPropagation(e);
             if (e.originalEvent) e.originalEvent.preventDefault();
-            openVertexLevelPopup(track, index);
+            selectTrackVertex(track, index);
         });
 
         handle.on('dragstart', () => {
             draggingVertex = true;
+            clearTrackVertexSelection();
+            routeEditFocusTrack = track;
+            removeRouteEditMidpointHandles();
             clearVertexDragReferenceSnap();
             beginTrackVertexDrag(track, trackStations, index);
             vertexDragStationProjections = captureAdjacentStationProjections(track, trackStations, index);
@@ -1697,22 +1864,101 @@ function showTrackVertexHandles(track, { append = false } = {}) {
     });
 }
 
+// hiddenVertexHandleCount feeds the work bar, which says when nodes are thinned
+// out — otherwise a thinned view reads as nodes having gone missing.
 function showAllTrackVertexHandles() {
     removeVertexHandles();
     hiddenVertexHandleCount = 0;
     for (const track of project.tracks || []) showTrackVertexHandles(track, { append: true });
-    updateHiddenVertexHandleHint();
+    syncSelectedVertexHandle();
+    refreshRouteEditMidpointHandles();
+    refreshWorkBar();
 }
 
-// Says once, quietly, that the map is not showing every node — otherwise a
-// thinned view reads as nodes having gone missing.
-function updateHiddenVertexHandleHint() {
-    const hint = document.getElementById('vertexHandleDensityHint');
-    if (!hint) return;
-    hint.classList.toggle('hidden', hiddenVertexHandleCount === 0);
-    if (hiddenVertexHandleCount > 0) {
-        hint.textContent = `Skriveno čvorova: ${hiddenVertexHandleCount} — približite kartu da ih vidite.`;
+// ─── "+" between nodes ──────────────────────────────────────────────────────
+// The route being worked on (the one just drawn, clicked, or whose node was
+// moved) carries a "+" in the middle of every stretch long enough on screen.
+// Pressing it adds a node there at any zoom; the new node is drawn large so it
+// can be dragged straight away. Only that one route gets them, so a network
+// in edit mode does not turn into a field of crosses.
+let routeEditFocusTrack = null;
+let routeEditMidpointHandles = [];
+
+function removeRouteEditMidpointHandles() {
+    routeEditMidpointHandles.forEach(handle => map.removeLayer(handle));
+    routeEditMidpointHandles = [];
+}
+
+function refreshRouteEditMidpointHandles() {
+    removeRouteEditMidpointHandles();
+    const track = routeEditFocusTrack;
+    if (currentMode !== 'edit' || draggingVertex || !track || !project.tracks.includes(track)) return;
+    const size = map.getSize();
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const spots = window.__routeEditMidpoints.midpointHandles(
+        track.latlngs.map(point => map.latLngToContainerPoint(point)),
+        { minSegmentPx: coarse ? 88 : 56, viewport: { width: size.x, height: size.y } },
+    );
+    for (const spot of spots) {
+        const a = track.latlngs[spot.segmentIndex];
+        const b = track.latlngs[spot.segmentIndex + 1];
+        const latlng = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const handle = L.marker(latlng, {
+            icon: L.divIcon({ className: 'vertex-midpoint-handle', iconSize: [14, 14], iconAnchor: [7, 7] }),
+            keyboard: false,
+            title: I18N.t('addNodeHere'),
+            zIndexOffset: 950,
+        }).addTo(map);
+        handle._segmentIndex = spot.segmentIndex;
+        handle.on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            insertTrackVertexOnSegment(track, spot.segmentIndex, latlng);
+        });
+        routeEditMidpointHandles.push(handle);
     }
+}
+
+// A click on a route in edit mode makes it the route being worked on. Close
+// enough in, a click on the route already being worked on also adds a node
+// right there; farther out the "+" handles do that, so the click is never
+// simply refused.
+function handleEditModeTrackClick(track, lat, lon) {
+    const newlyFocused = routeEditFocusTrack !== track;
+    routeEditFocusTrack = track;
+    clearTrackVertexSelection();
+    // The first click on another route only picks it (its heights come up in
+    // the strip): looking at a route must never change it. The next one adds
+    // a node.
+    const pickOnly = newlyFocused;
+    if (!pickOnly && canStartVertexPlacement()) {
+        insertTrackVertex(track, lat, lon);
+    } else {
+        refreshRouteEditMidpointHandles();
+        if (newlyFocused) setStatusMessage(I18N.t('editingThisTrack'));
+    }
+    refreshWorkBar();
+}
+
+// The touch alternative to dragging a node: pan the map until the centre
+// target is where the node should go, then press "Pomakni ovdje". Judged
+// exactly as a drag dropped there would be.
+function moveSelectedVertexToCenter() {
+    const selection = activeVertexSelection;
+    if (!selection || !project.tracks.includes(selection.track)) return false;
+    const { track, vertexIndex } = selection;
+    const target = map.getCenter();
+    const trackStations = project.stations.filter(station => station.trackId === track.id);
+    beginTrackVertexDrag(track, trackStations, vertexIndex);
+    vertexDragStationProjections = captureAdjacentStationProjections(track, trackStations, vertexIndex);
+    track.latlngs[vertexIndex] = [target.lat, target.lng];
+    reflowTrackRampShapeLevels(track, { nearVertexIndex: vertexIndex });
+    syncTrackGeometryLayers(track);
+    reprojectStationsAfterVertexMove(track, vertexDragStationProjections);
+    vertexDragStationProjections = null;
+    const accepted = acceptTrackVertexCurveEdit(track);
+    if (accepted) finalizeTrackVertexDrag(track);
+    refreshRouteEditHandles();
+    return accepted;
 }
 
 function refreshRouteEditHandles() {
@@ -1747,7 +1993,15 @@ function insertTrackVertex(track, lat, lon) {
         setStatusMessage('Ovdje već postoji čvor. Povucite postojeći ili kliknite dalje od njega.', true);
         return false;
     }
+    return insertTrackVertexOnSegment(track, snap.segmentIndex, [snap.lat, snap.lon]);
+}
 
+// Adds a node at `point` on the given segment: the shared tail of a click on
+// the route and of a "+" handle, which needs no zoom check because it only
+// appears where there is room on screen.
+function insertTrackVertexOnSegment(track, segmentIndex, point) {
+    routeEditFocusTrack = track;
+    const snap = { segmentIndex, lat: point[0], lon: point[1] };
     const undoSnapshot = captureRouteEditTrackSnapshot(track);
     const trackStations = project.stations.filter(station => station.trackId === track.id);
     const originalLatLngs = undoSnapshot.latlngs;
@@ -1787,9 +2041,13 @@ function insertTrackVertex(track, lat, lon) {
     finalizeTrackVertexDrag(track);
     pushRouteEditUndoSnapshot(
         undoSnapshot,
-        'dodavanje čvora',
-        'Dodavanje čvora je poništeno.',
+        I18N.t('stepAddNode'),
+        I18N.t('undoneAddNode'),
     );
+    // The new node is the selected one: its actions are in the work bar at
+    // once, and a selection made before the insert cannot point at the node
+    // that has moved up one place.
+    selectTrackVertex(track, vertexIndex);
     setStatusMessage(validation.legal
         ? 'Čvor je dodan — povucite ga na željeno mjesto.'
         : `${describeSoftGeometryFault(track, validation)} Čvor je ipak dodan — povucite ga na željeno mjesto.`,
@@ -1859,31 +2117,35 @@ function syncExclusiveEditInteractivity() {
     }
 }
 
-function enterEditMode() {
+// One history belongs to one uninterrupted working session (drawing and
+// editing; setMode starts it). Outside edits — especially elevation-profile
+// changes — must never be rolled back by an old map snapshot when the editor
+// is opened again later. focusTrack: the route to show "+" handles on, e.g.
+// the one just drawn.
+function enterEditMode({ focusTrack = null } = {}) {
     if ((project.tracks || []).length === 0) {
         setStatusMessage('Nema mreže za uređivanje. Nacrtajte prvo trasu.', true);
         return false;
     }
-    // One history belongs to one uninterrupted editor session. Outside edits
-    // (especially elevation-profile changes) must never be rolled back by an
-    // old map snapshot when the editor is opened again later.
-    clearRouteEditUndoHistory();
     if (selectedObject) deselectObject();
     map.closePopup();
+    routeEditFocusTrack = focusTrack && project.tracks.includes(focusTrack) ? focusTrack : null;
     setMode('edit');
     ensureVertexHandleViewportWatch();
     showAllTrackVertexHandles();
     refreshTrackProblemOutlines();
     syncExclusiveEditInteractivity();
     renderSelectionSheet();
-    setStatusMessage('Uređivanje mreže: povucite čvorove ili stanice, kliknite trasu za novi čvor. Ctrl/Cmd+Z poništava zadnju izmjenu. Završite gumbom „Završi” na karti.');
+    if (!focusTrack) {
+        setStatusMessage(I18N.t('editingNetworkStatus'));
+    }
     return true;
 }
 
 function finishEditMode() {
     if (currentMode !== 'edit') return;
+    routeEditFocusTrack = null;
     setMode('explore');
-    refreshTrackProblemOutlines();
     closeSelectionDisplay();
     setStatusMessage('Uređivanje mreže završeno. Klikovi na kartu ponovno služe pregledu i Šetnji.');
 }
@@ -2035,8 +2297,8 @@ function attachStationDrag(station) {
         if (undoSnapshot && movedM > 0.05) {
             pushRouteEditUndoSnapshot(
                 undoSnapshot,
-                `pomicanje stanice ${getStationDisplayName(station)}`,
-                `${getStationDisplayName(station)} vraćena je na prethodno mjesto.`,
+                I18N.t('stepMoveStation', { station: getStationDisplayName(station) }),
+                I18N.t('undoneMoveStation', { station: getStationDisplayName(station) }),
             );
         }
     });

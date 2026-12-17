@@ -180,8 +180,7 @@ body.sidebar-open .map-action-toolbar {
     gap: 6px;
 }
 .map-action-panel.hidden { display: none; }
-.map-action-row,
-.map-gauge-picker {
+.map-action-row {
     display: flex;
     gap: 6px;
     padding: 5px;
@@ -230,8 +229,48 @@ body.sidebar-open .map-action-toolbar {
     border-color: #1e40af;
     box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.24);
 }
-.map-gauge-btn { min-width: 54px; padding: 7px 10px; }
+/* The gauge choice opens right under "＋ Nova trasa" as the one thing to do
+   next: framed in the accent colour, its buttons the primary action. */
+.map-gauge-picker {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 6px;
+    border: 2px solid #2563eb;
+    border-radius: 8px;
+    background: #eff6ff;
+}
+.map-gauge-prompt { margin: 0; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; }
+.map-gauge-btn { padding: 7px 10px; color: #fff; background: #2563eb; border-color: #1d4ed8; }
+.map-gauge-btn:hover:not(:disabled) { color: #fff; background: #1d4ed8; }
 .map-gauge-picker.hidden { display: none; }
+/* A button that cannot be used now is plainly grey, icon included; its title
+   says why. */
+.map-action-btn:disabled,
+.map-action-btn.active:disabled {
+    color: #94a3b8;
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+    box-shadow: none;
+    cursor: not-allowed;
+    filter: grayscale(1);
+}
+/* While the gauge is chosen the rest of the page sits under a light cover; a
+   click on it cancels. The tools panel stays above it. */
+.gauge-pick-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 4002;
+    background: rgba(15, 23, 42, 0.3);
+}
+.gauge-pick-scrim.hidden { display: none; }
+body.gauge-picking .map-action-toolbar { z-index: 4003; }
+/* Drawing: every click on the map places a point or joins a route, so the
+   pointer is the crosshair over routes, stations and markers too. The draft's
+   own points keep the hand that says they can be dragged. */
+#map.draw-mode .leaflet-interactive { cursor: crosshair; }
+#map.draw-mode .draft-vertex-handle:not(.is-fixed) { cursor: grab; }
 .track-level-legend {
     min-width: 150px;
     padding: 8px 10px;
@@ -280,7 +319,7 @@ body.sidebar-open .map-action-toolbar {
 /* Toast notifications — bottom-center ephemeral messages */
 .toast-container {
     position: fixed;
-    bottom: 24px;
+    bottom: calc(24px + var(--elevation-dock-height, 0px));
     left: 50%;
     transform: translateX(-50%);
     z-index: 2000;
@@ -290,8 +329,10 @@ body.sidebar-open .map-action-toolbar {
     pointer-events: none;
     max-width: min(420px, calc(100vw - 32px));
 }
+/* A toast never takes a click meant for what is under it (a route node, the
+   map); only its link and its action button do. */
 .toast {
-    pointer-events: auto;
+    pointer-events: none;
     padding: 10px 16px;
     border-radius: 8px;
     font-size: 0.84rem;
@@ -307,12 +348,13 @@ body.sidebar-open .map-action-toolbar {
     background: #fef2f2ee;
     border-color: #fecaca;
 }
-.toast a { color: #2563eb; text-decoration: underline; }
+.toast a { color: #2563eb; text-decoration: underline; pointer-events: auto; }
 /* Toasts with an action button stay on screen longer so it can be clicked */
 .toast.toast-with-action {
     animation: toast-in 0.25s ease, toast-out 0.3s ease 7.2s forwards;
 }
 .toast-action-btn {
+    pointer-events: auto;
     display: block;
     margin-top: 8px;
     padding: 4px 10px;
@@ -797,33 +839,18 @@ body.sidebar-open .map-action-toolbar {
 .line-controls-hint { margin-top: 6px; font-size: 0.75em; color: #64748b; }
 .secondary-btn { background: #6c757d; }
 .secondary-btn:hover:not(:disabled) { background: #5a6268; }
-.drawing-toolbar-icon { overflow: visible; }
-.drawing-toolbar {
-    position: absolute;
-    left: 10px;
-    top: 0;
-    transform: translateY(-50%);
-    display: flex;
-    flex-direction: row;
-    gap: 4px;
+/* Points of the unfinished route: draggable while drawing. An extension's
+   first point is the route's own end and stays put. */
+.draft-vertex-handle {
+    box-sizing: border-box;
+    background: #fff;
+    border: 2px solid #333;
+    border-radius: 50%;
+    box-shadow: 0 0 4px rgba(0, 0, 0, 0.35);
+    cursor: grab;
 }
-.draw-tool-btn {
-    width: 28px;
-    height: 28px;
-    font-size: 16px;
-    line-height: 1;
-    border: none;
-    background: white;
-    border-radius: 6px;
-    box-shadow: 0 1px 5px rgba(0,0,0,0.3);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-}
-.draw-tool-btn:hover:not(:disabled) { background: #eef4ff; }
-.draw-tool-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.draft-vertex-handle:active { cursor: grabbing; }
+.draft-vertex-handle.is-fixed { background: #333; cursor: default; }
 
 /* --- Stats --- */
 #catchmentStats { margin-top: 15px; padding-top: 10px; border-top: 1px solid #eee; }
@@ -1655,13 +1682,13 @@ body.is-exporting #saveModal {
 .elevation-dock .elevation-dock-actions button[hidden] { display: none; }
 .elevation-dock-canvas-shell {
     position: relative;
-    min-height: 150px;
+    min-height: var(--profile-strip-height, 184px);
     overflow: hidden;
     border-radius: 8px;
     background: #d8dee7;
 }
 .elevation-dock-canvas-host {
-    min-height: 150px;
+    min-height: var(--profile-strip-height, 184px);
     transition: opacity 0.15s ease, filter 0.15s ease;
 }
 .elevation-dock-loading-overlay {
@@ -1680,6 +1707,12 @@ body.is-exporting #saveModal {
     pointer-events: auto;
 }
 .elevation-dock.is-loading .elevation-dock-loading-overlay { display: flex; }
+/* A profile that could not be computed says so instead of spinning forever. */
+.elevation-dock-failed-text { display: none; }
+.elevation-dock.is-failed .elevation-dock-loading-overlay { display: flex; }
+.elevation-dock.is-failed .elevation-dock-loading-spinner,
+.elevation-dock.is-failed .elevation-dock-computing-text { display: none; }
+.elevation-dock.is-failed .elevation-dock-failed-text { display: inline; }
 .elevation-dock.is-loading .elevation-dock-canvas-host {
     opacity: 0.32;
     filter: grayscale(1);
@@ -1770,7 +1803,8 @@ body.is-exporting #saveModal {
 .sel-profile-canvas {
     display: block;
     width: 100%;
-    height: 150px;
+    /* The strip draws at whatever height this gives it; phones set less. */
+    height: var(--profile-strip-height, 184px);
     border-radius: 8px;
     background: #f4f6f9;
     touch-action: none;
@@ -1961,9 +1995,8 @@ body.is-exporting #saveModal {
 #selectionSheet .sel-popup-actions { flex-wrap: wrap; }
 #selectionSheet .sel-popup-btn { flex: 1 1 108px; font-size: 0.9em; padding: 9px 12px; }
 /* Network edit is an exclusive map interaction mode. Raster tiles remain
-   pannable, while proposal route hit paths, their node markers, and station
-   markers can receive pointer input. The Podigni/Spusti popup lives in the
-   popup pane and remains functional. */
+   pannable, while proposal route hit paths, their node markers, the "+"
+   handles between nodes, and station markers can receive pointer input. */
 #map.edit-mode .leaflet-overlay-pane path {
     pointer-events: none;
 }
@@ -1973,7 +2006,8 @@ body.is-exporting #saveModal {
 #map.edit-mode .leaflet-marker-pane > * {
     pointer-events: none;
 }
-#map.edit-mode .leaflet-marker-pane > .vertex-handle:not(.vertex-handle-preview) {
+#map.edit-mode .leaflet-marker-pane > .vertex-handle:not(.vertex-handle-preview),
+#map.edit-mode .leaflet-marker-pane > .vertex-midpoint-handle {
     pointer-events: auto;
 }
 /* Stations are draggable alongside route nodes in the same edit mode. */
@@ -2212,12 +2246,39 @@ body.is-exporting #saveModal {
    dot (and around draggable stations) so nodes are grabbable with a finger. */
 @media (pointer: coarse) {
     .vertex-handle::before,
+    .draft-vertex-handle::before,
+    .vertex-midpoint-handle::before,
     #map.edit-mode .leaflet-marker-pane > .station-edit-target::before {
         content: '';
         position: absolute;
-        inset: -12px;
+        /* 12 px dot + 2 × 16 px = a 44 px target, the touch minimum. */
+        inset: -16px;
     }
 }
+/* The node picked for the work bar's actions. */
+.vertex-handle.is-selected {
+    background: #2563eb;
+    border-color: #1e3a8a;
+    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.3);
+}
+/* "+" between two nodes of the route being edited: adds a node there. Smaller
+   and fainter than a node, and nothing like the ⊕ that carries a route on from
+   its end; it comes up fully under the pointer. On touch screens the hit area
+   above still makes it a 44 px target. */
+.vertex-midpoint-handle {
+    box-sizing: border-box;
+    border: 2px solid #2563eb;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.92);
+    color: #2563eb;
+    font: 700 12px/10px system-ui, sans-serif;
+    text-align: center;
+    cursor: copy;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+    opacity: 0.55;
+}
+.vertex-midpoint-handle:hover { opacity: 1; }
+.vertex-midpoint-handle::after { content: '+'; }
 .vertex-handle.vertex-drag-legal {
     background: #dcfce7;
     border-color: #16a34a;
@@ -2277,26 +2338,7 @@ body.is-exporting #saveModal {
 }
 .confirm-modal-ok:hover { background: #7f1d1d; }
 
-/* Node handles are thinned when they would overlap on screen; this says so
-   instead of leaving the impression that nodes vanished. */
-.vertex-density-hint {
-    position: fixed;
-    top: calc(var(--visual-viewport-top) + 58px);
-    right: calc(var(--visual-viewport-right) + 60px);
-    z-index: 899;
-    max-width: 15rem;
-    padding: 5px 9px;
-    border-radius: 7px;
-    background: rgba(15, 23, 42, 0.82);
-    color: #e2e8f0;
-    font-size: 0.72rem;
-    line-height: 1.25;
-    pointer-events: none;
-    transition: right 0.25s ease;
-}
-body.sidebar-open .vertex-density-hint {
-    right: calc(var(--visual-viewport-right) + 300px);
-}
+
 .leaflet-tooltip-top.vertex-drag-legality-tooltip.is-legal::before { border-top-color: #15803d; }
 .leaflet-tooltip-top.vertex-drag-legality-tooltip.is-illegal::before { border-top-color: #b91c1c; }
 .curve-angle-warning {
@@ -2721,7 +2763,6 @@ body.sidebar-open .vertex-density-hint {
     .map-gauge-btn { padding: 7px 8px; }
     .heatmap-buttons { gap: 5px; }
     .station-picker-btn { width: 44px; height: 44px; font-size: 1.2rem; }
-    .draw-tool-btn { width: 44px; height: 44px; font-size: 20px; }
     .share-popup-row { grid-template-columns: 1fr; }
     .share-copy-btn { width: 100%; }
     .info-modal {
@@ -2756,7 +2797,7 @@ body.sidebar-open .vertex-density-hint {
     .walk-time-option { padding: 8px 4px; margin: -8px -4px; }
     .walk-time-option input { width: 22px; height: 22px; }
     #selectionSheet .sel-popup-btn { padding: 11px 14px; }
-    .toast-container { bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .toast-container { bottom: calc(16px + var(--elevation-dock-height, 0px) + env(safe-area-inset-bottom)); }
 }
 
 /* ─── Touch devices: suppress sticky hover states ─────────────────── */
@@ -2766,14 +2807,13 @@ body.sidebar-open .vertex-density-hint {
     .nav-pill:hover { background: transparent; color: #007bff; }
     .sidebar-secondary-btn:hover:not(:disabled) { background: #eef2f7; }
     .heatmap-btn:hover:not(:disabled) { background: #f8f9fa; }
-    .map-action-btn:hover:not(:disabled),
-    .map-gauge-btn:hover:not(:disabled) { color: #1e3a8a; background: #eff6ff; }
+    .map-action-btn:hover:not(:disabled) { color: #1e3a8a; background: #eff6ff; }
+    .map-gauge-btn:hover:not(:disabled) { color: #fff; background: #2563eb; }
     .map-action-btn.active:hover:not(:disabled),
     .map-action-btn.pending:hover:not(:disabled) { color: #fff; background: #1d4ed8; }
     .station-picker-btn:hover { background: #f8f9fa; border-color: #ddd; }
     .radio-label:hover { background: #f8f9fa; }
     .secondary-btn:hover:not(:disabled) { background: #6c757d; }
-    .draw-tool-btn:hover:not(:disabled) { background: white; }
     .line-item:hover { background: #f8f9fa; }
     .sidebar-tab:hover { color: #94a3b8; }
     .share-copy-btn:hover { background: #007bff; }
@@ -2927,13 +2967,11 @@ button.lcd-close:hover:not(:disabled) {
 body.objects-panel-open #controls:not(.collapsed) {
     right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 10px);
 }
-body.objects-panel-open .map-action-toolbar,
-body.objects-panel-open .vertex-density-hint {
+body.objects-panel-open .map-action-toolbar {
     right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 60px);
 }
 /* Sidebar and panel open together: the toolbar clears both. */
-body.objects-panel-open.sidebar-open .map-action-toolbar,
-body.objects-panel-open.sidebar-open .vertex-density-hint {
+body.objects-panel-open.sidebar-open .map-action-toolbar {
     right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 300px);
 }
 /* The elevation strip is a full-width bottom bar on desktop, so without this it
@@ -2951,7 +2989,7 @@ body.objects-panel-open.sidebar-open .elevation-dock {
 @media (max-width: 700px) {
     body.objects-panel-open #controls,
     body.objects-panel-open .map-action-toolbar,
-    body.objects-panel-open .vertex-density-hint { display: none; }
+    body.objects-panel-open .work-bar { display: none; }
 }
 
 
@@ -3096,4 +3134,144 @@ body.objects-panel-open.sidebar-open .elevation-dock {
 }
 @media (max-width: 640px) {
     .relief-preview-panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; height: 40vh; }
+}
+
+/* --- Work bar ---------------------------------------------------------------
+   One bar at the bottom of the map while drawing a route, editing the network
+   or placing stations (work-bar.js). Toasts move up to stay clear of it. */
+:root {
+    --work-bar-accent: #2563eb;
+    --work-bar-danger: #b91c1c;
+    --work-bar-surface: rgba(255, 255, 255, 0.96);
+    --work-bar-text: #1e293b;
+    --work-bar-muted: #475569;
+    /* Set by work-bar.js from the bar's rendered height. */
+    --work-bar-height: 0px;
+}
+.work-bar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(760px, calc(100vw - 24px));
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid rgba(148, 163, 184, 0.7);
+    border-radius: 12px;
+    background: var(--work-bar-surface);
+    color: var(--work-bar-text);
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.2);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition: left 0.25s ease;
+}
+body.sidebar-open .work-bar { left: calc(50% - 150px); width: min(760px, calc(100vw - 324px)); }
+.work-bar-text { flex: 1 1 auto; min-width: 0; }
+.work-bar-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.work-bar-title { font-size: 0.92rem; }
+.work-bar-figures { font-size: 0.8rem; font-weight: 600; color: var(--work-bar-accent); }
+.work-bar-hint { margin: 3px 0 0; font-size: 0.78rem; line-height: 1.35; color: var(--work-bar-muted); }
+.work-bar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
+.work-bar-btn {
+    width: auto;
+    min-height: 36px;
+    margin: 0;
+    padding: 6px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--work-bar-text);
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.work-bar-btn:hover:not(:disabled) { background: #eff6ff; }
+.work-bar-btn:disabled { background: #f1f5f9; color: #94a3b8; }
+.work-bar-btn-primary { background: var(--work-bar-accent); border-color: var(--work-bar-accent); color: #fff; }
+.work-bar-btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+.work-bar-btn-danger { color: var(--work-bar-danger); border-color: #fecaca; }
+.work-bar-btn-danger:hover:not(:disabled) { background: #fef2f2; }
+/* While a task is under way the bottom of the screen is one stack: the work
+   bar at the foot, the height strip of the route being edited right above it
+   (on phones too, where the strip otherwise sits higher), and the toasts and
+   the map's bottom-left controls above both. */
+body.work-bar-open .elevation-dock {
+    bottom: calc(var(--work-bar-height) + 20px + env(safe-area-inset-bottom, 0px));
+}
+body.work-bar-open .toast-container {
+    bottom: calc(var(--work-bar-height) + var(--elevation-dock-height, 0px) + 32px + env(safe-area-inset-bottom, 0px));
+}
+body.work-bar-open .leaflet-bottom.leaflet-left {
+    margin-bottom: calc(var(--work-bar-height) + var(--elevation-dock-height, 0px) + 16px);
+}
+/* The clock, speed and fare takings only steer the simulation, which plays no
+   part while the network is being drawn or edited. */
+body.work-bar-open .sim-panel,
+body.work-bar-open .time-clock-revenue-hud { display: none; }
+
+/* Centre target for touch screens: the map is panned under it. */
+.map-center-target {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    z-index: 650;
+    width: 34px;
+    height: 34px;
+    margin: -17px 0 0 -17px;
+    border: 2px solid var(--work-bar-accent);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+    pointer-events: none;
+}
+.map-center-target::before,
+.map-center-target::after {
+    content: '';
+    position: absolute;
+    background: var(--work-bar-accent);
+}
+.map-center-target::before { left: 50%; top: -10px; bottom: -10px; width: 2px; margin-left: -1px; }
+.map-center-target::after { top: 50%; left: -10px; right: -10px; height: 2px; margin-top: -1px; }
+
+@media (max-width: 768px) {
+    /* The bar spans the bottom of a phone screen, where the route legend sits. */
+    body.work-bar-open .track-level-legend { display: none; }
+    /* The route panel is a bottom sheet here too; the task's own controls are
+       in the bar (electrification is the one task that keeps a selection). */
+    body.work-bar-open #selectionSheet { display: none; }
+    .work-bar,
+    body.sidebar-open .work-bar {
+        left: 8px;
+        right: 8px;
+        width: auto;
+        transform: none;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        padding: 8px 10px;
+    }
+    .work-bar-actions { justify-content: stretch; }
+    .work-bar-btn { flex: 1 1 auto; min-height: 44px; }
+}
+.work-bar-btn-short { display: none; }
+@media (max-width: 480px) {
+    /* On a phone the work bar and the height strip make one sheet of about
+       half the screen: a shorter strip without its title (the bar names the
+       route), a hint of at most two lines, and undo, redo and Visine as
+       symbols so the buttons fit one row. */
+    .elevation-dock { --profile-strip-height: 112px; }
+    body.work-bar-open .elevation-dock .elevation-dock-title { display: none; }
+    .work-bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .work-bar-hint {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    .work-bar-btn.work-bar-btn-compact { flex: 0 0 44px; padding: 6px 0; }
+    .work-bar-btn-compact .work-bar-btn-label { display: none; }
+    .work-bar-btn-compact .work-bar-btn-short { display: inline; font-size: 1.15rem; }
 }

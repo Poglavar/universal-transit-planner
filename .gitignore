@@ -7,3 +7,4 @@ dist/
 coverage/
 tmp/
 test/browser/test-results/
+test/browser/dist/

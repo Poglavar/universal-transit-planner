@@ -381,7 +381,7 @@
             <iframe class="relief-preview-iframe" title="3D reljef trase" allow="fullscreen"></iframe>`;
         iframe = panel.querySelector('iframe');
         iframe.src = url;
-        panel.querySelector('.relief-preview-close').addEventListener('click', () => { closedByUser = true; close(); });
+        panel.querySelector('.relief-preview-close').addEventListener('click', () => close());
         makeDraggable(panel.querySelector('.relief-preview-header'), panel);
         window.addEventListener('message', onMessage);
         try { map.on('click', onMapClick); } catch { /* map not up yet */ }
@@ -391,24 +391,16 @@
         pollTimer = setInterval(tick, POLL_STATE_MS);
     }
 
-    // The panel follows the STRIPE's lifecycle: it opens when the elevation
-    // dock appears, its × closes it (and is remembered until the dock goes
-    // away), and the dock's own button brings it back.
-    let closedByUser = false;
-
+    // The panel opens only from the dock's own button (it no longer opens by
+    // itself: the dock now shows whenever a route is edited, and the panel
+    // would cover the map each time), and closes when the dock goes away.
     function wireButton() {
         const button = document.getElementById('openReliefPreview');
-        if (button) {
-            button.addEventListener('click', () => { closedByUser = false; open(); });
-        }
+        if (button) button.addEventListener('click', () => open());
         setInterval(() => {
             const dock = document.getElementById('elevationDock');
             const dockVisible = !!dock && !dock.classList.contains('hidden');
-            if (dockVisible && !panel && !closedByUser) open();
-            if (!dockVisible) {
-                closedByUser = false;
-                if (panel) close();
-            }
+            if (!dockVisible && panel) close();
         }, 800);
     }
 

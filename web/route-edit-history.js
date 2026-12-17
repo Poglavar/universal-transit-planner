@@ -5,9 +5,12 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function createRouteEditHistoryApi() {
     'use strict';
 
+    // An entry with a redo function can be redone after it is undone; one
+    // without stays undo-only. A new push ends the redo branch, as everywhere.
     function createHistory(limit = 50) {
         const maxEntries = Number.isInteger(limit) && limit > 0 ? limit : 50;
         const entries = [];
+        const redoEntries = [];
 
         return Object.freeze({
             push(entry) {
@@ -16,6 +19,7 @@
                 }
                 entries.push(entry);
                 if (entries.length > maxEntries) entries.shift();
+                redoEntries.length = 0;
                 return entry;
             },
             undo() {
@@ -27,16 +31,38 @@
                     entries.push(entry);
                     throw error;
                 }
+                if (typeof entry.redo === 'function') redoEntries.push(entry);
+                return entry;
+            },
+            redo() {
+                const entry = redoEntries.pop();
+                if (!entry) return null;
+                try {
+                    entry.redo();
+                } catch (error) {
+                    redoEntries.push(entry);
+                    throw error;
+                }
+                entries.push(entry);
+                if (entries.length > maxEntries) entries.shift();
                 return entry;
             },
             clear() {
                 entries.length = 0;
+                redoEntries.length = 0;
             },
             peek() {
                 return entries[entries.length - 1] || null;
             },
+            // The entry the next redo would apply.
+            peekRedo() {
+                return redoEntries[redoEntries.length - 1] || null;
+            },
             get size() {
                 return entries.length;
+            },
+            get redoSize() {
+                return redoEntries.length;
             },
         });
     }
@@ -49,6 +75,13 @@
             && String(event.key || '').toLowerCase() === 'z';
     }
 
+    // Ctrl/Cmd+Shift+Z everywhere, plus Ctrl+Y as on Windows.
+    function isRedoShortcut(event) {
+        if (!event || event.altKey || !(event.metaKey || event.ctrlKey)) return false;
+        const key = String(event.key || '').toLowerCase();
+        return (key === 'z' && !!event.shiftKey) || (key === 'y' && !!event.ctrlKey && !event.shiftKey);
+    }
+
     function isEditableTarget(target) {
         const tagName = String(target?.tagName || '').toUpperCase();
         return tagName === 'INPUT'
@@ -57,5 +90,5 @@
             || !!target?.isContentEditable;
     }
 
-    return Object.freeze({ createHistory, isUndoShortcut, isEditableTarget });
+    return Object.freeze({ createHistory, isUndoShortcut, isRedoShortcut, isEditableTarget });
 }));

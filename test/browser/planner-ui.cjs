@@ -3,25 +3,35 @@
 // (a route, a node), never to act. Every API host is mocked, so no backend is needed.
 const { expect } = require('./fixtures.cjs');
 
-// Flat terrain at a fixed height, in the shape POST /api/terrain/profile answers.
-function flatProfile(coordinates = [], source = 'dgu-dtm-20m', elevationM = 100) {
-  return {
-    source,
-    samples: coordinates.map(([lon, lat]) => ({ lon, lat, elevationM })),
-  };
+// Metres between two [lon, lat] points (haversine).
+function distanceM([lon1, lat1], [lon2, lat2]) {
+  const rad = Math.PI / 180;
+  const a = Math.sin((lat2 - lat1) * rad / 2) ** 2
+    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lon2 - lon1) * rad / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(a));
+}
+
+// Flat terrain at a fixed height, in the shape POST /api/terrain/profile answers: a sample every
+// stepM metres along the route, as distance along it and height above sea level.
+function flatProfile({ coordinates = [], stepM = 20, source = 'dgu-dtm-20m' } = {}, elevAslM = 100) {
+  let lengthM = 0;
+  for (let i = 1; i < coordinates.length; i++) lengthM += distanceM(coordinates[i - 1], coordinates[i]);
+  const points = [];
+  for (let dM = 0; dM < lengthM; dM += stepM) points.push({ dM, elevAslM });
+  points.push({ dM: lengthM, elevAslM });
+  return { source, stepM, points };
 }
 
 // The answers drawing, placing stations and saving need; every other API request fails, as it
 // does when a provider is down.
 async function mockPlannerApi(page) {
   await page.addInitScript(() => {
-    window.__TRANSIT_APP_CONFIG__ = { apiBaseUrl: 'http://mocked.planner.test/api', valhallaIsochroneUrl: 'http://mocked.planner.test/isochrone' };
     try { localStorage.setItem('utp-language', 'hr'); } catch (_) { /* storage not ready */ }
   });
   await page.route('http://mocked.planner.test/**', route => route.abort());
   await page.route('**/api/terrain/profile', route => {
     const body = route.request().postDataJSON?.() || {};
-    return route.fulfill({ json: flatProfile(body.coordinates, body.source) });
+    return route.fulfill({ json: flatProfile(body) });
   });
   await page.route('**/api/transit/projects/rail-geometry*', route => route.fulfill({
     json: { type: 'FeatureCollection', features: [] },
@@ -142,23 +152,33 @@ async function closeTools(page) {
   await expect(page.locator('#mapActionPanel')).toBeHidden();
 }
 
-// "＋ Nova trasa", then the gauge. The tools panel stays open: closing it ends drawing.
+const barButton = (page, id) => page.locator(`#workBar [data-work-action="${id}"]`);
+
+// "＋ Nova trasa", then the gauge. Leaves the tools panel closed so it covers nothing on the map.
 async function startRoute(page, gauge = 'g1435') {
   await openTools(page);
   await page.locator('#toggleTrackDrawing').click();
   await page.locator(`#mapGaugePicker [data-gauge="${gauge}"]`).click();
-  await expect.poll(() => page.evaluate(() => currentMode)).toBe('drawLine');
+  await expect(page.locator('#workBar')).toBeVisible();
+  await closeTools(page);
 }
 
 // The default route: three points across the middle of the map.
 const ROUTE = [[0.2, 0.5], [0.38, 0.54], [0.56, 0.5]];
 
-// Draws a route with the mouse and finishes it. Returns the route's index.
-async function drawRoute(page, spots = ROUTE, { gauge = 'g1435' } = {}) {
+// Draws a route with the mouse and finishes it with the work bar, then leaves the editing that
+// finishing opens. Returns the route's index.
+async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = true } = {}) {
   const before = (await plannerState(page)).tracks.length;
   await startRoute(page, gauge);
   for (const [fx, fy] of spots) await clickMap(page, fx, fy);
-  await page.locator('.drawing-toolbar [data-action="finish"]').click();
+  await expect(barButton(page, 'finish')).toBeEnabled();
+  await barButton(page, 'finish').click();
+  await expect.poll(() => page.evaluate(() => currentMode)).toBe('edit');
+  if (leaveEdit) {
+    await barButton(page, 'done').click();
+    await expect(page.locator('#workBar')).toBeHidden();
+  }
   await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(before + 1);
   return before;
 }
@@ -190,6 +210,7 @@ const sheetButton = (page, cls) => page.locator(`#selectionSheet .${cls}`);
 
 module.exports = {
   ROUTE,
+  barButton,
   clickMap,
   clickRoute,
   closeTools,

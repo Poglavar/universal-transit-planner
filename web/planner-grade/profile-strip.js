@@ -6,7 +6,8 @@
 //   state = { profile, terrainPoints|null, lengthM,
 //             onLockPvi(dM, elevAslM),   // drag committed: lock PVI there
 //             onUnlockPvi(dM),           // double-click a locked handle
-//             onSeekCab(dM) }            // click empty space: ride the cab there
+//             onSeekCab(dM),             // click empty space: ride the cab there
+//             editable }                 // false: look only, no height edits
 // The selection sheet rebuilds its HTML on every render, so attach() is
 // idempotent and self-contained — no state survives outside the container.
 (function (root, factory) {
@@ -26,6 +27,8 @@
     } = tunnelCoverRule;
 
     const HANDLE_HIT_PX = 12;
+    // The canvas height comes from CSS (--profile-strip-height); this is the
+    // fallback while the strip is not laid out.
     const STRIP_HEIGHT_PX = 184;
     const CLICK_SLOP_PX = 4;   // pointer travel under this = a click, not a pan
     const NEAR_LINE_PX = 14;   // click within this of the trasa line = add a node
@@ -611,7 +614,7 @@
         const renderApi = root.__profileRender;
         const dpr = (root.devicePixelRatio || 1);
         const widthPx = canvas.clientWidth || 300;
-        const heightPx = STRIP_HEIGHT_PX;
+        const heightPx = canvas.clientHeight || STRIP_HEIGHT_PX;
         canvas.width = Math.round(widthPx * dpr);
         canvas.height = Math.round(heightPx * dpr);
         const ctx = canvas.getContext('2d');
@@ -1484,7 +1487,6 @@
         container.innerHTML = '';
         const canvas = document.createElement('canvas');
         canvas.className = 'sel-profile-canvas';
-        canvas.style.height = `${STRIP_HEIGHT_PX}px`;
         container.appendChild(canvas);
 
         let drag = null;        // PVI drag: { dM, elevAslM, startY, moved }
@@ -1516,6 +1518,14 @@
         }
         const MIN_SPAN_M = Math.max(20, state.lengthM / 500);
         let view = render(canvas, state, null, null, viewWindow, series, selected);
+        // Heights change only while the route is being edited (state.editable,
+        // switched with update()); otherwise the strip is for looking: hover,
+        // zoom, pan and the map links work, nothing can be dragged or added.
+        const editable = () => state.editable !== false;
+        // A node or platform under the pointer that may be moved right now.
+        const editableHit = (x, y) => editable() && series.foto
+            && (root.__profileRender.hitTestPviHandle(interactivePviHandles(view.scene), x, y, HANDLE_HIT_PX)
+                || hitTestStationBar(view.stationBars, x, y, HANDLE_HIT_PX));
 
         const redraw = () => {
             view = render(canvas, state, drag, mapCursorDM != null ? mapCursorDM : hoverDM, viewWindow, series, selected);
@@ -1555,10 +1565,7 @@
             // Legend row → toggle that series, nothing else. A PVI node or a
             // station bar under the pointer wins over the legend: an editable
             // thing must never be silently converted into a visibility toggle.
-            const pointerOverEditable = series.foto
-                && (root.__profileRender.hitTestPviHandle(
-                    interactivePviHandles(view.scene), x, y, HANDLE_HIT_PX)
-                    || hitTestStationBar(view.stationBars, x, y, HANDLE_HIT_PX));
+            const pointerOverEditable = editableHit(x, y);
             const legendHit = pointerOverEditable
                 ? null
                 : hitTestLegend(view.legendHits, x, y);
@@ -1584,7 +1591,7 @@
             }
             // The selected node's × delete chip takes priority over the node
             // beneath it: tapping it removes the node (the strip then rebuilds).
-            if (selected != null) {
+            if (selected != null && editable()) {
                 const chip = deleteChipFor(view.scene, selected, view.layout.plot, state);
                 if (chip) {
                     const dx = x - chip.cx, dy = y - chip.cy;
@@ -1600,10 +1607,10 @@
             // A station bar is grabbed anywhere along its length and takes
             // priority over the nodes underneath it, so the platform can only
             // ever be raised or lowered whole — never tilted from one end.
-            const bar = series.foto
+            const bar = series.foto && editable()
                 ? hitTestStationBar(view.stationBars, x, y, HANDLE_HIT_PX)
                 : null;
-            const handle = (!bar && series.foto)
+            const handle = (!bar && series.foto && editable())
                 ? root.__profileRender.hitTestPviHandle(
                     interactivePviHandles(view.scene), x, y, HANDLE_HIT_PX)
                 : null;
@@ -1667,10 +1674,7 @@
             // zone → tram, on the trasa line → ⊕ (single click adds a node).
             // Same priority as pointerdown: an editable node/bar under the
             // pointer shows grab, not the legend's pointer.
-            const hoverOverEditable = series.foto
-                && (root.__profileRender.hitTestPviHandle(
-                    interactivePviHandles(view.scene), x, y, HANDLE_HIT_PX)
-                    || hitTestStationBar(view.stationBars, x, y, HANDLE_HIT_PX));
+            const hoverOverEditable = editableHit(x, y);
             const overLegend = !hoverOverEditable && !!hitTestLegend(view.legendHits, x, y);
             const overStructure = series.structures !== false
                 && !!root.__profileRender.hitTestStructureBand(
@@ -1681,18 +1685,18 @@
                     8,
                 );
             let overChip = false;
-            if (selected != null) {
+            if (selected != null && editable()) {
                 const chip = deleteChipFor(view.scene, selected, view.layout.plot, state);
                 if (chip) {
                     const dx = x - chip.cx, dy = y - chip.cy;
                     overChip = dx * dx + dy * dy <= (chip.r + 3) * (chip.r + 3);
                 }
             }
-            const overBar = series.foto && !!hitTestStationBar(view.stationBars, x, y, HANDLE_HIT_PX);
-            const overHandle = !overBar && series.foto
+            const overBar = editable() && series.foto && !!hitTestStationBar(view.stationBars, x, y, HANDLE_HIT_PX);
+            const overHandle = editable() && !overBar && series.foto
                 && !!root.__profileRender.hitTestPviHandle(
                     interactivePviHandles(view.scene), x, y, HANDLE_HIT_PX);
-            const overLine = series.foto && !overBar && !overHandle
+            const overLine = editable() && series.foto && !overBar && !overHandle
                 && !belowAxis(y) && nearTrasaLine(x, y);
             canvas.style.cursor = overChip ? 'pointer'
                 : overLegend ? 'pointer'
@@ -1768,7 +1772,7 @@
             // …except inside a station span, where a new pin is precisely what
             // tilts the platform (or makes the solver drop its level plateau).
             // The click falls through to focusing the map instead.
-            if (series.foto && nearTrasaLine(wasPan.startX, wasPan.startY)
+            if (editable() && series.foto && nearTrasaLine(wasPan.startX, wasPan.startY)
                 && !stationSpanAt(state, dM)
                 && typeof state.onLockPvi === 'function') {
                 const elev = root.__profileRender.elevAtChainageOnProfile(state.profile, dM, state.lengthM);
@@ -1806,7 +1810,7 @@
             // empty double-click stays a no-op (single click focuses the map).
             // A node inside a station span is the platform's own anchor — the
             // solver puts it straight back, so deleting it is meaningless.
-            if (handle && handle.locked && !stationSpanAt(state, handle.dM)
+            if (editable() && handle && handle.locked && !stationSpanAt(state, handle.dM)
                 && typeof state.onUnlockPvi === 'function') {
                 state.onUnlockPvi(handle.dM);
             }
@@ -1833,6 +1837,18 @@
             // elevation edit can restore exactly what the user was looking at.
             getViewState() {
                 return { viewWindow: { dM0: viewWindow.dM0, dM1: viewWindow.dM1 }, series: { ...series } };
+            },
+            // Where the draggable nodes are drawn now, in CSS px from the
+            // canvas's top-left: what a person aims at, for the browser tests.
+            getHandles() {
+                return interactivePviHandles(view?.scene).map(({ dM, elevAslM, x, y }) => ({ dM, elevAslM, x, y }));
+            },
+            // The middle of each station's platform bar, in the same CSS px.
+            getStationBars() {
+                return (view?.stationBars || []).filter(bar => bar.onPlot !== false).map((bar) => {
+                    const x = (bar.x0 + bar.x1) / 2;
+                    return { x, y: stationBarYAt(bar, x) };
+                });
             },
             // Swap in fresh data (e.g. the re-derived profile after a node drag)
             // and redraw WITHOUT re-creating the canvas. redraw() rebuilds the

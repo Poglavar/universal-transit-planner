@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { createCopernicusDemProvider } from '../server/terrain/copernicus-dem.mjs';
 import { createTerrainHttpHandler } from '../server/terrain/http.mjs';
 
-const web = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
+// The build's output folder; TRANSIT_DIST_DIR points both at another one (the browser tests' build).
+const web = resolve(process.env.TRANSIT_DIST_DIR || fileURLToPath(new URL('../dist/', import.meta.url)));
 const port = Number(process.env.PORT || process.argv[2] || 8091);
 const types = new Map([
     ['.css', 'text/css; charset=utf-8'], ['.html', 'text/html; charset=utf-8'],
