@@ -1668,6 +1668,77 @@ body.is-exporting #saveModal {
 .elevation-dock .elevation-dock-reset:hover { background: #eef5ff; }
 .elevation-dock .elevation-dock-objects:hover { background: #eef5ff; }
 .elevation-dock .elevation-dock-actions button[hidden] { display: none; }
+/* ⤢ makes the strip about half the screen tall, for fine height work. */
+.elevation-dock.is-expanded { --profile-strip-height: max(184px, calc(50vh - 90px)); }
+.elevation-dock .elevation-dock-expand[aria-pressed="true"] { background: #e8f1ff; }
+/* The node or station selected in the strip: a header with what and where it
+   is, the ground under it and ×, like every popup; below it the height with
+   ± steps, and removal for a node. */
+.elevation-dock-inspector {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 2px 4px;
+    padding: 4px 4px 4px 6px;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    background: #eff6ff;
+    font-size: 0.8rem;
+    color: var(--work-bar-text);
+}
+.elevation-dock-inspector[hidden] { display: none; }
+.profile-inspector-head { display: flex; align-items: flex-start; gap: 8px; }
+.profile-inspector-text { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; padding-top: 2px; }
+.profile-inspector-facts { color: var(--work-bar-muted); }
+.profile-inspector-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.profile-inspector-height { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.profile-inspector-step {
+    width: 32px;
+    height: 32px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--work-bar-accent);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--work-bar-accent);
+    font: 600 18px/1 system-ui, sans-serif;
+    cursor: pointer;
+}
+.profile-inspector-step:hover { background: #e8f1ff; }
+.profile-inspector-value {
+    width: 5.5em;
+    height: 32px;
+    margin: 0;
+    padding: 0 6px;
+    box-sizing: border-box;
+    border: 1px solid #94a3b8;
+    border-radius: 6px;
+    text-align: right;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+}
+.profile-inspector-unit { color: var(--work-bar-muted); margin-right: 4px; }
+.profile-inspector-remove {
+    width: auto;
+    height: 32px;
+    margin: 0;
+    padding: 0 10px;
+    border: 1px solid #fca5a5;
+    border-radius: 6px;
+    background: #fff;
+    color: var(--work-bar-danger);
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+.profile-inspector-remove[hidden] { display: none; }
+.profile-inspector-remove:disabled { color: #94a3b8; border-color: #cbd5e1; cursor: not-allowed; }
+@media (pointer: coarse) {
+    .profile-inspector-step { width: 44px; height: 44px; }
+    .profile-inspector-value, .profile-inspector-remove { height: 44px; }
+}
+@media (max-width: 480px) {
+    .profile-inspector-value { width: 4.6em; }
+}
 .elevation-dock-canvas-shell {
     position: relative;
     min-height: var(--profile-strip-height, 184px);
@@ -3196,6 +3267,7 @@ body.work-bar-open .time-clock-revenue-hud { display: none; }
        route), a hint of at most two lines, and undo, redo and Visine as
        symbols so the buttons fit one row. */
     .elevation-dock { --profile-strip-height: 112px; }
+    .elevation-dock.is-expanded { --profile-strip-height: max(112px, calc(40vh - 40px)); }
     body.work-bar-open .elevation-dock .elevation-dock-title { display: none; }
     .work-bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .work-bar-hint {

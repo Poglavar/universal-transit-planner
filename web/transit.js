@@ -2558,7 +2558,163 @@ function elevationDockTargetTrack() {
 function startHeightEditing(track) {
     if (!track || !project.tracks.includes(track)) return;
     editProfileVisible = true;
+    setElevationDockExpanded(true);
     enterEditMode({ focusTrack: track });
+}
+
+// ⤢ in the strip's header: the strip grows to about half the screen, for
+// fine height work, and back.
+function setElevationDockExpanded(expanded) {
+    const dock = document.getElementById('elevationDock');
+    if (!dock) return;
+    dock.classList.toggle('is-expanded', expanded);
+    const button = dock.querySelector('.elevation-dock-expand');
+    if (button) {
+        const label = I18N.t(expanded ? 'profileCollapse' : 'profileExpand');
+        button.setAttribute('aria-pressed', String(expanded));
+        button.title = label;
+        button.setAttribute('aria-label', label);
+    }
+    queueMicrotask(syncViewportChrome);
+}
+
+// ─── The node or station selected in the strip ───────────────────────────────
+// A tap on a node or a platform in the strip selects it: a dashed guide line in
+// the strip, a ring on the map, and the inspector above the strip with the
+// ground under it and its height, which ± and a typed value change. One thing
+// is selected at a time, so selecting here lets go of the map's selected node
+// and the other way round. The texts come from planner-grade/profile-inspector.js.
+let elevationDockSelection = null;  // { trackId, kind, dM } kept across strip rebuilds
+let profileSelectionMarker = null;  // the selection's ring on the map
+let profileInspectorEdits = Promise.resolve();
+let profileInspectorBound = false;
+
+function setProfileSelectionMarker(latlng) {
+    if (!latlng) {
+        if (profileSelectionMarker) { map.removeLayer(profileSelectionMarker); profileSelectionMarker = null; }
+        return;
+    }
+    if (!profileSelectionMarker) {
+        profileSelectionMarker = L.circleMarker(latlng, {
+            radius: 9, color: '#2563eb', weight: 3, fillColor: '#dbeafe', fillOpacity: 0.9,
+            interactive: false, pane: 'markerPane',
+        }).addTo(map);
+    } else {
+        profileSelectionMarker.setLatLng(latlng);
+    }
+}
+
+function handleProfileSelection(track, selection) {
+    elevationDockSelection = selection ? { trackId: track.id, kind: selection.kind, dM: selection.dM } : null;
+    if (selection && typeof clearTrackVertexSelection === 'function') clearTrackVertexSelection();
+    renderProfileInspector();
+}
+
+// Called when the map's node is selected, and when editing ends.
+function clearProfileSelection() {
+    elevationDockSelection = null;
+    if (elevationDockStrip?.getSelection()) elevationDockStrip.select(null);
+    renderProfileInspector();
+}
+
+function renderProfileInspector() {
+    const panel = document.querySelector('#elevationDock .elevation-dock-inspector');
+    if (!panel || !window.__profileInspector) return;
+    bindProfileInspector(panel);
+    const track = elevationDockTrack;
+    const selection = track && elevationDockEditable && elevationDockStrip ? elevationDockStrip.getSelection() : null;
+    const model = window.__profileInspector.inspectorModel(selection, I18N.t, I18N.currentLanguage);
+    const wasHidden = panel.hidden;
+    panel.hidden = !model;
+    if (wasHidden !== panel.hidden) queueMicrotask(syncViewportChrome);
+    setProfileSelectionMarker(model ? latLngAtChainage(track, selection.dM) : null);
+    if (!model) return;
+    panel.dataset.kind = model.kind;
+    panel.querySelector('.profile-inspector-title').textContent = model.title;
+    panel.querySelector('.profile-inspector-facts').textContent = model.facts;
+    panel.title = model.kind === 'station' ? I18N.t('profileInspectorStationMoves') : '';
+    // A height being typed stays until it is committed or dropped.
+    const input = panel.querySelector('.profile-inspector-value');
+    if (input.dataset.typed !== '1') input.value = model.value;
+    const remove = panel.querySelector('.profile-inspector-remove');
+    remove.hidden = !model.showRemove;
+    remove.disabled = !model.removable;
+    remove.title = model.removeTitle;
+}
+
+// Edits run one after another, each from the height the last one left, so
+// quick taps add up instead of all starting from the same height.
+function editProfileSelection(targetFor) {
+    const track = elevationDockTrack;
+    const run = profileInspectorEdits.then(async () => {
+        const selection = elevationDockStrip?.getSelection();
+        if (!selection || elevationDockTrack !== track) return;
+        const elevAslM = targetFor(selection.elevAslM);
+        if (typeof elevAslM !== 'number' || !Number.isFinite(elevAslM)) return;
+        // The same height again is no edit, and no step in the history.
+        if (Number.isFinite(selection.elevAslM) && Math.abs(elevAslM - selection.elevAslM) < 0.005) return;
+        if (selection.kind === 'station') {
+            await applyStationPlateauEdit(track, selection.dM0, selection.dM1, elevAslM);
+        } else {
+            await applyLocalPviEdit(track, selection.dM, elevAslM);
+        }
+    });
+    // A failed edit stays an unhandled rejection; the next one still runs.
+    profileInspectorEdits = run.catch(() => {});
+    return run;
+}
+
+function stepProfileSelection(direction, shift) {
+    return editProfileSelection((elevAslM) => window.__profileInspector.steppedElevation(elevAslM, direction, shift));
+}
+
+function commitTypedProfileHeight(input) {
+    delete input.dataset.typed;
+    const typed = window.__profileInspector.parseMetres(input.value);
+    if (typed == null) { renderProfileInspector(); return; }
+    editProfileSelection(() => Math.round(typed * 10) / 10);
+}
+
+function removeProfileSelectionNode() {
+    const track = elevationDockTrack;
+    const selection = elevationDockStrip?.getSelection();
+    if (!track || selection?.kind !== 'node' || !selection.removable) return;
+    clearProfileSelection();
+    removeLocalPvi(track, selection.dM);
+}
+
+function bindProfileInspector(panel) {
+    if (profileInspectorBound) return;
+    profileInspectorBound = true;
+    panel.addEventListener('click', (event) => {
+        const step = event.target.closest('.profile-inspector-step');
+        if (step) stepProfileSelection(Number(step.dataset.step), event.shiftKey);
+        else if (event.target.closest('.profile-inspector-remove')) removeProfileSelectionNode();
+        else if (event.target.closest('.profile-inspector-close')) clearProfileSelection();
+    });
+    // In the height field: ↑/↓ step like ± (Shift 0,5 m), Enter commits what
+    // was typed, Esc drops it, and leaving the field commits it.
+    const input = panel.querySelector('.profile-inspector-value');
+    input.addEventListener('input', () => { input.dataset.typed = '1'; });
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            delete input.dataset.typed;
+            stepProfileSelection(event.key === 'ArrowUp' ? 1 : -1, event.shiftKey);
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            commitTypedProfileHeight(input);
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            delete input.dataset.typed;
+            renderProfileInspector();
+            input.blur();
+        }
+    });
+    input.addEventListener('blur', () => {
+        if (input.dataset.typed === '1') commitTypedProfileHeight(input);
+    });
 }
 let elevationDockTrack = null;      // track currently shown
 let elevationDockProfile = null;    // its verticalProfile ref (rebuild guard)
@@ -2843,6 +2999,7 @@ function focusMapOnChainage(track, dM, clientX) {
 function teardownElevationDock() {
     if (elevationDockStrip) { elevationDockStrip.destroy(); elevationDockStrip = null; }
     setElevationHoverMarker(null);
+    setProfileSelectionMarker(null);
     if (elevationDockHitLayer) {
         if (elevationDockMove) elevationDockHitLayer.off('mousemove', elevationDockMove);
         if (elevationDockOut) elevationDockHitLayer.off('mouseout', elevationDockOut);
@@ -2850,6 +3007,7 @@ function teardownElevationDock() {
     elevationDockHitLayer = null; elevationDockMove = null; elevationDockOut = null;
     elevationDockTrack = null; elevationDockProfile = null;
     elevationDockElectrificationKey = '';
+    renderProfileInspector();
 }
 
 // Show/refresh the dock for the currently selected track (hide otherwise).
@@ -3076,6 +3234,7 @@ function updateElevationDock() {
         if (elevationDockStrip && elevationDockEditable !== editable) {
             elevationDockEditable = editable;
             elevationDockStrip.update({ editable });
+            if (!editable) clearProfileSelection();
         }
     };
     // Cheap guard: same track + same profile object => only refresh the buttons,
@@ -3107,6 +3266,7 @@ function updateElevationDock() {
             electrificationSegments,
         });
         syncDockButtons();
+        renderProfileInspector();
         return;
     }
 
@@ -3132,6 +3292,8 @@ function updateElevationDock() {
     if (resetBtn) resetBtn.onclick = () => resetTrackProfileLocks(track);
     // 📋 opens the network-wide bill of structures. It reads every track, not
     // just this one — the strip is only where the button lives.
+    const expandBtn = dock.querySelector('.elevation-dock-expand');
+    if (expandBtn) expandBtn.onclick = () => setElevationDockExpanded(!dock.classList.contains('is-expanded'));
     const objectsBtn = dock.querySelector('.elevation-dock-objects');
     if (objectsBtn) objectsBtn.onclick = () => (isCivilObjectsPanelOpen()
         ? closeCivilObjectsPanel()
@@ -3232,7 +3394,15 @@ function updateElevationDock() {
         onHoverChainage: (dM) => setElevationHoverMarker(dM == null ? null : latLngAtChainage(track, dM)),
         onSeekCab: (dM) => rideCabToTrackChainage(track, dM),
         onFocusMap: (dM, clientX) => focusMapOnChainage(track, dM, clientX),
+        onSelect: (selection) => handleProfileSelection(track, selection),
     });
+    // A rebuilt strip keeps the selection made on the same route while editing.
+    if (editable && elevationDockSelection?.trackId === track.id) {
+        elevationDockStrip.select(elevationDockSelection);
+    } else {
+        elevationDockSelection = null;
+    }
+    renderProfileInspector();
 
     // Map -> strip: hovering the route path moves the strip cursor.
     const hitLayer = track.hitLayer || track.layer;
@@ -11383,7 +11553,10 @@ function renderSelectionSheet() {
         lastSelectionSheetKey = selectionKey;
         selectionSheetCollapsed = false;
     }
-    selectionSheet.innerHTML = buildSelectionHTML(selectedObject.type, selectedObject.ref);
+    // Only what changed is replaced: the panel is drawn again whenever the
+    // selected route's data arrives, and a whole new panel swallowed a click on
+    // its – or × made at that moment.
+    window.__domPatch.patchChildren(selectionSheet, buildSelectionHTML(selectedObject.type, selectedObject.ref));
     const titleEl = selectionSheet.querySelector('.sel-popup-title, h3, strong');
     selectionSheet.dataset.chipTitle = (titleEl?.textContent || '').trim() || 'ⓘ Info';
     selectionSheet.classList.toggle('hidden', selectionSheetCollapsed);

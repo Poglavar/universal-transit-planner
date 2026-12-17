@@ -7,6 +7,7 @@
 //             onLockPvi(dM, elevAslM),   // drag committed: lock PVI there
 //             onUnlockPvi(dM),           // double-click a locked handle
 //             onSeekCab(dM),             // click empty space: ride the cab there
+//             onSelect(selection|null),  // a node or platform tapped, or let go
 //             editable }                 // false: look only, no height edits
 // The selection sheet rebuilds its HTML on every render, so attach() is
 // idempotent and self-contained — no state survives outside the container.
@@ -607,7 +608,9 @@
         return { cx, cy, r, handle: sel };
     }
 
-    function render(canvas, state, dragGhost, cursorDM, view, series, selected) {
+    // `pinned`: the selected node's or platform's chainage (and the platform's
+    // span), drawn as a guide line that stays while the pointer moves on.
+    function render(canvas, state, dragGhost, cursorDM, view, series, selected, pinned = null) {
         const vis = series || {
             terrain: true, model: true, foto: true, google: true, structures: true,
         };
@@ -1183,6 +1186,26 @@
             }
         }
 
+        // The selection's guide line, dashed, top to bottom of the plot; a
+        // selected platform is also shaded across its span.
+        if (pinned && Number.isFinite(pinned.dM) && pinned.dM >= 0 && pinned.dM <= layout.lengthM) {
+            ctx.save();
+            if (Number.isFinite(pinned.dM0) && Number.isFinite(pinned.dM1)) {
+                const xa = layout.toX(pinned.dM0), xb = layout.toX(pinned.dM1);
+                ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
+                ctx.fillRect(Math.min(xa, xb), plot.y0, Math.max(2, Math.abs(xb - xa)), plot.h);
+            }
+            const px = layout.toX(pinned.dM);
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath();
+            ctx.moveTo(px, plot.y0);
+            ctx.lineTo(px, plot.y0 + plot.h);
+            ctx.stroke();
+            ctx.restore();
+        }
+
         // Selected node: a blue highlight ring, plus a red × delete chip above
         // it (tap to remove). Route endpoints highlight but get no chip.
         if (vis.foto && selected != null) {
@@ -1494,6 +1517,7 @@
         let hoverDM = null;     // pointer over the strip
         let mapCursorDM = null; // external (map hover)
         let selected = null;    // dM of the tapped node showing its × delete chip
+        let selectedStation = null;   // centre chainage of the tapped platform
         // Per-series visibility, toggled from the legend. Carried across a
         // re-attach (via state.initialSeries) so a node drop doesn't reset it.
         const series = Object.assign({
@@ -1517,7 +1541,53 @@
             viewWindow = { dM0: d0, dM1: d1 };
         }
         const MIN_SPAN_M = Math.max(20, state.lengthM / 500);
-        let view = render(canvas, state, null, null, viewWindow, series, selected);
+        // The selected platform's current mark (its span can change with its
+        // depth), found again by its centre on every use.
+        const selectedStationMark = () => (selectedStation == null ? null
+            : stationSpans(state).reduce((best, span) => (
+                !best || Math.abs(span.dM - selectedStation) < Math.abs(best.dM - selectedStation) ? span : best
+            ), null));
+        const pinnedSelection = () => {
+            if (selected != null) return { dM: selected };
+            const mark = selectedStationMark();
+            return mark ? { dM: mark.dM, dM0: mark.dM0, dM1: mark.dM1 } : null;
+        };
+        let view = render(canvas, state, null, null, viewWindow, series, selected, pinnedSelection());
+        // What is selected, for the caller's inspector: the node (and whether
+        // it can be removed, by the × chip's rule) or the platform, with the
+        // chainage as the strip's axis shows it.
+        // Its height is the node's own, or the platform's one level; the ground
+        // is the terrain line under it.
+        const describeSelection = () => {
+            const pvis = Array.isArray(state.profile?.pvis) ? state.profile.pvis : [];
+            if (selected != null) {
+                const node = pvis.reduce((best, p) => (
+                    !best || Math.abs(p.dM - selected) < Math.abs(best.dM - selected) ? p : best
+                ), null);
+                return {
+                    kind: 'node',
+                    dM: selected,
+                    displayDM: view.layout.dispDM(selected),
+                    elevAslM: node ? Number(node.elevAslM) : null,
+                    terrainAslM: terrainAtDM(state.terrainPoints, selected),
+                    removable: Boolean(deleteChipFor(view.scene, selected, view.layout.plot, state)),
+                };
+            }
+            const mark = selectedStationMark();
+            if (!mark) return null;
+            const elevAslM = root.__profileRender.elevAtChainageOnProfile(
+                state.profile, (mark.dM0 + mark.dM1) / 2, view.layout.lengthM,
+            );
+            return {
+                kind: 'station', dM: mark.dM, dM0: mark.dM0, dM1: mark.dM1,
+                displayDM: view.layout.dispDM(mark.dM), name: mark.name || '',
+                elevAslM: Number.isFinite(elevAslM) ? elevAslM : null,
+                terrainAslM: terrainAtDM(state.terrainPoints, mark.dM),
+            };
+        };
+        const notifySelection = () => {
+            if (typeof state.onSelect === 'function') state.onSelect(describeSelection());
+        };
         // Heights change only while the route is being edited (state.editable,
         // switched with update()); otherwise the strip is for looking: hover,
         // zoom, pan and the map links work, nothing can be dragged or added.
@@ -1528,7 +1598,7 @@
                 || hitTestStationBar(view.stationBars, x, y, HANDLE_HIT_PX));
 
         const redraw = () => {
-            view = render(canvas, state, drag, mapCursorDM != null ? mapCursorDM : hoverDM, viewWindow, series, selected);
+            view = render(canvas, state, drag, mapCursorDM != null ? mapCursorDM : hoverDM, viewWindow, series, selected, pinnedSelection());
         };
 
         // True when (x, y) is below the plot's X axis — the zone reserved for the
@@ -1598,6 +1668,7 @@
                     if (dx * dx + dy * dy <= (chip.r + 3) * (chip.r + 3)) {
                         const dM = selected;
                         selected = null;
+                        notifySelection();
                         if (typeof state.onUnlockPvi === 'function') state.onUnlockPvi(dM);
                         event.preventDefault();
                         return;
@@ -1738,23 +1809,34 @@
                         state.onLockPvi(committed.dM, Math.round(committed.elevAslM * 10) / 10);
                     }
                     selected = null;
+                    selectedStation = null;
+                    notifySelection();
                 } else if (committed.station) {
-                    // Tapping a platform selects nothing — it has no × chip (the
-                    // station is removed from the map, not from the strip).
+                    // A tap on a platform selects the station; tapping it again
+                    // lets go. It has no × chip: a station is removed from the
+                    // map, not from the strip.
+                    const centre = committed.station.span.dM;
+                    selectedStation = (selectedStation != null && Math.abs(selectedStation - centre) < 1e-6)
+                        ? null : centre;
                     selected = null;
                     redraw();
+                    notifySelection();
                 } else {
                     // A tap on a node (no drag) → select it so its × delete chip
                     // shows; tapping the same node again deselects.
                     selected = (selected != null && Math.abs(selected - committed.dM) < 1e-6)
                         ? null : committed.dM;
+                    selectedStation = null;
                     redraw();
+                    notifySelection();
                 }
                 return;
             }
             // Any stationary click that is NOT on a node clears the selection.
-            const hadSelection = selected != null;
+            const hadSelection = selected != null || selectedStation != null;
             selected = null;
+            selectedStation = null;
+            if (hadSelection) notifySelection();
             // A stationary click (negligible travel) resolves by where it landed.
             if (!wasPan || wasPan.moved) { if (hadSelection) redraw(); return; }
             const dMraw = view.layout.fromXtoDM(wasPan.startX);
@@ -1849,6 +1931,17 @@
                     const x = (bar.x0 + bar.x1) / 2;
                     return { x, y: stationBarYAt(bar, x) };
                 });
+            },
+            // The selection, as onSelect reports it, or null.
+            getSelection() { return describeSelection(); },
+            // Select a node ({ kind: 'node', dM }) or a platform ({ kind:
+            // 'station', dM: its centre }), or nothing (null), from outside:
+            // the map's own selection lets go of the strip's. Reports nothing
+            // back, so the caller is never called from its own call.
+            select(selection) {
+                selected = selection?.kind === 'node' && Number.isFinite(selection.dM) ? selection.dM : null;
+                selectedStation = selection?.kind === 'station' && Number.isFinite(selection.dM) ? selection.dM : null;
+                redraw();
             },
             // Swap in fresh data (e.g. the re-derived profile after a node drag)
             // and redraw WITHOUT re-creating the canvas. redraw() rebuilds the

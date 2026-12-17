@@ -1371,6 +1371,8 @@ function clearTrackVertexSelection() {
 
 function selectTrackVertex(track, vertexIndex) {
     if (!track || !Number.isInteger(vertexIndex) || !track.latlngs?.[vertexIndex]) return;
+    // One selection at a time: the map's node lets go of the strip's.
+    if (typeof clearProfileSelection === 'function') clearProfileSelection();
     activeVertexSelection = { track, vertexIndex };
     routeEditFocusTrack = track;
     syncSelectedVertexHandle();
@@ -1635,7 +1637,15 @@ document.addEventListener('keydown', event => {
     if (event.key !== 'Delete' && event.key !== 'Backspace') return;
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable) return;
-    if (!activeVertexSelection || isPlannerDialogOpen()) return;
+    if (isPlannerDialogOpen()) return;
+    // A height node selected in the strip is removed the same way.
+    if (!activeVertexSelection) {
+        if (elevationDockStrip?.getSelection()?.kind === 'node') {
+            event.preventDefault();
+            removeProfileSelectionNode();
+        }
+        return;
+    }
     event.preventDefault();
     requestTrackVertexRemoval(activeVertexSelection.track, activeVertexSelection.vertexIndex);
 });

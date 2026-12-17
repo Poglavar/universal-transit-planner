@@ -734,24 +734,191 @@ test.describe('height profile', () => {
   });
 });
 
+// ─── Selecting a node or a station in the height strip ──────────────────────
+
+// A tap on a node or a platform selects it: a guide line in the strip, a ring on the map, and the
+// inspector above the strip, whose ± move it 0,1 m (Shift 0,5 m). One selection at a time.
+test.describe('selecting in the height profile', () => {
+  const inspector = page => page.locator('#elevationDock .elevation-dock-inspector');
+  const tap = (page, canvas, spot) => page.mouse.click(canvas.x + spot.x, canvas.y + spot.y);
+  const nodeHeight = (page, dM) => page.evaluate(d => project.tracks[0].verticalProfile.pvis
+    .find(pvi => Math.abs(pvi.dM - d) < 1)?.elevAslM, dM);
+  const decimetre = value => Math.round(value * 10) / 10;
+  const stripSelection = page => page.evaluate(() => elevationDockStrip?.getSelection() || null);
+  async function editHeights(page) {
+    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]], { leaveEdit: false });
+    return profileHandles(page);
+  }
+
+  test('a tapped node shows its ground and height; ± step it, Shift steps 0,5 m, ↶ steps back', async ({ page }) => {
+    const { canvas, handles } = await editHeights(page);
+    const end = lastHandle(handles);
+    await tap(page, canvas, end);
+    await expect(inspector(page)).toBeVisible();
+    await expect(inspector(page).locator('.profile-inspector-title')).toHaveText(/^Visinski čvor · \d+\+\d{3}$/);
+    await expect(inspector(page).locator('.profile-inspector-facts')).toContainText('Teren');
+    // A route end cannot be removed, so its removal is shown but unusable.
+    await expect(inspector(page).locator('.profile-inspector-remove')).toBeDisabled();
+    expect(await page.evaluate(() => Boolean(profileSelectionMarker))).toBe(true);
+
+    const start = await nodeHeight(page, end.dM);
+    const up = decimetre(start + 0.1);
+    await inspector(page).locator('[data-step="1"]').click();
+    await expect.poll(() => nodeHeight(page, end.dM)).toBeCloseTo(up, 2);
+    await expect(inspector(page).locator('.profile-inspector-value')).toHaveValue(up.toFixed(1).replace('.', ','));
+    await inspector(page).locator('[data-step="1"]').click({ modifiers: ['Shift'] });
+    await expect.poll(() => nodeHeight(page, end.dM)).toBeCloseTo(decimetre(up + 0.5), 2);
+    await inspector(page).locator('[data-step="-1"]').click();
+    await expect.poll(() => nodeHeight(page, end.dM)).toBeCloseTo(decimetre(up + 0.4), 2);
+
+    await barButton(page, 'undo').click();
+    await expect.poll(() => nodeHeight(page, end.dM)).toBeCloseTo(decimetre(up + 0.5), 2);
+    await barButton(page, 'undo').click();
+    await expect.poll(() => nodeHeight(page, end.dM)).toBeCloseTo(up, 2);
+
+    // Leaving editing lets go of the selection.
+    await barButton(page, 'done').click();
+    await expect(inspector(page)).toBeHidden();
+    expect(await page.evaluate(() => Boolean(profileSelectionMarker))).toBe(false);
+  });
+
+  test('a typed height is set with Enter; Esc drops what was typed', async ({ page }) => {
+    const { canvas, handles } = await editHeights(page);
+    const end = lastHandle(handles);
+    await tap(page, canvas, end);
+    const field = inspector(page).locator('.profile-inspector-value');
+    await field.fill('105,3');
+    await field.press('Enter');
+    await expect.poll(() => nodeHeight(page, end.dM)).toBeCloseTo(105.3, 2);
+    await field.fill('1');
+    await field.press('Escape');
+    await expect(field).toHaveValue('105,3');
+    expect(await nodeHeight(page, end.dM)).toBeCloseTo(105.3, 2);
+  });
+
+  test('a station\'s platform is selected whole and moves as one level', async ({ page }) => {
+    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]]);
+    await page.evaluate(async () => {
+      const track = project.tracks[0];
+      const [lat, lng] = latLngAtChainage(track, trackVertexChainages(track).at(-1) * 0.5);
+      await handleStationClick({ latlng: L.latLng(lat, lng) }, 'normal');
+    });
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
+    await clickRoute(page, 0, 0.25);
+    // "✎ Uredi visine" opens editing with the strip enlarged.
+    await page.locator('.elevation-dock-edit').click();
+    await expect(page.locator('#elevationDock')).toHaveClass(/is-expanded/);
+    const { canvas } = await profileHandles(page);
+    const platform = () => page.evaluate(() => {
+      const track = project.tracks[0];
+      const station = project.stations[0];
+      const dM = trackChainageAtLatLng(track, station.latlng[0], station.latlng[1]);
+      return window.__verticalProfile.elevAtChainage(track.verticalProfile, dM);
+    });
+    const bar = await page.evaluate(() => elevationDockStrip.getStationBars()[0]);
+    await tap(page, canvas, bar);
+    await expect(inspector(page)).toBeVisible();
+    await expect(inspector(page).locator('.profile-inspector-title')).not.toContainText('Visinski čvor');
+    await expect(inspector(page).locator('.profile-inspector-title')).toHaveText(/ · \d+\+\d{3}$/);
+    await expect(inspector(page).locator('.profile-inspector-remove')).toBeHidden();
+    expect((await stripSelection(page)).kind).toBe('station');
+    const start = (await stripSelection(page)).elevAslM;
+    await inspector(page).locator('[data-step="1"]').click();
+    await expect.poll(platform).toBeCloseTo(decimetre(start + 0.1), 1);
+    expect((await stripSelection(page)).kind).toBe('station');
+  });
+
+  test('"Ukloni visinski čvor" and Delete remove the selected node', async ({ page }) => {
+    const { canvas, handles } = await editHeights(page);
+    const before = (await pvis(page)).length;
+    const addAndSelectMiddleNode = async () => {
+      const sorted = [...handles].sort((a, b) => a.x - b.x);
+      await page.mouse.click(canvas.x + (sorted[0].x + sorted[1].x) / 2, canvas.y + (sorted[0].y + sorted[1].y) / 2);
+      await expect.poll(async () => (await pvis(page)).length).toBe(before + 1);
+      const now = await page.evaluate(() => elevationDockStrip.getHandles());
+      const ends = [Math.min(...now.map(h => h.dM)), Math.max(...now.map(h => h.dM))];
+      await tap(page, canvas, now.find(h => !ends.includes(h.dM)));
+      await expect(inspector(page).locator('.profile-inspector-remove')).toBeEnabled();
+    };
+    await addAndSelectMiddleNode();
+    await inspector(page).locator('.profile-inspector-remove').click();
+    await expect.poll(async () => (await pvis(page)).length).toBe(before);
+    await expect(inspector(page)).toBeHidden();
+
+    await addAndSelectMiddleNode();
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await pvis(page)).length).toBe(before);
+    expect((await plannerState(page)).tracks[0].nodes).toBe(2);
+  });
+
+  test('selecting on the map lets go of the strip\'s selection, and the other way round', async ({ page }) => {
+    // A middle node to select on the map: a click on a route's free end continues the route.
+    await drawRoute(page, [[0.36, 0.3], [0.53, 0.3], [0.7, 0.3]], { leaveEdit: false });
+    const { canvas, handles } = await profileHandles(page);
+    await tap(page, canvas, lastHandle(handles));
+    await expect(inspector(page)).toBeVisible();
+    const middle = await nodeSpot(page, 0, 1);
+    await page.mouse.click(middle.x, middle.y);
+    await expect(page.locator('.vertex-handle.is-selected')).toHaveCount(1);
+    await expect(inspector(page)).toBeHidden();
+    expect(await stripSelection(page)).toBeNull();
+    // The selected node's longer hint makes the work bar taller, which lifts the strip.
+    const lifted = await profileHandles(page);
+    await tap(page, lifted.canvas, lastHandle(lifted.handles));
+    await expect(inspector(page)).toBeVisible();
+    await expect(page.locator('.vertex-handle.is-selected')).toHaveCount(0);
+  });
+
+  test('⤢ enlarges the strip and shrinks it back', async ({ page }) => {
+    await editHeights(page);
+    const height = () => page.locator('#elevationDock .elevation-dock-canvas-host canvas').evaluate(canvas => canvas.clientHeight);
+    const small = await height();
+    const expand = page.locator('.elevation-dock-expand');
+    await expand.click();
+    await expect(expand).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(height).toBeGreaterThan(small + 80);
+    await expand.click();
+    await expect(expand).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(height).toBe(small);
+  });
+});
+
 // ─── On a phone (touch, centre target) ──────────────────────────────────────
 
 // ─── Popups and removal ─────────────────────────────────────────────────────
 
 // The × of a popup sits in its top-right corner (`fromRight` px at most from its right edge), and
-// nothing lies over it.
+// nothing lies over it. Polled, since a panel may still be filling in when it first shows; a
+// failure names what lies over the ×.
 async function expectCloseTopRight(popup, fromRight = 40) {
   const closeButton = popup.locator('.popup-header .popup-close');
   const [box, close] = await Promise.all([popup.boundingBox(), closeButton.boundingBox()]);
   expect(box.x + box.width - (close.x + close.width)).toBeLessThan(fromRight);
   expect(close.y - box.y).toBeLessThan(40);
-  expect(await closeButton.evaluate((button) => {
+  await expect.poll(() => closeButton.evaluate((button) => {
     const box = button.getBoundingClientRect();
-    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
-  })).toBe(true);
+    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return hit === button ? 'the ×' : `${hit?.tagName}.${hit?.className} (× at ${Math.round(box.x)},${Math.round(box.y)})`;
+  })).toBe('the ×');
 }
 
 test.describe('popups and removal', () => {
+  // The panel is drawn again when the route's data arrives. What did not change stays the same
+  // element, so a click on – or × at that moment is not lost (a whole new panel swallowed it).
+  test('the route panel keeps its buttons while the route\'s height profile arrives', async ({ page }) => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/terrain/profile', async route => { await held; await route.fallback(); });
+    await drawRoute(page);
+    await clickRoute(page, 0, 0.3);
+    const panel = sheet(page);
+    await expect(panel).toContainText('Računa se…');
+    const close = await panel.locator('.popup-close').elementHandle();
+    release();
+    await expect(panel).toContainText('Na terenu');
+    expect(await close.evaluate(button => button.isConnected)).toBe(true);
+  });
+
   test('the route panel has – and × at the top right, and no "Zatvori" among its actions', async ({ page }) => {
     await drawRoute(page);
     await clickRoute(page, 0, 0.3);
