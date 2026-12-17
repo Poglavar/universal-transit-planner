@@ -4362,10 +4362,15 @@ function splitTrackAtPoint(track, lat, lng) {
             return { ...segment, fromM: start - fromM, toM: end - fromM };
         })
         .filter(Boolean);
+    // Everything that describes the route as a whole carries over to both
+    // halves: electrification, single or double track (without it a new half
+    // came back as the default double track), and the reconstruction marker.
     const sharedElectrification = {
         electrified: track.electrified,
         voltage: track.voltage,
         frequency: track.frequency,
+        ...TRACK_TOPOLOGY_API.normalize(track),
+        reference: track.reference,
     };
     const trackA = createRuntimeTrack(track.gauge, latlngsA, levelsA, {
         ...sharedElectrification,
@@ -4375,6 +4380,8 @@ function splitTrackAtPoint(track, lat, lng) {
         ...sharedElectrification,
         electrificationSegments: splitSegments(splitM, track.lengthKm * 1000),
     });
+
+    carrySplitProfile(track, trackA, trackB, junctionPt);
 
     // Reassign stations to the correct half based on proximity
     for (const station of project.stations) {
@@ -4401,6 +4408,44 @@ function splitTrackAtPoint(track, lat, lng) {
     }
 
     return { trackA, trackB, junctionLatlng: junctionPt };
+}
+
+// The heights drawn on a route survive its split. The pinned heights go to
+// the half they lie on; the whole profile goes over as geographic anchors,
+// which each half's first profile pass re-derives from, exactly as after a
+// node is moved, instead of solving the half from scratch.
+function carrySplitProfile(track, trackA, trackB, junctionPt) {
+    const splitM = trackChainageAtLatLng(track, junctionPt[0], junctionPt[1]);
+    if (!Number.isFinite(splitM)) return;
+    ensureElevationEditsFromProfile(track);
+    if (Array.isArray(track._elevationEdits)) {
+        const onA = [];
+        const onB = [];
+        for (const edit of track._elevationEdits) {
+            const dM = trackChainageAtLatLng(track, edit.lat, edit.lng);
+            if (!Number.isFinite(dM)) continue;
+            (dM <= splitM ? onA : onB).push({ ...edit });
+        }
+        trackA._elevationEdits = onA;
+        trackB._elevationEdits = onB;
+    }
+    const profile = track.verticalProfile;
+    if (!Array.isArray(profile?.pvis) || profile.pvis.length < 2) return;
+    const halves = window.__verticalProfile.splitProfileNodes(
+        profile.pvis,
+        splitM,
+        window.__verticalProfile.elevAtChainage(profile, splitM),
+    );
+    if (!halves) return;
+    const anchorsOn = (half, nodes) => {
+        if (!nodes) return null;
+        return nodes.map((node) => {
+            const [lat, lng] = latLngAtChainage(half, node.dM);
+            return { lat, lng, elevAslM: node.elevAslM, locked: node.locked };
+        });
+    };
+    trackA._profileGeoAnchors = anchorsOn(trackA, halves.before);
+    trackB._profileGeoAnchors = anchorsOn(trackB, halves.after);
 }
 
 // Handles snapping a drawn track's endpoint to an existing track.

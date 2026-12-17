@@ -624,7 +624,33 @@
         return levels;
     }
 
+    // A route split in two at chainage splitM (where another route joins it)
+    // keeps the heights drawn on it: each half gets the nodes on its side,
+    // re-based to its own start, plus a node at the split at the height the
+    // profile had there. A node already at the split (within a metre) is used
+    // as it is, lock included. Null for a half left with fewer than two nodes.
+    const SPLIT_SAME_NODE_M = 1;
+    function splitProfileNodes(pvis, splitM, splitElevAslM) {
+        const split = finiteOrNull(splitM);
+        if (split === null || !Array.isArray(pvis)) return null;
+        const nodes = pvis
+            .map(pvi => ({ dM: finiteOrNull(pvi?.dM), elevAslM: finiteOrNull(pvi?.elevAslM), locked: !!pvi?.locked }))
+            .filter(node => node.dM !== null && node.elevAslM !== null);
+        const atSplit = nodes.find(node => Math.abs(node.dM - split) <= SPLIT_SAME_NODE_M);
+        const splitElev = atSplit ? atSplit.elevAslM : finiteOrNull(splitElevAslM);
+        if (splitElev === null) return null;
+        const joint = { elevAslM: splitElev, locked: atSplit ? atSplit.locked : false };
+        const before = nodes.filter(node => node.dM < split - SPLIT_SAME_NODE_M);
+        const after = nodes
+            .filter(node => node.dM > split + SPLIT_SAME_NODE_M)
+            .map(node => ({ ...node, dM: node.dM - split }));
+        before.push({ dM: split, ...joint });
+        after.unshift({ dM: 0, ...joint });
+        return { before: before.length >= 2 ? before : null, after: after.length >= 2 ? after : null };
+    }
+
     return {
+        splitProfileNodes,
         trackGeometryHash, buildVerticalProfile, parseVerticalProfile,
         runtimeTerrainProfileFromSavedProfile,
         vertexChainagesMeters, stationProfileSpanFromRenderedRoute,
