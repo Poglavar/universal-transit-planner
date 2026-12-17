@@ -48,15 +48,6 @@
         : `${window.location.origin}${appBasePath}/api`;
     const needsPlannerApi = ['terrain', 'population', 'jobs', 'referenceTransit', 'referenceRail', 'persistence']
         .some(capability => capabilities[capability] === true);
-    // The relief viewer (hr-reljef) is a SIBLING of this app, not something
-    // under its base path: the planner is at /prijevoz and the viewer at
-    // /reljef, so appBasePath must not be in this one. Locally it is its own
-    // dev server on its own port. Left undefined here means "work it out from
-    // the location" — see relief-viewer-link.js, which owns that rule so it can
-    // be tested; this is only the override hook.
-    const reliefViewerBaseUrl = override.reliefViewerBaseUrl
-        ? stripTrailingSlash(override.reliefViewerBaseUrl)
-        : null;
     const externalExplorerBaseUrl = override.externalExplorerBaseUrl
         ? stripTrailingSlash(override.externalExplorerBaseUrl)
         : null;
@@ -74,7 +65,6 @@
                 || city.providers?.apiBaseUrl
                 || fallbackApiBaseUrl)
             : null,
-        reliefViewerBaseUrl,
         externalExplorerBaseUrl,
         // Cesium ion token override hook: lets the token be rotated via config
         // (window.__TRANSIT_APP_CONFIG__) instead of editing source. null means

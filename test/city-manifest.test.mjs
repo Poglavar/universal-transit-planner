@@ -17,6 +17,29 @@ test('checked-in city manifests satisfy the runtime contract', () => {
     assert.deepEqual(validateCityManifest(example, 'example'), []);
 });
 
+test('3D viewers of a proposal are listed with safe addresses and an ordered area', () => {
+    assert.equal(example.proposalViewers, undefined);
+    assert.deepEqual(zagreb.proposalViewers.map(viewer => viewer.id), ['city-map', 'relief']);
+    const broken = (change) => {
+        const invalid = structuredClone(zagreb);
+        change(invalid.proposalViewers);
+        return validateCityManifest(invalid).join('\n');
+    };
+    assert.match(broken(viewers => { viewers[0].path = 'https://example.org/3d'; }), /proposalViewers\[0\]\.path/);
+    assert.match(broken(viewers => { viewers[0].path = '//example.org/3d'; }), /proposalViewers\[0\]\.path/);
+    assert.match(broken(viewers => { viewers[0].path = '/zgrade/../3d'; }), /proposalViewers\[0\]\.path/);
+    assert.match(broken(viewers => { delete viewers[1].path; }), /proposalViewers\[1\]\.path/);
+    assert.match(broken(viewers => { viewers[0].localUrl = 'https://example.org/3d'; }), /proposalViewers\[0\]\.localUrl/);
+    assert.match(broken(viewers => { viewers[1].embedQuery = 'basemap=osm#x'; }), /proposalViewers\[1\]\.embedQuery/);
+    assert.match(broken(viewers => { viewers[0].bounds.west = 17; }), /proposalViewers\[0\]\.bounds/);
+    assert.match(broken(viewers => { viewers[0].bounds.north = null; }), /proposalViewers\[0\]\.bounds/);
+    assert.match(broken(viewers => { viewers[1].id = 'city-map'; }), /proposalViewers\[1\]\.id city-map is listed twice/);
+    assert.match(broken(viewers => { viewers[0] = 'reljef'; }), /proposalViewers\[0\] must be an object/);
+    const notAList = structuredClone(zagreb);
+    notAList.proposalViewers = { relief: '/reljef' };
+    assert.match(validateCityManifest(notAList).join('\n'), /proposalViewers must be an array/);
+});
+
 test('provider attribution records require a name', () => {
     const invalid = structuredClone(example);
     invalid.attributions = [{}];

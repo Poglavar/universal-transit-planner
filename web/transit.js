@@ -12283,7 +12283,7 @@ function refreshChainageButton() {
     openChainageBtn.classList.toggle('hidden', !(savedProjectId && hasSolvedProfile));
 }
 
-// The relief viewer reads the SAVED project from the API, so the button is only
+// A 3D viewer reads the SAVED project from the API, so the button is only
 // live for a project that is saved and has nothing pending. Disabled rather than
 // hidden, with the reason in the tooltip: a control that vanishes leaves the
 // user guessing, and "why can I not open this?" has an answer worth giving.
@@ -12299,9 +12299,15 @@ function refreshReliefViewerButton() {
 }
 
 if (openReliefViewerBtn) {
+    // The 3D viewers a proposal can be opened in are the city's (its manifest's
+    // `proposalViewers`); a city that lists none has nothing to open.
+    const proposalViewers = Array.isArray(CITY_CONFIG.proposalViewers) ? CITY_CONFIG.proposalViewers : [];
+    if (!proposalViewers.length) openReliefViewerBtn.classList.add('capability-unavailable');
     openReliefViewerBtn.onclick = () => {
-        const base = ReliefViewerLink.reliefViewerBaseUrl(
-            window.location, APP_CONFIG.reliefViewerBaseUrl);
+        // The viewer follows the place: the city's own 3D map while the whole
+        // proposal lies inside it, the relief viewer otherwise.
+        const viewer = ReliefViewerLink.pickViewer(proposalViewers, ReliefViewerLink.projectPoints(project));
+        const base = ReliefViewerLink.viewerBaseUrl(viewer, window.location);
         const url = ReliefViewerLink.reliefViewerUrl(base, savedProjectId);
         if (!url) return;
         // A new tab, always: the planner holds editing state that leaving would

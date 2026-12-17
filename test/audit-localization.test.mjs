@@ -84,7 +84,7 @@ test('both entrypoints request the matching localization revision instead of cac
         [html, ['i18n.js', 'leaderboard.js']],
     ]) {
         for (const script of scripts) {
-            assert.ok(page.includes(`src="${script}?v=20261015-1"`), script);
+            assert.ok(page.includes(`src="${script}?v=20261217-1"`), script);
         }
     }
 });

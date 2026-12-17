@@ -1,8 +1,13 @@
-// The live 3D preview: embeds the hr-reljef viewer (?embed=1) in a dialog and
+// The live 3D preview: embeds a 3D viewer (?embed=1) in a dialog and
 // feeds it the WORKING project — drafts included — over postMessage, keeping
 // the camera on the node last edited. Read-only: nothing flows back from the
 // viewer. The working state is read from transit.js's own globals (project,
 // buildCanonicalProjectData), so no editor code path needed changing.
+//
+// Which viewer: the one the city's manifest lists for where the proposal lies
+// (relief-viewer-link.js) — hr-reljef, or a city's own 3D map while the whole
+// line is inside it. Every such viewer speaks the same messages. When an edit
+// takes the line into or out of a viewer's area, the panel changes viewer.
 //
 // UMD so the pure helpers (edit diffing, chainage walking) run under the node
 // tests; the DOM wiring only engages in the page.
@@ -165,6 +170,8 @@
 
     let panel = null;
     let iframe = null;
+    // The viewer in the panel, as the city's manifest lists it.
+    let viewer = null;
     let viewerOrigin = '';
     let viewerReady = false;
     let pollTimer = null;
@@ -178,12 +185,34 @@
 
     function notePointer() { lastPointerAt = performance.now(); }
 
-    function reliefEmbedUrl() {
-        const base = (window.ReliefViewerLink?.reliefViewerBaseUrl(window.location)) || '/reljef';
-        // The experiment knob: extra viewer params the embed opens with —
-        // currently the OSM drape, so the track reads against streets and
-        // place names. (Earlier tried: izohipse=20 contour bands.)
-        return `${base.replace(/\/+$/, '')}/?embed=1&basemap=osm`;
+    // The viewer for the proposal as it stands, or null when the city has none.
+    function viewerForProject() {
+        const link = window.ReliefViewerLink;
+        if (!link) return null;
+        let points = [];
+        try { points = link.projectPoints(project); } catch { /* project not up yet */ }
+        return link.pickViewer(window.__TRANSIT_RUNTIME_CONFIG__?.city?.proposalViewers, points);
+    }
+
+    // Extra params a viewer opens with are the city's choice (`embedQuery`):
+    // the relief viewer takes the OSM drape, so the track reads against
+    // streets and place names. (Earlier tried: izohipse=20 contour bands.)
+    function embedUrl(candidate) {
+        const link = window.ReliefViewerLink;
+        return link.viewerEmbedUrl(link.viewerBaseUrl(candidate, window.location), candidate);
+    }
+
+    // Loads a viewer into the panel. The new page announces itself when it is
+    // ready, and the whole project is sent to it then.
+    function showViewer(candidate) {
+        viewer = candidate;
+        const url = embedUrl(candidate);
+        viewerOrigin = new URL(url, window.location.href).origin;
+        viewerReady = false;
+        lastSerialized = '';
+        lastTracks = null;
+        lastFocusKey = '';
+        iframe.src = url;
     }
 
     function workingPayload() {
@@ -295,6 +324,15 @@
         if (!payload) return;
         const serialized = JSON.stringify(payload.project_data);
         const changed = serialized !== lastSerialized;
+        if (changed && !initial) {
+            // The edit may have taken the line out of this viewer's area, or
+            // back into a better one's.
+            const fitting = viewerForProject();
+            if (fitting && fitting !== viewer) {
+                showViewer(fitting);
+                return;
+            }
+        }
         if (initial || changed) {
             send({ type: 'reljef:project', payload });
         }
@@ -343,6 +381,7 @@
         panel?.remove();
         panel = null;
         iframe = null;
+        viewer = null;
         viewerReady = false;
         lastSerialized = '';
         lastTracks = null;
@@ -369,8 +408,8 @@
 
     function open() {
         if (panel) return;
-        const url = reliefEmbedUrl();
-        viewerOrigin = new URL(url, window.location.href).origin;
+        const candidate = viewerForProject();
+        if (!candidate || !embedUrl(candidate)) return;
         panel = document.createElement('div');
         panel.className = 'relief-preview-panel';
         panel.innerHTML = `
@@ -378,9 +417,9 @@
                 <h3>3D pregled</h3>
                 <button type="button" class="relief-preview-close" aria-label="Zatvori">×</button>
             </div>
-            <iframe class="relief-preview-iframe" title="3D reljef trase" allow="fullscreen"></iframe>`;
+            <iframe class="relief-preview-iframe" title="3D pregled trase" allow="fullscreen"></iframe>`;
         iframe = panel.querySelector('iframe');
-        iframe.src = url;
+        showViewer(candidate);
         panel.querySelector('.relief-preview-close').addEventListener('click', () => { closedByUser = true; close(); });
         makeDraggable(panel.querySelector('.relief-preview-header'), panel);
         window.addEventListener('message', onMessage);
@@ -398,6 +437,10 @@
 
     function wireButton() {
         const button = document.getElementById('openReliefPreview');
+        // A city that lists no 3D viewer has nothing to preview in.
+        if (button && !window.__TRANSIT_RUNTIME_CONFIG__?.city?.proposalViewers?.length) {
+            button.classList.add('capability-unavailable');
+        }
         if (button) {
             button.addEventListener('click', () => { closedByUser = false; open(); });
         }

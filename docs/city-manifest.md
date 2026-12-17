@@ -67,6 +67,21 @@ safe relative output paths. It is intended for small companion tools such as
 the Zagreb railway object browser. Dataset URLs remain manifest configuration;
 the build does not imply permission to redistribute a deployment's source data.
 
+`proposalViewers` optionally lists the 3D viewers a proposal can be opened in,
+in order of preference: `{ "id", "path", "localUrl", "bounds", "embedQuery" }`.
+The planner uses the first whose `bounds` hold every track corner and station
+of the proposal; a viewer without `bounds` covers everything, so it goes last.
+The 3D button of a saved proposal opens `<viewer>/?projekt=<id>`, and the live
+3D panel beside the elevation stripe frames `<viewer>/?embed=1` (plus
+`embedQuery`) and drives it with the messages of the relief viewer's embed
+contract (`reljef:project`, `reljef:focus`, answered by `reljef:ready`).
+`path` is the viewer's address from the site root, since a viewer is a sibling
+of the planner on the deployed host and not something under its base path;
+`localUrl` is its own development server, used only from a localhost page.
+`bounds` restate the area the viewer has ground for and must be kept in step
+with it: the Zagreb 3D city map's are the bounds of its building release. A
+city that lists no viewer shows neither control.
+
 Deployment builds can set `TRANSIT_ASSET_BASE_PATH`, `TRANSIT_PUBLIC_URL`,
 `TRANSIT_API_BASE_URL`, `TRANSIT_VALHALLA_ISOCHRONE_URL` and
 `TRANSIT_EXTERNAL_EXPLORER_URL`. The generated deployment config keeps an

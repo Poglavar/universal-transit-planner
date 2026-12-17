@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261015-1"></script>
+    <script src="i18n.js?v=20261217-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
     <meta name="description"
@@ -116,7 +116,7 @@
                 </label>
                 <button id="openReliefViewer" class="relief-viewer-btn" type="button" disabled
                     data-requires-capability="station3d"
-                    title="Spremite projekt da biste ga otvorili u pregledniku reljefa">Preglednik</button>
+                    title="Spremite projekt da biste ga otvorili u 3D pregledniku">Preglednik</button>
             </div>
         </div>
 
@@ -570,7 +570,7 @@
     <script src="planner-grade/self-crossing.js?v=20260731-2"></script>
     <script src="planner-grade/grade-solver.js?v=20260731-3"></script>
     <script src="planner-cab-target.js?v=20260727-1"></script>
-    <script src="planner-cab-hint.js?v=20261015-1"></script>
+    <script src="planner-cab-hint.js?v=20261217-1"></script>
     <script src="planner-grade/profile-fixpoint.js?v=20260727-1"></script>
     <script src="tunnel-cover-rule.js?v=20260815-1"></script>
     <script src="planner-grade/vertical-profile.js?v=20260815-1"></script>
@@ -595,13 +595,13 @@
     <script src="planner-grade/line-chainage.js?v=20260727-3"></script>
     <script src="line-chainage-dialog.js?v=20260727-2"></script>
     <script src="terrain-map-layer.js?v=20260802-1"></script>
-    <script src="relief-viewer-link.js?v=20260803-1"></script>
+    <script src="relief-viewer-link.js?v=20261217-1"></script>
     <script src="station3d-deeplink.js?v=20260904-1"></script>
-    <script src="transit.js?v=20261015-1"></script>
+    <script src="transit.js?v=20261217-1"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
-    <script src="relief-preview.js?v=20260806-7"></script>
+    <script src="relief-preview.js?v=20261217-1"></script>
     <script>window.__transitCityPack.load('simulation');</script>
     <!-- Configure the independently packaged engine before any 3D preload.
          The dependency-free facade still defers the renderer graph until use. -->
