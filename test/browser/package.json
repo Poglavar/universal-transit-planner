@@ -1,0 +1,12 @@
+{
+  "name": "utp-browser-tests",
+  "private": true,
+  "description": "Headed browser suite for the planner page: every drawing and editing action through real clicks, keys and drags. Kept out of the planner's own dependencies.",
+  "type": "commonjs",
+  "scripts": {
+    "test:headed": "PLAYWRIGHT_HEADED_SUITE=1 playwright test --project=headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2"
+  }
+}

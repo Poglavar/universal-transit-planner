@@ -93,7 +93,7 @@
         'Širina kolosijeka:': 'Track gauge:',
         '🚊 Uskotračna (1000 mm)': '🚊 Metre gauge (1000 mm)',
         '🚇 Normalna (1435 mm)': '🚇 Standard gauge (1435 mm)',
-        'Cijena za površinu; razine mijenjate na točkama trase (−1/0/+1).': 'Surface alignment price; change levels at track nodes (−1/0/+1).',
+        'Cijena za površinu; visinu trase uređujete u visinskom profilu odabrane trase.': 'Surface alignment price; edit the track\'s height in the selected track\'s elevation profile.',
         'Obriši': 'Delete',
         'Zatvori': 'Close',
         'Doseg pjesaka': 'Walking catchment',

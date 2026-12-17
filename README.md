@@ -111,6 +111,16 @@ It exposes metadata, coverage, point elevation, route profile and grid
 operations under `/api/terrain`. Deployments may set
 `window.__TRANSIT_APP_CONFIG__.apiBaseUrl` to a compatible remote API.
 
+A headed browser suite in `test/browser/` drives every drawing and editing
+action of the Zagreb planner with the real mouse and keyboard. It builds and
+serves the pack itself and mocks every API, so it needs no backend; it opens
+visible browser windows, so it runs only when asked for:
+
+```sh
+cd test/browser && npm ci
+PLAYWRIGHT_HEADED_SUITE=1 PLAYWRIGHT_CHANNEL=chrome npx playwright test --config playwright.config.cjs --project=headed
+```
+
 ## How it fits together
 
 ```text

@@ -5,3 +5,5 @@ dist/
 .env
 .DS_Store
 coverage/
+tmp/
+test/browser/test-results/

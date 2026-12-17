@@ -11477,6 +11477,14 @@ function handleObjectClick(e, type, id, ref, pointerLatLng = null) {
         }
         return;
     }
+    if (currentMode === 'drawLine' && (type === 'track' || type === 'line')) {
+        // A click aimed AT an existing route lands on its hit strip, so it
+        // arrives here and not at the map. It is a drawing click all the same:
+        // handleLineClick joins a compatible route with a junction and places
+        // a free point on any other.
+        handleLineClick({ latlng: clickLatLng });
+        return;
+    }
     if (currentMode === 'placeStation' && (type === 'track' || type === 'line')) {
         const trackSnap = snapToTrack(clickLatLng.lat, clickLatLng.lng, 50);
         if (!trackSnap) {
@@ -11542,6 +11550,9 @@ function attachTrackHover(track) {
     const target = track.hitLayer || track.layer;
     if (!target) return;
     target.on('mouseover', () => {
+        // While drawing, a route is a junction target, not a selectable object:
+        // the draft and its junction marker keep following the pointer over it.
+        if (currentMode === 'drawLine') return;
         suspendModePreview();
         if (currentMode === 'edit') setMapCursor('copy');
         if (!isObjectSelected('track', track) && track.layer) {
@@ -11785,6 +11796,14 @@ function suspendModePreview() {
 }
 
 function resumeModePreview() {
+    if (currentMode === 'drawLine') {
+        // Drawing keeps no proximity hover (the map's mousemove skips it in
+        // this mode), so one left over from before must not freeze the draft
+        // preview, and the pointer goes back to the drawing crosshair.
+        hoveringObject = false;
+        setMapCursor('crosshair');
+        return;
+    }
     if (proximityHoveredTrack) {
         hoveringObject = true;
         setMapCursor(currentMode === 'edit' ? 'copy' : 'pointer');
@@ -11809,6 +11828,8 @@ function attachLineHover(line) {
     const target = line.hitLayer || line.layer;
     if (!target) return;
     target.on('mouseover', () => {
+        // Same as a track's hit strip: a junction target while drawing.
+        if (currentMode === 'drawLine') return;
         suspendModePreview();
         if (!isObjectSelected('line', line) && line.layer) {
             line.layer.setStyle({ ...getLineStyle(line.gauge, line.color), weight: 6, opacity: 1 });

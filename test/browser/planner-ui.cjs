@@ -1,0 +1,210 @@
+// Drives the planner page (transit.html) the way a person does, for the headed suite: real clicks,
+// drags and keys on what is on screen. The page is read only to assert and to find where to point
+// (a route, a node), never to act. Every API host is mocked, so no backend is needed.
+const { expect } = require('./fixtures.cjs');
+
+// Flat terrain at a fixed height, in the shape POST /api/terrain/profile answers.
+function flatProfile(coordinates = [], source = 'dgu-dtm-20m', elevationM = 100) {
+  return {
+    source,
+    samples: coordinates.map(([lon, lat]) => ({ lon, lat, elevationM })),
+  };
+}
+
+// The answers drawing, placing stations and saving need; every other API request fails, as it
+// does when a provider is down.
+async function mockPlannerApi(page) {
+  await page.addInitScript(() => {
+    window.__TRANSIT_APP_CONFIG__ = { apiBaseUrl: 'http://mocked.planner.test/api', valhallaIsochroneUrl: 'http://mocked.planner.test/isochrone' };
+    try { localStorage.setItem('utp-language', 'hr'); } catch (_) { /* storage not ready */ }
+  });
+  await page.route('http://mocked.planner.test/**', route => route.abort());
+  await page.route('**/api/terrain/profile', route => {
+    const body = route.request().postDataJSON?.() || {};
+    return route.fulfill({ json: flatProfile(body.coordinates, body.source) });
+  });
+  await page.route('**/api/transit/projects/rail-geometry*', route => route.fulfill({
+    json: { type: 'FeatureCollection', features: [] },
+  }));
+  await page.route('**/api/transit/station-catchment', route => route.fulfill({
+    json: { catchmentPolygon: null, catchmentPopulation: 1200, catchmentJobs: 600 },
+  }));
+  // No named road nearby: stations get their generic serial name.
+  await page.route('**/api/roads?*', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }));
+}
+
+async function openPlanner(page) {
+  await mockPlannerApi(page);
+  await page.goto('/transit.html?new=1&lang=hr', { waitUntil: 'load' });
+  await waitForPlanner(page);
+}
+
+// The planner is up: also after the page reloads itself.
+async function waitForPlanner(page) {
+  // The planner's globals are `let`s: reading one before transit.js has run throws, so the check
+  // catches until they exist.
+  await page.waitForFunction(() => {
+    try {
+      return map._loaded && Array.isArray(project.tracks) && typeof syncMapActionButtons === 'function';
+    } catch (_) {
+      return false;
+    }
+  });
+}
+
+// What a person could see changed, in one object so a failure shows it all.
+function plannerState(page) {
+  return page.evaluate(() => ({
+    mode: currentMode,
+    draftPoints: currentLinePoints.length,
+    selected: selectedObject ? selectedObject.type : null,
+    tracks: project.tracks.map(track => ({ id: track.id, gauge: track.gauge, nodes: track.latlngs.length })),
+    stations: project.stations.map(station => ({ id: station.id, trackId: station.trackId, type: station.stationType, name: station.name })),
+    lines: project.lines.map(line => ({ id: line.id, stations: (line.stationIds || []).length, trains: (line.trains || []).length })),
+  }));
+}
+
+// Page coordinates of a spot given as fractions of the map, checked to be bare map: a spot under
+// a panel would test the panel, not the map. A route's own hit strip counts as map.
+async function mapSpot(page, fx, fy) {
+  const spot = await page.evaluate(([x, y]) => {
+    const rect = map.getContainer().getBoundingClientRect();
+    const point = { x: rect.left + rect.width * x, y: rect.top + rect.height * y };
+    const element = document.elementFromPoint(point.x, point.y);
+    const blockedBy = element?.closest('#mapActionToolbar, #workBar, #elevationDock, #selectionSheet, .leaflet-control, .toast, .drawing-toolbar')
+      || (element?.closest('#map') ? null : element);
+    return { ...point, blockedBy: blockedBy ? (blockedBy.id || String(blockedBy.className) || blockedBy.tagName) : null };
+  }, [fx, fy]);
+  expect(spot.blockedBy, `map spot ${fx},${fy} is covered`).toBeNull();
+  return { x: spot.x, y: spot.y };
+}
+
+async function clickMap(page, fx, fy) {
+  const spot = await mapSpot(page, fx, fy);
+  await page.mouse.click(spot.x, spot.y);
+  return spot;
+}
+
+// The screen point at fraction t of a route's length, measured on screen.
+function routeSpot(page, trackIndex, t) {
+  return page.evaluate(([index, fraction]) => {
+    const track = project.tracks[index];
+    const rect = map.getContainer().getBoundingClientRect();
+    const points = track.latlngs.map(latlng => map.latLngToContainerPoint(latlng));
+    const lengths = points.slice(1).map((point, i) => point.distanceTo(points[i]));
+    let remaining = fraction * lengths.reduce((sum, length) => sum + length, 0);
+    for (let i = 0; i < lengths.length; i++) {
+      if (remaining <= lengths[i] || i === lengths.length - 1) {
+        const share = lengths[i] > 0 ? Math.min(1, remaining / lengths[i]) : 0;
+        return {
+          x: rect.left + points[i].x + (points[i + 1].x - points[i].x) * share,
+          y: rect.top + points[i].y + (points[i + 1].y - points[i].y) * share,
+        };
+      }
+      remaining -= lengths[i];
+    }
+    return null;
+  }, [trackIndex, t]);
+}
+
+// The screen point of a route's node.
+function nodeSpot(page, trackIndex, vertexIndex) {
+  return page.evaluate(([index, vertex]) => {
+    const rect = map.getContainer().getBoundingClientRect();
+    const point = map.latLngToContainerPoint(project.tracks[index].latlngs[vertex]);
+    return { x: rect.left + point.x, y: rect.top + point.y };
+  }, [trackIndex, vertexIndex]);
+}
+
+function stationSpot(page, stationIndex) {
+  return page.evaluate(index => {
+    const rect = map.getContainer().getBoundingClientRect();
+    const point = map.latLngToContainerPoint(project.stations[index].latlng);
+    return { x: rect.left + point.x, y: rect.top + point.y };
+  }, stationIndex);
+}
+
+async function drag(page, from, to, steps = 8) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps });
+  await page.mouse.move(to.x, to.y, { steps });
+  await page.mouse.up();
+}
+
+async function openTools(page) {
+  if (await page.locator('#mapActionPanel').isHidden()) await page.locator('#toggleMapActions').click();
+  await expect(page.locator('#toggleTrackDrawing')).toBeVisible();
+}
+
+async function closeTools(page) {
+  if (await page.locator('#mapActionPanel').isVisible()) await page.locator('#toggleMapActions').click();
+  await expect(page.locator('#mapActionPanel')).toBeHidden();
+}
+
+// "＋ Nova trasa", then the gauge. The tools panel stays open: closing it ends drawing.
+async function startRoute(page, gauge = 'g1435') {
+  await openTools(page);
+  await page.locator('#toggleTrackDrawing').click();
+  await page.locator(`#mapGaugePicker [data-gauge="${gauge}"]`).click();
+  await expect.poll(() => page.evaluate(() => currentMode)).toBe('drawLine');
+}
+
+// The default route: three points across the middle of the map.
+const ROUTE = [[0.2, 0.5], [0.38, 0.54], [0.56, 0.5]];
+
+// Draws a route with the mouse and finishes it. Returns the route's index.
+async function drawRoute(page, spots = ROUTE, { gauge = 'g1435' } = {}) {
+  const before = (await plannerState(page)).tracks.length;
+  await startRoute(page, gauge);
+  for (const [fx, fy] of spots) await clickMap(page, fx, fy);
+  await page.locator('.drawing-toolbar [data-action="finish"]').click();
+  await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(before + 1);
+  return before;
+}
+
+// "＋ Nova stanica", a click on the route, then the type in the picker.
+async function placeStation(page, trackIndex, t, type = 'normal') {
+  const before = (await plannerState(page)).stations.length;
+  await openTools(page);
+  if (await page.evaluate(() => currentMode) !== 'placeStation') {
+    await page.locator('#toggleStationPlacement').click();
+  }
+  await closeTools(page);
+  const spot = await routeSpot(page, trackIndex, t);
+  await page.mouse.click(spot.x, spot.y);
+  await page.locator(`.station-picker-btn[data-station-type="${type}"]`).click();
+  await expect.poll(async () => (await plannerState(page)).stations.length).toBe(before + 1);
+  return before;
+}
+
+// Selects a route by clicking it on the map (outside any editing mode).
+async function clickRoute(page, trackIndex, t = 0.5) {
+  const spot = await routeSpot(page, trackIndex, t);
+  await page.mouse.click(spot.x, spot.y);
+  return spot;
+}
+
+const sheet = page => page.locator('#selectionSheet');
+const sheetButton = (page, cls) => page.locator(`#selectionSheet .${cls}`);
+
+module.exports = {
+  ROUTE,
+  clickMap,
+  clickRoute,
+  closeTools,
+  drag,
+  drawRoute,
+  mapSpot,
+  nodeSpot,
+  openPlanner,
+  openTools,
+  placeStation,
+  plannerState,
+  routeSpot,
+  sheet,
+  sheetButton,
+  startRoute,
+  stationSpot,
+  waitForPlanner,
+};
