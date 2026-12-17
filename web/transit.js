@@ -5759,21 +5759,8 @@ function migrateV6ProjectData(rawData) {
         })
         .filter(Boolean);
 
-    const rawLines = Array.isArray(rawData?.lines) ? rawData.lines : [];
-    const lines = rawLines
-        .map(line => {
-            if (Array.isArray(line?.stationIndices) && line.stationIndices.length >= 2) {
-                return {
-                    stationIndices: line.stationIndices.filter(i => Number.isInteger(i) && i >= 0),
-                    depotStationIndex: Number.isInteger(line?.depotStationIndex) ? line.depotStationIndex : -1,
-                };
-            }
-            // Fallback: legacy line with trackIndex (shouldn't happen in true v6 data)
-            const trackIndex = Number.isInteger(line?.trackIndex) ? line.trackIndex : -1;
-            if (trackIndex < 0 || trackIndex >= tracks.length) return null;
-            return { trackIndex };
-        })
-        .filter(Boolean);
+    // saved-lines.js: each line's stations, depot and train count.
+    const lines = SavedLines.readSavedLines(rawData?.lines, tracks.length);
 
     const rawStations = Array.isArray(rawData?.stations) ? rawData.stations : [];
     const stations = rawStations
