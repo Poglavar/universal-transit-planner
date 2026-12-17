@@ -140,11 +140,8 @@ const UNDERGROUND_3D_VIEW_ISLAND_PLATFORM_TOP_OFFSET_METERS = 0.55;
 const ELEVATED_3D_VIEW_OFFSET_METERS = 27;
 const STATION_RAMP_ENDPOINT_SNAP_M = 1;
 const TRACK_TOPOLOGY_API = window.__trackTopology;
-const TRACK_CENTER_SPACING_METERS = Object.freeze({
-    monorail: 3.4,
-    g1000: 2.8,
-    g1435: 3.4,
-});
+// The figures are in track-curve.js, beside the curve radii they widen.
+const TRACK_CENTER_SPACING_METERS = TrackCurve.TRACK_CENTER_SPACING_M;
 // Mirrors PLANNER_UNDERGROUND_TRACK_CENTER_SPACING_M in
 // station-3d/world/tram-trackbed-dimensions.js, which is what actually draws
 // the rails. The two must agree: this value places the train, its map icon and
@@ -154,9 +151,9 @@ const UNDERGROUND_TRACK_CENTER_SPACING_METERS = 13.2;
 const UNDERGROUND_STATION_CORE_HALF_LENGTH_METERS = 30;
 const UNDERGROUND_STATION_FLARE_LENGTH_METERS = 55;
 const GAUGES = {
-    monorail: { label: 'Monorail', icon: '🚝', maxInclinePct: 8, minCurveRadiusM: 50, trackWeight: 3 },
-    g1000: { label: ui('Metre gauge (1000 mm)', 'Uskotračna (1000 mm)'), icon: '🚊', maxInclinePct: 6, minCurveRadiusM: 25, trackWeight: 4 },
-    g1435: { label: ui('Standard gauge (1435 mm)', 'Normalna (1435 mm)'), icon: '🚇', maxInclinePct: 4, minCurveRadiusM: 100, trackWeight: 5 },
+    monorail: { label: 'Monorail', icon: '🚝', maxInclinePct: 8, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.monorail, trackWeight: 3 },
+    g1000: { label: ui('Metre gauge (1000 mm)', 'Uskotračna (1000 mm)'), icon: '🚊', maxInclinePct: 6, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.g1000, trackWeight: 4 },
+    g1435: { label: ui('Standard gauge (1435 mm)', 'Normalna (1435 mm)'), icon: '🚇', maxInclinePct: 4, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.g1435, trackWeight: 5 },
 };
 const TRACK_LEVEL_LABELS = {
     '-1': ui('underground', 'podzemno'),
@@ -170,9 +167,7 @@ function getTrackCenterSpacingMeters(gauge) {
     return TRACK_CENTER_SPACING_METERS[normalizeGauge(gauge)];
 }
 function getPlannerCenterlineMinCurveRadiusMeters(gauge) {
-    const normalizedGauge = normalizeGauge(gauge);
-    return GAUGES[normalizedGauge].minCurveRadiusM
-        + getTrackCenterSpacingMeters(normalizedGauge) * 0.5;
+    return TrackCurve.centrelineMinRadiusM(gauge);
 }
 // Minimum horizontal run needed to change one level at the gauge's max incline.
 function getMinLevelChangeMeters(gauge) {
@@ -6438,105 +6433,17 @@ function updateLineStationStopsFromIds(line) {
 }
 
 // User-drawn vertices are tangent intersections, not places where a rail may
-// kink. A valid route reserves R*tan(turn/2) metres on both sides of each
-// vertex, then replaces that corner with a circular arc at the gauge's minimum
-// radius. Adjacent arcs may share a straight segment but may never overlap.
-const TRACK_CURVE_MIN_TURN_DEG = 2;
-const TRACK_CURVE_MAX_TURN_DEG = 179.5;
-const TRACK_CURVE_SAMPLE_SPACING_M = 0.75;
-const TRACK_CURVE_LENGTH_EPSILON_M = 0.2;
-// Old saved routes are intentionally not migrated in this change. If one does
-// not yet have enough tangent length, retain a small local Bézier softening so
-// its train remains stable until the explicit one-off migration is approved.
-const LEGACY_CURVE_MAX_FILLET_M = 8;
-const LEGACY_CURVE_ADJ_LEN_FRACTION = 0.45;
-const LEGACY_CURVE_MIN_ADJ_LEN_M = 2.4;
+// kink: each corner is replaced by a circular arc at the gauge's minimum
+// radius. How — the turn that counts as a corner, the room an arc needs on
+// both sides, the softening kept for old routes without that room — is in
+// track-curve.js, a file of its own so that a 3D viewer of a proposal can
+// copy it and round every corner exactly as this map does.
+const TRACK_CURVE_LENGTH_EPSILON_M = TrackCurve.LENGTH_EPSILON_M;
 
-// Every quantity here is local: a turn reads three consecutive vertices, and a
-// segment's violation reads the two turns at its ends. `fromVertex`/`toVertex`
-// therefore let a caller that only cares about a few segments — a vertex drag,
-// a smoothing chunk rebuild — pay for those instead of walking a 3,000-node
-// line. Indices stay global in every returned array; entries outside the
-// window are simply absent, and `partial` says so.
-function buildTrackCurvePlan(latlngs, gauge, { fromVertex = null, toVertex = null } = {}) {
-    if (!Array.isArray(latlngs) || latlngs.length < 2) {
-        return { origin: null, points: [], segmentLengths: [], turns: [], violations: [] };
-    }
-    const lastIndex = latlngs.length - 1;
-    const windowFrom = Number.isInteger(fromVertex) ? Math.max(0, Math.min(lastIndex, fromVertex)) : 0;
-    const windowTo = Number.isInteger(toVertex) ? Math.max(windowFrom, Math.min(lastIndex, toVertex)) : lastIndex;
-    const partial = windowFrom > 0 || windowTo < lastIndex;
-    const origin = L.latLng(latlngs[0][0], latlngs[0][1]);
-    const pts = new Array(latlngs.length);
-    for (let i = windowFrom; i <= windowTo; i++) {
-        pts[i] = latLngToLocalMeters(L.latLng(latlngs[i][0], latlngs[i][1]), origin);
-    }
-    const segmentLengths = new Array(lastIndex);
-    for (let i = windowFrom; i < windowTo; i++) {
-        segmentLengths[i] = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-    }
-
-    // The editable polyline is the midpoint between two tracks. Reserving the
-    // vehicle minimum on the tighter inner track therefore requires adding
-    // half the centre spacing to the centerline radius.
-    const minRadiusM = getPlannerCenterlineMinCurveRadiusMeters(gauge);
-    const turns = new Array(pts.length).fill(null);
-    const turnsFrom = Math.max(1, windowFrom + 1);
-    const turnsTo = Math.min(lastIndex - 1, windowTo - 1);
-    for (let i = turnsFrom; i <= turnsTo; i++) {
-        const previous = pts[i - 1];
-        const current = pts[i];
-        const next = pts[i + 1];
-        const incomingLength = segmentLengths[i - 1];
-        const outgoingLength = segmentLengths[i];
-        if (incomingLength < 1e-6 || outgoingLength < 1e-6) continue;
-        const incomingX = (current.x - previous.x) / incomingLength;
-        const incomingY = (current.y - previous.y) / incomingLength;
-        const outgoingX = (next.x - current.x) / outgoingLength;
-        const outgoingY = (next.y - current.y) / outgoingLength;
-        const dot = Math.max(-1, Math.min(1, incomingX * outgoingX + incomingY * outgoingY));
-        const angleRad = Math.acos(dot);
-        const angleDeg = angleRad * 180 / Math.PI;
-        if (angleDeg < TRACK_CURVE_MIN_TURN_DEG) continue;
-        const boundedAngle = Math.min(angleRad, TRACK_CURVE_MAX_TURN_DEG * Math.PI / 180);
-        turns[i] = {
-            vertexIndex: i,
-            angleRad,
-            angleDeg,
-            cross: incomingX * outgoingY - incomingY * outgoingX,
-            incomingX,
-            incomingY,
-            outgoingX,
-            outgoingY,
-            incomingLength,
-            outgoingLength,
-            radiusM: minRadiusM,
-            tangentM: minRadiusM * Math.tan(boundedAngle * 0.5),
-        };
-    }
-
-    const violations = [];
-    // A segment's verdict needs the turns at BOTH its ends. Inside a window the
-    // outermost segment is missing one of them, so it is left unjudged rather
-    // than judged against a turn that was never computed.
-    const violationFrom = windowFrom === 0 ? 0 : windowFrom + 1;
-    const violationTo = windowTo === lastIndex ? lastIndex - 1 : windowTo - 2;
-    for (let segmentIndex = violationFrom; segmentIndex <= violationTo; segmentIndex++) {
-        const startTurn = turns[segmentIndex];
-        const endTurn = turns[segmentIndex + 1];
-        const requiredM = (startTurn?.tangentM || 0) + (endTurn?.tangentM || 0);
-        const actualM = segmentLengths[segmentIndex];
-        if (requiredM <= actualM + TRACK_CURVE_LENGTH_EPSILON_M) continue;
-        violations.push({
-            segmentIndex,
-            actualM,
-            requiredM,
-            shortfallM: requiredM - actualM,
-            vertexIndices: [startTurn?.vertexIndex, endTurn?.vertexIndex]
-                .filter(index => Number.isInteger(index)),
-        });
-    }
-    return { origin, points: pts, segmentLengths, turns, violations, minRadiusM, partial };
+// The turns and too-short segments of a line of this gauge, optionally only
+// for the vertices `fromVertex`..`toVertex` (see TrackCurve.buildCurvePlan).
+function buildTrackCurvePlan(latlngs, gauge, vertexWindow = {}) {
+    return TrackCurve.buildCurvePlan(latlngs, getPlannerCenterlineMinCurveRadiusMeters(gauge), vertexWindow);
 }
 
 // The vertex window that makes every segment in `segmentIndices` judgeable:
@@ -6647,102 +6554,10 @@ function validateDraftTrackCurves(drawnLatlngs = currentLinePoints, { warn = tru
     return false;
 }
 
-function pushUniqueSmoothedPoint(out, point, origin) {
-    const ll = localMetersToLatLng(point, origin);
-    const candidate = [ll.lat, ll.lng];
-    const last = out[out.length - 1];
-    if (!last || Math.abs(last[0] - candidate[0]) > 1e-10 || Math.abs(last[1] - candidate[1]) > 1e-10) {
-        out.push(candidate);
-    }
-}
-
-function appendCircularTrackCurve(out, current, turn, origin) {
-    if (!turn || Math.abs(turn.cross) < 1e-7) return false;
-    const tangentM = turn.tangentM;
-    const entry = {
-        x: current.x - turn.incomingX * tangentM,
-        y: current.y - turn.incomingY * tangentM,
-    };
-    const exit = {
-        x: current.x + turn.outgoingX * tangentM,
-        y: current.y + turn.outgoingY * tangentM,
-    };
-    const direction = turn.cross > 0 ? 1 : -1;
-    const center = {
-        x: entry.x - turn.incomingY * direction * turn.radiusM,
-        y: entry.y + turn.incomingX * direction * turn.radiusM,
-    };
-    const startAngle = Math.atan2(entry.y - center.y, entry.x - center.x);
-    const endAngle = Math.atan2(exit.y - center.y, exit.x - center.x);
-    let sweep = endAngle - startAngle;
-    if (direction > 0 && sweep < 0) sweep += Math.PI * 2;
-    if (direction < 0 && sweep > 0) sweep -= Math.PI * 2;
-    const sampleCount = Math.max(
-        4,
-        Math.ceil((Math.abs(sweep) * turn.radiusM) / TRACK_CURVE_SAMPLE_SPACING_M),
-    );
-    for (let sample = 0; sample <= sampleCount; sample++) {
-        const angle = startAngle + sweep * (sample / sampleCount);
-        pushUniqueSmoothedPoint(out, {
-            x: center.x + Math.cos(angle) * turn.radiusM,
-            y: center.y + Math.sin(angle) * turn.radiusM,
-        }, origin);
-    }
-    return true;
-}
-
-function appendLegacyTrackCurve(out, previous, current, next, origin) {
-    const incomingX = current.x - previous.x;
-    const incomingY = current.y - previous.y;
-    const outgoingX = next.x - current.x;
-    const outgoingY = next.y - current.y;
-    const incomingLength = Math.hypot(incomingX, incomingY);
-    const outgoingLength = Math.hypot(outgoingX, outgoingY);
-    if (incomingLength < LEGACY_CURVE_MIN_ADJ_LEN_M || outgoingLength < LEGACY_CURVE_MIN_ADJ_LEN_M) return false;
-    const filletM = Math.min(
-        LEGACY_CURVE_MAX_FILLET_M,
-        incomingLength * LEGACY_CURVE_ADJ_LEN_FRACTION,
-        outgoingLength * LEGACY_CURVE_ADJ_LEN_FRACTION,
-    );
-    const entry = {
-        x: current.x - (incomingX / incomingLength) * filletM,
-        y: current.y - (incomingY / incomingLength) * filletM,
-    };
-    const exit = {
-        x: current.x + (outgoingX / outgoingLength) * filletM,
-        y: current.y + (outgoingY / outgoingLength) * filletM,
-    };
-    const sampleCount = Math.max(4, Math.ceil((filletM * 2) / TRACK_CURVE_SAMPLE_SPACING_M));
-    for (let sample = 0; sample <= sampleCount; sample++) {
-        const t = sample / sampleCount;
-        const omt = 1 - t;
-        pushUniqueSmoothedPoint(out, {
-            x: omt * omt * entry.x + 2 * omt * t * current.x + t * t * exit.x,
-            y: omt * omt * entry.y + 2 * omt * t * current.y + t * t * exit.y,
-        }, origin);
-    }
-    return true;
-}
-
-// The smoothed centreline is the concatenation of one independent chunk per
-// source vertex: the vertex itself, or the arc/fillet that replaces its corner.
-// `previousPoint` is only there so the chunk can drop a first sample that
-// coincides with the tail of the chunk before it, exactly as the single-pass
-// loop did.
+// One source vertex's share of the smoothed centreline: the vertex itself, or
+// the arc/fillet that replaces its corner (TrackCurve.smoothedVertexChunk).
 function buildSmoothedVertexChunk(latlngs, plan, invalidTurnIndices, index, previousPoint) {
-    const lastIndex = latlngs.length - 1;
-    if (index === 0 || index === lastIndex) return [latlngs[index]];
-    const scratch = previousPoint ? [previousPoint] : [];
-    const seedLength = scratch.length;
-    const turn = plan.turns[index];
-    const appended = turn && turn.angleDeg < TRACK_CURVE_MAX_TURN_DEG
-        && ((!invalidTurnIndices.has(index)
-            && appendCircularTrackCurve(scratch, plan.points[index], turn, plan.origin))
-            || appendLegacyTrackCurve(
-                scratch, plan.points[index - 1], plan.points[index], plan.points[index + 1], plan.origin,
-            ));
-    if (!appended) scratch.push(latlngs[index]);
-    return scratch.slice(seedLength);
+    return TrackCurve.smoothedVertexChunk(latlngs, plan, invalidTurnIndices, index, previousPoint);
 }
 
 // Smoothing a 3,000-node line into ~14,000 arc points costs ~17 ms, and a
@@ -6788,15 +6603,7 @@ function samePointList(left, right) {
 }
 
 function buildTrackSmoothingCacheEntry(latlngs, gauge) {
-    const plan = buildTrackCurvePlan(latlngs, gauge);
-    const invalidTurnIndices = new Set(plan.violations.flatMap(violation => violation.vertexIndices));
-    const chunks = new Array(latlngs.length);
-    const points = [];
-    for (let i = 0; i < latlngs.length; i++) {
-        const chunk = buildSmoothedVertexChunk(latlngs, plan, invalidTurnIndices, i, points[points.length - 1]);
-        chunks[i] = chunk;
-        for (const point of chunk) points.push(point);
-    }
+    const { chunks, points } = TrackCurve.smoothTrack(latlngs, getPlannerCenterlineMinCurveRadiusMeters(gauge));
     const entry = { gauge, chunks, points, snapshot: snapshotLatLngs(latlngs) };
     trackSmoothingCache.set(latlngs, entry);
     return entry;
