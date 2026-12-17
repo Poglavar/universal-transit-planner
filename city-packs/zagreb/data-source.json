@@ -1,0 +1,36 @@
+{
+  "source": "zagreb-isochrone",
+  "commit": "ed3fe4b67f22c5b493765ca3f4cf60625b3aaf9c",
+  "files": {
+    "zagreb_tram_tracks_osm.geojson": {
+      "from": "website/zagreb_tram_tracks_osm.geojson",
+      "sha256": "3a68e281cb3702a8d466c6bd9711ced6637f86aa90ec944d4520c1346f622651",
+      "bytes": 396484
+    },
+    "zagreb_rail_tracks.geojson": {
+      "from": "website/zagreb_rail_tracks.geojson",
+      "sha256": "9a45f9cb4ab24b374ab07b8065936eab7183f712b0388f1f9e9e49fdf5e46d22",
+      "bytes": 540565
+    },
+    "zagreb_tram_stops.json": {
+      "from": "website/json/zagreb_tram_stops.json",
+      "sha256": "3e050dd07eb0328eaaaf49a6600ed63ed77a75b9bb9afdfc33f57da0f53b9e74",
+      "bytes": 44867
+    },
+    "zagreb_tram_segments_osm.json": {
+      "from": "website/json/zagreb_tram_segments_osm.json",
+      "sha256": "d0b1d822b061cbd8d79bec7e663a04bdfffb5a3324a4f4794eced4a820e63811",
+      "bytes": 481996
+    },
+    "zagreb_tram_switch_rules.json": {
+      "from": "website/json/zagreb_tram_switch_rules.json",
+      "sha256": "b4180c19790d116d5ddb981b338cdf83fb0cc39436e103f8430dfd5fd6116093",
+      "bytes": 31100
+    },
+    "zagreb_rail_schedule.json": {
+      "from": "website/json/zagreb_rail_schedule.json",
+      "sha256": "65b786e5216b14f9f820e80f589c694bccfc0de69e3fd50235a6b381520c94b8",
+      "bytes": 345966
+    }
+  }
+}
