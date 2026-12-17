@@ -146,7 +146,19 @@
         return best;
     }
 
-    const api = { findEditedNode, chainageToLatLng, editedProfilePoint, nearestOnTracks };
+    // How much of the window's foot the enlarged panel leaves free, so the
+    // elevation stripe under it stays in reach: from the stripe's top edge
+    // down, plus a gap. No stripe on screen (hidden, or its top not known):
+    // only the gap.
+    const LARGE_GAP_PX = 8;
+    function clearanceAboveDockPx(viewportHeight, dockTop, gapPx = LARGE_GAP_PX) {
+        const known = typeof viewportHeight === 'number' && Number.isFinite(viewportHeight)
+            && typeof dockTop === 'number' && Number.isFinite(dockTop);
+        if (!known || dockTop <= 0 || dockTop >= viewportHeight) return gapPx;
+        return Math.round(viewportHeight - dockTop + gapPx);
+    }
+
+    const api = { findEditedNode, chainageToLatLng, editedProfilePoint, nearestOnTracks, clearanceAboveDockPx };
 
 
     // ---- page wiring (skipped entirely under node) ---------------------------
@@ -307,6 +319,7 @@
     // The cheap per-tick half: notice what is being pointed at, and queue the
     // heavy sync for a quiet moment. Never does serialization work itself.
     function tick() {
+        keepClearOfDock();
         const pointed = pointedFocus();
         if (pointed && pointed.key !== lastFocusKey && pointed.key !== pendingFocus?.key) {
             scheduleFocus(pointed);
@@ -380,6 +393,7 @@
         // context and its GPU memory; hiding it would keep both.
         panel?.remove();
         panel = null;
+        smallStyle = null;
         iframe = null;
         viewer = null;
         viewerReady = false;
@@ -393,7 +407,8 @@
     function makeDraggable(handle, box) {
         let start = null;
         handle.addEventListener('pointerdown', (event) => {
-            if (event.target.closest('.relief-preview-close')) return;
+            // Its buttons are pressed, not dragged; enlarged, it has one place.
+            if (event.target.closest('button') || box.dataset.size === 'large') return;
             start = { x: event.clientX, y: event.clientY, rect: box.getBoundingClientRect() };
             handle.setPointerCapture(event.pointerId);
         });
@@ -406,6 +421,36 @@
         handle.addEventListener('pointerup', () => { start = null; });
     }
 
+    // Two sizes. Small is wherever the user dragged and stretched it; large
+    // covers the map and stays clear of the elevation stripe, whose height
+    // changes (its settings open inside it), so the room left for it is
+    // measured again on every tick. The small size's own place is written on
+    // the element by dragging and by the browser's resize corner: it is put
+    // aside while the panel is large and given back after.
+    let smallStyle = null;
+
+    function keepClearOfDock() {
+        if (panel?.dataset.size !== 'large') return;
+        const dock = document.getElementById('elevationDock');
+        const dockTop = dock && !dock.classList.contains('hidden') ? dock.getBoundingClientRect().top : null;
+        panel.style.setProperty('--relief-preview-clear-bottom', `${clearanceAboveDockPx(window.innerHeight, dockTop)}px`);
+    }
+
+    function setLarge(large) {
+        if (!panel || (panel.dataset.size === 'large') === large) return;
+        if (large) {
+            smallStyle = panel.getAttribute('style');
+            panel.removeAttribute('style');
+            panel.dataset.size = 'large';
+            keepClearOfDock();
+        } else {
+            delete panel.dataset.size;
+            if (smallStyle) panel.setAttribute('style', smallStyle);
+            else panel.removeAttribute('style');
+            smallStyle = null;
+        }
+    }
+
     function open() {
         if (panel) return;
         const candidate = viewerForProject();
@@ -415,12 +460,24 @@
         panel.innerHTML = `
             <div class="relief-preview-header">
                 <h3>3D pregled</h3>
-                <button type="button" class="relief-preview-close" aria-label="Zatvori">×</button>
+                <div class="relief-preview-tools">
+                    <button type="button" class="relief-preview-tool relief-preview-enlarge" aria-label="Povećaj" title="Povećaj">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5l-4.5 4.5M6.5 13.5h-4v-4M2.5 13.5l4.5-4.5"/></svg>
+                    </button>
+                    <button type="button" class="relief-preview-tool relief-preview-shrink" aria-label="Smanji" title="Smanji">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 6.5h-4v-4M9.5 6.5l4.5-4.5M2.5 9.5h4v4M6.5 9.5l-4.5 4.5"/></svg>
+                    </button>
+                    <button type="button" class="relief-preview-tool relief-preview-close" aria-label="Zatvori" title="Zatvori">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                    </button>
+                </div>
             </div>
             <iframe class="relief-preview-iframe" title="3D pregled trase" allow="fullscreen"></iframe>`;
         iframe = panel.querySelector('iframe');
         showViewer(candidate);
         panel.querySelector('.relief-preview-close').addEventListener('click', () => { closedByUser = true; close(); });
+        panel.querySelector('.relief-preview-enlarge').addEventListener('click', () => setLarge(true));
+        panel.querySelector('.relief-preview-shrink').addEventListener('click', () => setLarge(false));
         makeDraggable(panel.querySelector('.relief-preview-header'), panel);
         window.addEventListener('message', onMessage);
         try { map.on('click', onMapClick); } catch { /* map not up yet */ }

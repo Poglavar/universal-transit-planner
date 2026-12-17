@@ -3053,7 +3053,10 @@ body.objects-panel-open.sidebar-open .elevation-dock {
 /* --- embedded 3D relief preview (relief-preview.js) ----------------------- */
 /* A docked companion window, NOT a modal: no backdrop, map and stripe stay
    interactive around it. Draggable by its header, resizable by its corner.
-   Default berth: top-right, clear of the sidebar. */
+   Default berth: top-right, clear of the sidebar. Its header's enlarge button
+   spreads it over the map (data-size="large"), clear of the sidebar and of
+   the elevation stripe; the script says how much room the stripe needs
+   (--relief-preview-clear-bottom). */
 .relief-preview-panel {
     position: fixed;
     top: 64px;
@@ -3071,29 +3074,50 @@ body.objects-panel-open.sidebar-open .elevation-dock {
     z-index: 4000; /* under the sidebar hamburger (4001), above the map */
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
 }
+.relief-preview-panel[data-size="large"] {
+    top: 12px;
+    left: 10px;
+    right: 340px;
+    bottom: var(--relief-preview-clear-bottom, 12px);
+    width: auto;
+    height: auto;
+    resize: none;
+}
 .relief-preview-header {
-    position: relative;
-    display: flex; align-items: center;
-    padding: 5px 34px 5px 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 4px 5px 4px 10px;
     color: #e8eef1;
     cursor: grab;
     user-select: none;
     touch-action: none;
 }
 .relief-preview-header:active { cursor: grabbing; }
-.relief-preview-header h3 { margin: 0; font-size: 12px; white-space: nowrap; }
-.relief-preview-close {
-    position: absolute; top: 3px; right: 6px;
-    width: 24px; height: 24px;
+.relief-preview-panel[data-size="large"] .relief-preview-header { cursor: default; }
+.relief-preview-header h3 { margin: 0; font-size: 12px; line-height: 24px; white-space: nowrap; }
+/* The header's buttons: one square each, its drawn icon in the middle. The
+   page gives every button a top margin, full width and a blue hover (the
+   sidebar's form buttons); these take none of it. */
+.relief-preview-tools { display: flex; align-items: center; gap: 2px; }
+.relief-preview-tool {
+    display: grid; place-items: center;
+    width: 24px; height: 24px; margin: 0;
     background: none; border: none; color: #e8eef1;
-    font-size: 18px; line-height: 24px; text-align: center;
     cursor: pointer; padding: 0; border-radius: 6px;
 }
-.relief-preview-close:hover { background: rgba(255, 255, 255, 0.12); }
+.relief-preview-panel .relief-preview-tool:hover { background: rgba(255, 255, 255, 0.12); }
+.relief-preview-tool svg {
+    display: block; width: 14px; height: 14px;
+    fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+}
+.relief-preview-panel[data-size="large"] .relief-preview-enlarge,
+.relief-preview-panel:not([data-size="large"]) .relief-preview-shrink { display: none; }
 .relief-preview-iframe { flex: 1; border: 0; width: 100%; }
 @media (max-width: 900px) {
-    .relief-preview-panel { right: 12px; }
+    .relief-preview-panel,
+    .relief-preview-panel[data-size="large"] { right: 12px; }
 }
 @media (max-width: 640px) {
     .relief-preview-panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; height: 40vh; }
+    /* On a phone the large size is the whole screen, the stripe under it. */
+    .relief-preview-panel[data-size="large"] { top: 12px; left: 12px; right: 12px; bottom: 12px; height: auto; }
 }
