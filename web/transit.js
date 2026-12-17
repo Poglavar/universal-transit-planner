@@ -174,14 +174,14 @@ function getMinLevelChangeMeters(gauge) {
     return LEVEL_HEIGHT_METERS / (GAUGES[normalizeGauge(gauge)].maxInclinePct / 100);
 }
 const LINE_SPEED_KMH = {
-    monorail: TEST_CONFIG.monorailSpeedKmh ?? 50,
-    g1000: TEST_CONFIG.g1000SpeedKmh ?? 50,
-    g1435: TEST_CONFIG.g1435SpeedKmh ?? 70,
+    monorail: TEST_CONFIG.monorailSpeedKmh ?? LineServices.SPEED_KMH.monorail,
+    g1000: TEST_CONFIG.g1000SpeedKmh ?? LineServices.SPEED_KMH.g1000,
+    g1435: TEST_CONFIG.g1435SpeedKmh ?? LineServices.SPEED_KMH.g1435,
 };
 const LINE_STOP_DWELL_SECONDS = {
-    monorail: TEST_CONFIG.monorailDwellSeconds ?? TEST_CONFIG.lineDwellSeconds ?? 10,
-    g1000: TEST_CONFIG.g1000DwellSeconds ?? TEST_CONFIG.lineDwellSeconds ?? 10,
-    g1435: TEST_CONFIG.g1435DwellSeconds ?? TEST_CONFIG.lineDwellSeconds ?? 10,
+    monorail: TEST_CONFIG.monorailDwellSeconds ?? TEST_CONFIG.lineDwellSeconds ?? LineServices.DWELL_SECONDS.monorail,
+    g1000: TEST_CONFIG.g1000DwellSeconds ?? TEST_CONFIG.lineDwellSeconds ?? LineServices.DWELL_SECONDS.g1000,
+    g1435: TEST_CONFIG.g1435DwellSeconds ?? TEST_CONFIG.lineDwellSeconds ?? LineServices.DWELL_SECONDS.g1435,
 };
 const TRAIN_STOP_MATCH_EPSILON_METERS = 0.75;
 const TRAIN_STOP_DEPARTURE_EPSILON_METERS = 0.05;
@@ -1238,19 +1238,18 @@ function snapToTrack(lat, lon, maxScreenPx, options = {}) {
 
 // ─── Track Splitting (Junction Support) ─────────────────────────────────
 const JUNCTION_ENDPOINT_THRESHOLD_METERS = 10;
-const JUNCTION_CONNECTIVITY_THRESHOLD_METERS = 1;
+const JUNCTION_CONNECTIVITY_THRESHOLD_METERS = LineServices.JOIN_REACH_M;
 const JUNCTION_EXISTING_VERTEX_THRESHOLD_METERS = 0.25;
 
+// Which track ends meet in a junction, and the chain of tracks between two stations, are
+// worked out in line-services.js, a file of its own so that a 3D viewer of a proposal can copy
+// it and run a line over the same tracks as this map does.
 function getTrackEndpointLevel(track, endpoint) {
-    if (!track?.latlngs?.length) return 0;
-    return normalizeTrackLevel(endpoint === 'start'
-        ? track.levels?.[0]
-        : track.levels?.[track.latlngs.length - 1]);
+    return LineServices.endLevel(track, endpoint);
 }
 
 function trackEndpointsAreCompatible(track, endpoint, other, otherEndpoint) {
-    return normalizeGauge(track?.gauge) === normalizeGauge(other?.gauge)
-        && getTrackEndpointLevel(track, endpoint) === getTrackEndpointLevel(other, otherEndpoint);
+    return LineServices.endsCompatible(track, endpoint, other, otherEndpoint);
 }
 
 function isNearTrackEndpoint(track, lat, lng) {
@@ -6096,22 +6095,8 @@ function getStationsOnTrackSorted(track) {
 // Finds tracks connected at a junction (shared endpoint within threshold).
 // Returns array of { track, fromEnd: 'start'|'end' } — which end of the connected track is at the junction.
 function findConnectedTracks(track, trackEnd) {
-    const pt = trackEnd === 'start' ? track.latlngs[0] : track.latlngs[track.latlngs.length - 1];
-    const results = [];
-    for (const other of project.tracks) {
-        if (other.id === track.id) continue;
-        const otherStart = other.latlngs[0];
-        const otherEnd = other.latlngs[other.latlngs.length - 1];
-        if (trackEndpointsAreCompatible(track, trackEnd, other, 'start')
-            && distanceMetersLatLng(pt[0], pt[1], otherStart[0], otherStart[1]) < JUNCTION_CONNECTIVITY_THRESHOLD_METERS) {
-            results.push({ track: other, fromEnd: 'start' });
-        }
-        if (trackEndpointsAreCompatible(track, trackEnd, other, 'end')
-            && distanceMetersLatLng(pt[0], pt[1], otherEnd[0], otherEnd[1]) < JUNCTION_CONNECTIVITY_THRESHOLD_METERS) {
-            results.push({ track: other, fromEnd: 'end' });
-        }
-    }
-    return results;
+    return LineServices.connectedEnds(project.tracks, track, trackEnd)
+        .map(({ trackIndex, fromEnd }) => ({ track: project.tracks[trackIndex], fromEnd }));
 }
 
 // Finds the next reachable stations from a given station, excluding already-visited ones.
@@ -6258,59 +6243,17 @@ function extractPathBetweenStations(stA, stB) {
         return extractTrackSlice(trackA, stA.latlng, stB.latlng);
     }
 
-    // BFS to find track path from trackA to trackB through junctions.
-    // Each queue entry: { track, enteredFrom: 'start'|'end'|null, parent }
-    const visited = new Set([trackA.id]);
-    const queue = [];
-
-    // Seed: from trackA's start and end, find connected tracks
-    for (const end of ['start', 'end']) {
-        for (const conn of findConnectedTracks(trackA, end)) {
-            if (visited.has(conn.track.id)) continue;
-            queue.push({
-                track: conn.track,
-                enteredFrom: conn.fromEnd, // which end of conn.track we entered
-                exitEnd: end,              // which end of trackA we left from
-                parent: null,
-            });
-        }
-    }
-
-    let found = null;
-    const bfsVisited = new Set([trackA.id]);
-    for (let i = 0; i < queue.length && !found; i++) {
-        const entry = queue[i];
-        if (bfsVisited.has(entry.track.id)) continue;
-        bfsVisited.add(entry.track.id);
-
-        if (entry.track.id === trackB.id) {
-            found = entry;
-            break;
-        }
-
-        // Continue through the other end of this track
-        const otherEnd = entry.enteredFrom === 'start' ? 'end' : 'start';
-        for (const conn of findConnectedTracks(entry.track, otherEnd)) {
-            if (bfsVisited.has(conn.track.id)) continue;
-            queue.push({
-                track: conn.track,
-                enteredFrom: conn.fromEnd,
-                exitEnd: otherEnd,
-                parent: entry,
-            });
-        }
-    }
+    // BFS to find track path from trackA to trackB through junctions (line-services.js).
+    // Each chain entry: { track, enteredFrom: which end of it we entered, exitEnd: which end
+    // of the track before it we left from }; trackA → intermediate tracks → trackB.
+    const found = LineServices.trackChain(project.tracks, project.tracks.indexOf(trackA), project.tracks.indexOf(trackB));
 
     if (!found) {
         // No track path found — straight line fallback
         return [stA.latlng, stB.latlng];
     }
 
-    // Reconstruct the track chain: trackA → intermediate tracks → trackB
-    const chain = [];
-    for (let e = found; e; e = e.parent) {
-        chain.unshift(e);
-    }
+    const chain = found.map(link => ({ ...link, track: project.tracks[link.trackIndex] }));
 
     // Build the geometry path
     const allPath = [];
