@@ -10746,8 +10746,16 @@ function handleTrackElectrificationNodeClick(track, nodeIndex) {
         setStatusMessage('Odabir raspona je poništen.');
         return;
     }
-    const chainages = trackVertexChainages(track);
+    const chainages = trackElectrificationNodeDistances(track);
     applyTrackElectrificationRange(track, chainages[startIndex], chainages[nodeIndex]);
+}
+
+// Where the route's nodes sit on the length its electrification is partitioned on.
+function trackElectrificationNodeDistances(track) {
+    return window.__trackElectrification.nodeDistancesOnLength(
+        trackVertexChainages(track),
+        Number(track.lengthKm) * 1000,
+    );
 }
 
 function rebuildTrackElectrificationEditorLayers() {
@@ -10759,7 +10767,7 @@ function rebuildTrackElectrificationEditorLayers() {
         return;
     }
     const api = window.__trackElectrification;
-    const chainages = trackVertexChainages(track);
+    const chainages = trackElectrificationNodeDistances(track);
     const layers = [];
     for (let index = 0; index < track.latlngs.length - 1; index++) {
         const midpointM = (chainages[index] + chainages[index + 1]) / 2;

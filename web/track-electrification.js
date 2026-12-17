@@ -305,6 +305,19 @@
         return coalesceElectrificationSegments(updated);
     }
 
+    // Node distances along a route, stretched to end exactly at the length the
+    // segments are partitioned on. The planner measures the two with different
+    // formulas; unstretched, an edit up to the last node left a millimetre
+    // sliver at the end, and a whole-route edit read as "mixed".
+    function nodeDistancesOnLength(nodeDistancesM, lengthM) {
+        const lastM = nodeDistancesM.length ? nodeDistancesM[nodeDistancesM.length - 1] : 0;
+        if (!(lastM > 0)) return nodeDistancesM.slice();
+        const scale = lengthM / lastM;
+        return nodeDistancesM.map((distanceM, index) => (
+            index === nodeDistancesM.length - 1 ? lengthM : distanceM * scale
+        ));
+    }
+
     function summarizeElectrificationSegments(segments, lengthM, fallback = {}) {
         const partition = partitionElectrificationSegments(segments, lengthM, fallback);
         const lengthsM = {
@@ -459,6 +472,7 @@
         normalizeElectrificationSegments,
         partitionElectrificationSegments,
         applyElectrificationRange,
+        nodeDistancesOnLength,
         summarizeElectrificationSegments,
         remapElectrificationSegments,
         remapElectrificationSegmentsAfterVertexRemoval,
