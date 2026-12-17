@@ -75,6 +75,32 @@
       },
       "additionalProperties": true
     },
+    "proposalViewers": {
+      "type": "array",
+      "description": "3D viewers a proposal can be opened in, in order of preference. The first whose bounds hold the whole proposal is used; one without bounds covers everything.",
+      "items": {
+        "type": "object",
+        "required": ["id", "path"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "path": { "type": "string", "pattern": "^/[A-Za-z0-9._/-]*$" },
+          "localUrl": { "type": "string", "pattern": "^http://(?:localhost|127\\.0\\.0\\.1)(?::[0-9]+)?(?:/[A-Za-z0-9._/-]*)?$" },
+          "bounds": {
+            "type": "object",
+            "required": ["west", "south", "east", "north"],
+            "properties": {
+              "west": { "type": "number", "minimum": -180, "maximum": 180 },
+              "south": { "type": "number", "minimum": -90, "maximum": 90 },
+              "east": { "type": "number", "minimum": -180, "maximum": 180 },
+              "north": { "type": "number", "minimum": -90, "maximum": 90 }
+            },
+            "additionalProperties": false
+          },
+          "embedQuery": { "type": "string", "pattern": "^[A-Za-z0-9._~-]+=[A-Za-z0-9._~-]*(?:&[A-Za-z0-9._~-]+=[A-Za-z0-9._~-]*)*$" }
+        },
+        "additionalProperties": false
+      }
+    },
     "cityPack": {
       "type": "object",
       "properties": {

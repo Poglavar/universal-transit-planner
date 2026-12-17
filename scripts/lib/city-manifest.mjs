@@ -37,6 +37,26 @@ function isSafeRelativePath(value) {
         && /^[a-z0-9][a-z0-9._/-]*$/i.test(value);
 }
 
+// A viewer's address on the deployed host: a path from the site root, which
+// cannot name another host or climb out of it.
+function isSiteRootPath(value) {
+    return typeof value === 'string'
+        && /^\/[a-z0-9._/-]*$/i.test(value)
+        && !value.startsWith('//')
+        && !value.split('/').includes('..');
+}
+
+function isLocalDevelopmentUrl(value) {
+    return typeof value === 'string'
+        && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::[0-9]+)?(?:\/[a-z0-9._/-]*)?$/i.test(value)
+        && !value.split('/').includes('..');
+}
+
+function isPlainQuery(value) {
+    return typeof value === 'string'
+        && /^[a-z0-9._~-]+=[a-z0-9._~-]*(?:&[a-z0-9._~-]+=[a-z0-9._~-]*)*$/i.test(value);
+}
+
 export function validateCityManifest(city, expectedId = null) {
     const errors = [];
     const add = message => errors.push(message);
@@ -123,6 +143,37 @@ export function validateCityManifest(city, expectedId = null) {
         if (!city.objectBrowser || typeof city.objectBrowser !== 'object'
             || !isSafeRelativePath(city.objectBrowser.path)) {
             add('objectBrowser.path must be a safe relative path');
+        }
+    }
+    if (city.proposalViewers !== undefined) {
+        if (!Array.isArray(city.proposalViewers)) {
+            add('proposalViewers must be an array');
+        } else {
+            const ids = new Set();
+            city.proposalViewers.forEach((viewer, index) => {
+                const at = `proposalViewers[${index}]`;
+                if (!viewer || typeof viewer !== 'object' || Array.isArray(viewer)) {
+                    add(`${at} must be an object`);
+                    return;
+                }
+                if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(viewer.id || '')) add(`${at}.id must be kebab-case`);
+                else if (ids.has(viewer.id)) add(`${at}.id ${viewer.id} is listed twice`);
+                else ids.add(viewer.id);
+                if (!isSiteRootPath(viewer.path)) add(`${at}.path must be a path from the site root`);
+                if (viewer.localUrl !== undefined && !isLocalDevelopmentUrl(viewer.localUrl)) {
+                    add(`${at}.localUrl must be an http://localhost address`);
+                }
+                if (viewer.embedQuery !== undefined && !isPlainQuery(viewer.embedQuery)) {
+                    add(`${at}.embedQuery must be plain name=value pairs`);
+                }
+                if (viewer.bounds !== undefined) {
+                    const box = viewer.bounds || {};
+                    if (![box.west, box.south, box.east, box.north].every(Number.isFinite)
+                        || box.west >= box.east || box.south >= box.north) {
+                        add(`${at}.bounds must contain ordered finite west, south, east and north values`);
+                    }
+                }
+            });
         }
     }
     if (city.station3d?.loadingScreen !== undefined) {

@@ -42,6 +42,25 @@ derived extracts.
 | `city-packs/zagreb/data/zagreb_tram_segments_gtfs.json` | Derived from ZET GTFS shapes, stops and schedules | Open Licence – The Republic of Croatia | Cleared with attribution |
 | `city-packs/zagreb/data/zagreb_rail_schedule.json` | HŽPP GTFS timetable | [HŽPP publishes the feed](https://hzpp.hr/hr/vozni-red); free reuse permission was confirmed directly with HŽPP and the correspondence is retained privately by the project maintainer | Cleared by direct permission |
 
+Six of these files are the ones the pack's simulators request: the OSM tram
+tracks, the rail tracks, the tram stops, the OSM tram segments, the switch
+rules and the rail schedule. They are byte copies of the files the
+zagreb-isochrone repository builds and publishes (its `website/` and
+`website/json/` folders); `city-packs/zagreb/refresh-data.mjs` holds the
+mapping. To refresh them from a checkout such as `../zagreb-isochrone`, run
+`node city-packs/zagreb/refresh-data.mjs --from ../zagreb-isochrone --check`
+to see which differ, then the same with `--write` to copy them and record the
+source commit and each file's sha256 and size in
+`city-packs/zagreb/data-source.json`. `--write` refuses when the source has
+uncommitted changes in those files. `test/city-pack-data-receipt.test.mjs`
+fails when a bundled file no longer matches that receipt, so a hand edit is
+caught. On the production site these six files are served by the web server
+straight from zagreb-isochrone's published files, not from this
+planner's copies: rolling the planner back does not roll the production data
+back, and a change to the format of any of the six needs both repositories
+changed and released together. The two `_gtfs` files are not refreshed by the
+script.
+
 The MIT-licensed railway object-browser implementation lives under
 `city-packs/zagreb/object-browser/`. Its HŽ/OSM comparison extracts and
 saved-project reconstruction export are deployment-supplied and are not

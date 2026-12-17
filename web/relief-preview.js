@@ -1,8 +1,13 @@
-// The live 3D preview: embeds the hr-reljef viewer (?embed=1) in a dialog and
+// The live 3D preview: embeds a 3D viewer (?embed=1) in a dialog and
 // feeds it the WORKING project — drafts included — over postMessage, keeping
 // the camera on the node last edited. Read-only: nothing flows back from the
 // viewer. The working state is read from transit.js's own globals (project,
 // buildCanonicalProjectData), so no editor code path needed changing.
+//
+// Which viewer: the one the city's manifest lists for where the proposal lies
+// (relief-viewer-link.js) — hr-reljef, or a city's own 3D map while the whole
+// line is inside it. Every such viewer speaks the same messages. When an edit
+// takes the line into or out of a viewer's area, the panel changes viewer.
 //
 // UMD so the pure helpers (edit diffing, chainage walking) run under the node
 // tests; the DOM wiring only engages in the page.
@@ -141,7 +146,19 @@
         return best;
     }
 
-    const api = { findEditedNode, chainageToLatLng, editedProfilePoint, nearestOnTracks };
+    // How much of the window's foot the enlarged panel leaves free, so the
+    // elevation stripe under it stays in reach: from the stripe's top edge
+    // down, plus a gap. No stripe on screen (hidden, or its top not known):
+    // only the gap.
+    const LARGE_GAP_PX = 8;
+    function clearanceAboveDockPx(viewportHeight, dockTop, gapPx = LARGE_GAP_PX) {
+        const known = typeof viewportHeight === 'number' && Number.isFinite(viewportHeight)
+            && typeof dockTop === 'number' && Number.isFinite(dockTop);
+        if (!known || dockTop <= 0 || dockTop >= viewportHeight) return gapPx;
+        return Math.round(viewportHeight - dockTop + gapPx);
+    }
+
+    const api = { findEditedNode, chainageToLatLng, editedProfilePoint, nearestOnTracks, clearanceAboveDockPx };
 
 
     // ---- page wiring (skipped entirely under node) ---------------------------
@@ -165,6 +182,8 @@
 
     let panel = null;
     let iframe = null;
+    // The viewer in the panel, as the city's manifest lists it.
+    let viewer = null;
     let viewerOrigin = '';
     let viewerReady = false;
     let pollTimer = null;
@@ -178,12 +197,34 @@
 
     function notePointer() { lastPointerAt = performance.now(); }
 
-    function reliefEmbedUrl() {
-        const base = (window.ReliefViewerLink?.reliefViewerBaseUrl(window.location)) || '/reljef';
-        // The experiment knob: extra viewer params the embed opens with —
-        // currently the OSM drape, so the track reads against streets and
-        // place names. (Earlier tried: izohipse=20 contour bands.)
-        return `${base.replace(/\/+$/, '')}/?embed=1&basemap=osm`;
+    // The viewer for the proposal as it stands, or null when the city has none.
+    function viewerForProject() {
+        const link = window.ReliefViewerLink;
+        if (!link) return null;
+        let points = [];
+        try { points = link.projectPoints(project); } catch { /* project not up yet */ }
+        return link.pickViewer(window.__TRANSIT_RUNTIME_CONFIG__?.city?.proposalViewers, points);
+    }
+
+    // Extra params a viewer opens with are the city's choice (`embedQuery`):
+    // the relief viewer takes the OSM drape, so the track reads against
+    // streets and place names. (Earlier tried: izohipse=20 contour bands.)
+    function embedUrl(candidate) {
+        const link = window.ReliefViewerLink;
+        return link.viewerEmbedUrl(link.viewerBaseUrl(candidate, window.location), candidate);
+    }
+
+    // Loads a viewer into the panel. The new page announces itself when it is
+    // ready, and the whole project is sent to it then.
+    function showViewer(candidate) {
+        viewer = candidate;
+        const url = embedUrl(candidate);
+        viewerOrigin = new URL(url, window.location.href).origin;
+        viewerReady = false;
+        lastSerialized = '';
+        lastTracks = null;
+        lastFocusKey = '';
+        iframe.src = url;
     }
 
     function workingPayload() {
@@ -278,6 +319,7 @@
     // The cheap per-tick half: notice what is being pointed at, and queue the
     // heavy sync for a quiet moment. Never does serialization work itself.
     function tick() {
+        keepClearOfDock();
         const pointed = pointedFocus();
         if (pointed && pointed.key !== lastFocusKey && pointed.key !== pendingFocus?.key) {
             scheduleFocus(pointed);
@@ -295,6 +337,15 @@
         if (!payload) return;
         const serialized = JSON.stringify(payload.project_data);
         const changed = serialized !== lastSerialized;
+        if (changed && !initial) {
+            // The edit may have taken the line out of this viewer's area, or
+            // back into a better one's.
+            const fitting = viewerForProject();
+            if (fitting && fitting !== viewer) {
+                showViewer(fitting);
+                return;
+            }
+        }
         if (initial || changed) {
             send({ type: 'reljef:project', payload });
         }
@@ -342,7 +393,9 @@
         // context and its GPU memory; hiding it would keep both.
         panel?.remove();
         panel = null;
+        smallStyle = null;
         iframe = null;
+        viewer = null;
         viewerReady = false;
         lastSerialized = '';
         lastTracks = null;
@@ -354,7 +407,8 @@
     function makeDraggable(handle, box) {
         let start = null;
         handle.addEventListener('pointerdown', (event) => {
-            if (event.target.closest('.relief-preview-close')) return;
+            // Its buttons are pressed, not dragged; enlarged, it has one place.
+            if (event.target.closest('button') || box.dataset.size === 'large') return;
             start = { x: event.clientX, y: event.clientY, rect: box.getBoundingClientRect() };
             handle.setPointerCapture(event.pointerId);
         });
@@ -367,21 +421,63 @@
         handle.addEventListener('pointerup', () => { start = null; });
     }
 
+    // Two sizes. Small is wherever the user dragged and stretched it; large
+    // covers the map and stays clear of the elevation stripe, whose height
+    // changes (its settings open inside it), so the room left for it is
+    // measured again on every tick. The small size's own place is written on
+    // the element by dragging and by the browser's resize corner: it is put
+    // aside while the panel is large and given back after.
+    let smallStyle = null;
+
+    function keepClearOfDock() {
+        if (panel?.dataset.size !== 'large') return;
+        const dock = document.getElementById('elevationDock');
+        const dockTop = dock && !dock.classList.contains('hidden') ? dock.getBoundingClientRect().top : null;
+        panel.style.setProperty('--relief-preview-clear-bottom', `${clearanceAboveDockPx(window.innerHeight, dockTop)}px`);
+    }
+
+    function setLarge(large) {
+        if (!panel || (panel.dataset.size === 'large') === large) return;
+        if (large) {
+            smallStyle = panel.getAttribute('style');
+            panel.removeAttribute('style');
+            panel.dataset.size = 'large';
+            keepClearOfDock();
+        } else {
+            delete panel.dataset.size;
+            if (smallStyle) panel.setAttribute('style', smallStyle);
+            else panel.removeAttribute('style');
+            smallStyle = null;
+        }
+    }
+
     function open() {
         if (panel) return;
-        const url = reliefEmbedUrl();
-        viewerOrigin = new URL(url, window.location.href).origin;
+        const candidate = viewerForProject();
+        if (!candidate || !embedUrl(candidate)) return;
         panel = document.createElement('div');
         panel.className = 'relief-preview-panel';
         panel.innerHTML = `
             <div class="relief-preview-header">
                 <h3>3D pregled</h3>
-                <button type="button" class="relief-preview-close" aria-label="Zatvori">×</button>
+                <div class="relief-preview-tools">
+                    <button type="button" class="relief-preview-tool relief-preview-enlarge" aria-label="Povećaj" title="Povećaj">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5l-4.5 4.5M6.5 13.5h-4v-4M2.5 13.5l4.5-4.5"/></svg>
+                    </button>
+                    <button type="button" class="relief-preview-tool relief-preview-shrink" aria-label="Smanji" title="Smanji">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 6.5h-4v-4M9.5 6.5l4.5-4.5M2.5 9.5h4v4M6.5 9.5l-4.5 4.5"/></svg>
+                    </button>
+                    <button type="button" class="relief-preview-tool relief-preview-close" aria-label="Zatvori" title="Zatvori">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                    </button>
+                </div>
             </div>
-            <iframe class="relief-preview-iframe" title="3D reljef trase" allow="fullscreen"></iframe>`;
+            <iframe class="relief-preview-iframe" title="3D pregled trase" allow="fullscreen"></iframe>`;
         iframe = panel.querySelector('iframe');
-        iframe.src = url;
+        showViewer(candidate);
         panel.querySelector('.relief-preview-close').addEventListener('click', () => close());
+        panel.querySelector('.relief-preview-enlarge').addEventListener('click', () => setLarge(true));
+        panel.querySelector('.relief-preview-shrink').addEventListener('click', () => setLarge(false));
         makeDraggable(panel.querySelector('.relief-preview-header'), panel);
         window.addEventListener('message', onMessage);
         try { map.on('click', onMapClick); } catch { /* map not up yet */ }
@@ -396,6 +492,10 @@
     // would cover the map each time), and closes when the dock goes away.
     function wireButton() {
         const button = document.getElementById('openReliefPreview');
+        // A city that lists no 3D viewer has nothing to preview in.
+        if (button && !window.__TRANSIT_RUNTIME_CONFIG__?.city?.proposalViewers?.length) {
+            button.classList.add('capability-unavailable');
+        }
         if (button) button.addEventListener('click', () => open());
         setInterval(() => {
             const dock = document.getElementById('elevationDock');

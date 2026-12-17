@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261217-6"></script>
+    <script src="i18n.js?v=20261217-7"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
     <meta name="description"
@@ -37,7 +37,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261217-8">
+    <link rel="stylesheet" href="transit.css?v=20261217-9">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261217-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
          a 3D deep link shows the loading curtain below as soon as transit.js runs, long
@@ -116,7 +116,7 @@
                 </label>
                 <button id="openReliefViewer" class="relief-viewer-btn" type="button" disabled
                     data-requires-capability="station3d"
-                    title="Spremite projekt da biste ga otvorili u pregledniku reljefa">Preglednik</button>
+                    title="Spremite projekt da biste ga otvorili u 3D pregledniku">Preglednik</button>
             </div>
         </div>
 
@@ -629,7 +629,7 @@
     <script src="planner-grade/self-crossing.js?v=20260731-2"></script>
     <script src="planner-grade/grade-solver.js?v=20260731-3"></script>
     <script src="planner-cab-target.js?v=20260727-1"></script>
-    <script src="planner-cab-hint.js?v=20261015-1"></script>
+    <script src="planner-cab-hint.js?v=20261217-1"></script>
     <script src="planner-grade/profile-fixpoint.js?v=20260727-1"></script>
     <script src="tunnel-cover-rule.js?v=20260815-1"></script>
     <script src="planner-grade/vertical-profile.js?v=20261217-1"></script>
@@ -656,13 +656,22 @@
     <script src="planner-grade/line-chainage.js?v=20260727-3"></script>
     <script src="line-chainage-dialog.js?v=20260727-2"></script>
     <script src="terrain-map-layer.js?v=20260802-1"></script>
-    <script src="relief-viewer-link.js?v=20260803-1"></script>
+    <script src="relief-viewer-link.js?v=20261217-1"></script>
+    <!-- window.TrackCurve: how a drawn corner becomes a curve. Before transit.js,
+         which reads its figures while it loads. -->
+    <script src="track-curve.js?v=20261217-1"></script>
     <script src="station3d-deeplink.js?v=20260904-1"></script>
-    <script src="transit.js?v=20261217-10"></script>
+    <!-- window.SavedLines: how a saved proposal's lines are read. Before transit.js, which
+         calls it when a proposal is opened. -->
+    <script src="saved-lines.js?v=20261217-2"></script>
+    <!-- window.LineServices: which tracks a line runs over. After saved-lines.js, which it
+         reads saved lines with, and before transit.js, which reads its figures while it loads. -->
+    <script src="line-services.js?v=20261217-1"></script>
+    <script src="transit.js?v=20261217-11"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
-    <script src="relief-preview.js?v=20261217-1"></script>
+    <script src="relief-preview.js?v=20261217-3"></script>
     <script>window.__transitCityPack.load('simulation');</script>
     <!-- Configure the independently packaged engine before any 3D preload.
          The dependency-free facade still defers the renderer graph until use. -->
