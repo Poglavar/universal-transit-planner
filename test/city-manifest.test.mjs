@@ -19,12 +19,16 @@ test('checked-in city manifests satisfy the runtime contract', () => {
 
 test('3D viewers of a proposal are listed with safe addresses and an ordered area', () => {
     assert.equal(example.proposalViewers, undefined);
-    assert.deepEqual(zagreb.proposalViewers.map(viewer => viewer.id), ['city-map', 'relief']);
+    assert.deepEqual(zagreb.proposalViewers.map(viewer => viewer.id), ['city-map']);
+    // The rules about a list need two viewers: Zagreb's, then one without an
+    // area, as another city might list after its own map.
     const broken = (change) => {
         const invalid = structuredClone(zagreb);
+        invalid.proposalViewers.push({ id: 'relief', path: '/reljef', localUrl: 'http://localhost:8093', embedQuery: 'basemap=osm' });
         change(invalid.proposalViewers);
         return validateCityManifest(invalid).join('\n');
     };
+    assert.equal(broken(() => {}), '');
     assert.match(broken(viewers => { viewers[0].path = 'https://example.org/3d'; }), /proposalViewers\[0\]\.path/);
     assert.match(broken(viewers => { viewers[0].path = '//example.org/3d'; }), /proposalViewers\[0\]\.path/);
     assert.match(broken(viewers => { viewers[0].path = '/zgrade/../3d'; }), /proposalViewers\[0\]\.path/);

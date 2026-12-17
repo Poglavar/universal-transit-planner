@@ -4,10 +4,11 @@
 // viewer. The working state is read from transit.js's own globals (project,
 // buildCanonicalProjectData), so no editor code path needed changing.
 //
-// Which viewer: the one the city's manifest lists for where the proposal lies
-// (relief-viewer-link.js) — hr-reljef, or a city's own 3D map while the whole
-// line is inside it. Every such viewer speaks the same messages. When an edit
-// takes the line into or out of a viewer's area, the panel changes viewer.
+// Which viewer: the first the city's manifest lists whose area holds the whole
+// proposal (relief-viewer-link.js); for Zagreb that is the city map, Grad u 3D,
+// and nothing past it. Every such viewer speaks the same messages. When an edit
+// takes the line into a better viewer's area, the panel changes viewer; with
+// none, the button is greyed and its tooltip says where else to see it in 3D.
 //
 // UMD so the pure helpers (edit diffing, chainage walking) run under the node
 // tests; the DOM wiring only engages in the page.
@@ -497,10 +498,22 @@
             button.classList.add('capability-unavailable');
         }
         if (button) button.addEventListener('click', () => open());
+        // The button's own tooltip, kept while it is put aside for the reason
+        // the proposal has no viewer. Read when first needed, after i18n.js has
+        // translated the page.
+        let ownTitle = null;
         setInterval(() => {
             const dock = document.getElementById('elevationDock');
             const dockVisible = !!dock && !dock.classList.contains('hidden');
             if (!dockVisible && panel) close();
+            if (!button || !dockVisible) return;
+            const outside = !viewerForProject();
+            if (outside === ('unavailable' in button.dataset)) return;
+            if (ownTitle === null) ownTitle = button.title;
+            if (outside) button.dataset.unavailable = '';
+            else delete button.dataset.unavailable;
+            button.disabled = outside || dock.classList.contains('is-loading');
+            button.title = outside ? window.__transitI18n.t('outsideCityMapHint') : ownTitle;
         }, 800);
     }
 

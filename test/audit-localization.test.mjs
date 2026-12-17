@@ -4,9 +4,10 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-const [catalogue, transit, cab, leaderboard, html] = await Promise.all([
+const [catalogue, transit, cab, leaderboard, html, viewerLink, zagrebManifest] = await Promise.all([
     read('web/i18n.js'), read('web/transit.js'), read('web/planner-cab-hint.js'),
     read('web/leaderboard.js'), read('web/leaderboard.html'),
+    read('web/relief-viewer-link.js'), read('config/cities/zagreb.json'),
 ]);
 function i18n(language) {
     const module = { exports: {} };
@@ -46,16 +47,29 @@ for (const language of ['en', 'hr']) {
             }
         }
     });
-    test(`${language}: viewer tooltip reflects unsaved, dirty and saved projects`, () => {
-        const context = vm.createContext({ I18N: i18n(language), openReliefViewerBtn: {}, savedProjectId: null, projectDirty: false });
-        const start = transit.indexOf('function refreshReliefViewerButton()');
-        const end = transit.indexOf('\n}', start) + 2;
-        vm.runInContext(transit.slice(start, end), context);
-        for (const [id, dirty, key] of [[null, false, 'saveReliefProjectHint'], [7, true, 'saveReliefChangesHint'], [7, false, 'openReliefHint']]) {
-            context.savedProjectId = id; context.projectDirty = dirty;
+    test(`${language}: viewer tooltip reflects unsaved, dirty, saved and out-of-city projects`, () => {
+        const linkModule = { exports: {} };
+        vm.runInNewContext(viewerLink, { module: linkModule });
+        const inCity = { tracks: [{ latlngs: [[45.8131, 15.9772], [45.80, 15.99]] }], stations: [] };
+        // One end in Karlovac, past the city map: no viewer holds the line.
+        const leavesCity = { tracks: [{ latlngs: [[45.8131, 15.9772], [45.487, 15.548]] }], stations: [] };
+        const context = vm.createContext({
+            I18N: i18n(language), openReliefViewerBtn: {}, savedProjectId: null, projectDirty: false,
+            ReliefViewerLink: linkModule.exports, CITY_CONFIG: JSON.parse(zagrebManifest), project: inCity,
+        });
+        for (const name of ['proposalViewerForProject()', 'refreshReliefViewerButton()']) {
+            const start = transit.indexOf(`function ${name}`);
+            vm.runInContext(transit.slice(start, transit.indexOf('\n}', start) + 2), context);
+        }
+        for (const [project, id, dirty, key] of [
+            [inCity, null, false, 'saveReliefProjectHint'], [inCity, 7, true, 'saveReliefChangesHint'],
+            [inCity, 7, false, 'openReliefHint'],
+            [leavesCity, 7, false, 'outsideCityMapHint'], [leavesCity, null, true, 'outsideCityMapHint'],
+        ]) {
+            context.project = project; context.savedProjectId = id; context.projectDirty = dirty;
             vm.runInContext('refreshReliefViewerButton()', context);
             assert.equal(context.openReliefViewerBtn.title, context.I18N.t(key));
-            assert.equal(context.openReliefViewerBtn.disabled, !id || dirty);
+            assert.equal(context.openReliefViewerBtn.disabled, key !== 'openReliefHint');
         }
     });
 }

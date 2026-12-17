@@ -81,13 +81,11 @@ test('the embedded address asks for the viewer alone, with what the city adds', 
     assert.equal(link.viewerEmbedUrl('', RELIEF), '');
 });
 
-test('Zagreb lists its 3D city map before the relief viewer, which covers everything', () => {
-    const [first, last] = zagreb.proposalViewers;
-    assert.equal(zagreb.proposalViewers.length, 2);
-    assert.equal(link.viewerBaseUrl(first, DEPLOYED), 'https://zagreb.lol/zgrade/3d');
-    assert.equal(link.viewerBaseUrl(last, DEPLOYED), 'https://zagreb.lol/reljef');
-    assert.equal(last.bounds, undefined);
+test('Zagreb lists only its 3D city map, so a proposal that leaves it has no viewer', () => {
+    const [cityMap] = zagreb.proposalViewers;
+    assert.equal(zagreb.proposalViewers.length, 1);
+    assert.equal(link.viewerBaseUrl(cityMap, DEPLOYED), 'https://zagreb.lol/zgrade/3d');
     // Trg bana Jelačića is in the city map; Rijeka is not.
-    assert.equal(link.pickViewer(zagreb.proposalViewers, [[45.8131, 15.9772]]), first);
-    assert.equal(link.pickViewer(zagreb.proposalViewers, [[45.8131, 15.9772], [45.327, 14.442]]), last);
+    assert.equal(link.pickViewer(zagreb.proposalViewers, [[45.8131, 15.9772]]), cityMap);
+    assert.equal(link.pickViewer(zagreb.proposalViewers, [[45.8131, 15.9772], [45.327, 14.442]]), null);
 });

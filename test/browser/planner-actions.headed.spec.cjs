@@ -730,6 +730,21 @@ test.describe('height profile', () => {
   // The 3D view opens only when asked for; the strip appears on every edit.
   test('3D pregled stays closed until its button is pressed', async ({ page }) => {
     await editHeights(page);
+    await expect(page.locator('#openReliefPreview')).toBeEnabled();
+    await expect(page.locator('.relief-preview-panel')).toHaveCount(0);
+  });
+
+  // Zagreb's one 3D viewer is the city map (45.62–46.02° N). A route in another prepared
+  // location, here Split, has no viewer: the button is greyed, and its tooltip points to the
+  // planner's own 3D.
+  test('3D pregled is greyed for a route past the city map, pointing to Vidi and U kabinu', async ({ page }) => {
+    await page.evaluate(() => map.setView([43.51, 16.44], map.getZoom(), { animate: false }));
+    await editHeights(page);
+    const lats = await page.evaluate(() => project.tracks.at(-1).latlngs.map(point => point[0]));
+    expect(Math.max(...lats)).toBeLessThan(45.62);
+    const button = page.locator('#openReliefPreview');
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute('title', /„Vidi” na stanici ili „U kabinu” na vlaku/);
     await expect(page.locator('.relief-preview-panel')).toHaveCount(0);
   });
 });

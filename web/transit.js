@@ -2737,8 +2737,10 @@ function setElevationDockLoading(track, loading, { failed = false } = {}) {
     dock.setAttribute('aria-busy', loading && !failed ? 'true' : 'false');
     const host = dock.querySelector('.elevation-dock-canvas-host');
     if (host) host.inert = !!loading;
+    // A button unavailable for its own reason (data-unavailable, e.g. 3D pregled
+    // for a line outside every 3D viewer's area) stays disabled after loading.
     dock.querySelectorAll('.elevation-dock-actions button')
-        .forEach((button) => { button.disabled = !!loading; });
+        .forEach((button) => { button.disabled = !!loading || 'unavailable' in button.dataset; });
     if (loading || failed) {
         const title = dock.querySelector('.elevation-dock-title');
         if (title) title.textContent = I18N.t(failed ? 'profileFailedTitle' : 'profileComputingTitle', { id: track?.id ?? '' });
@@ -12290,19 +12292,32 @@ function refreshChainageButton() {
     openChainageBtn.classList.toggle('hidden', !(savedProjectId && hasSolvedProfile));
 }
 
+// The 3D viewer for the proposal as it stands: the first in the city's list
+// (its manifest's `proposalViewers`) whose area holds all of it. Null when the
+// city lists none, or when the proposal reaches beyond every one.
+function proposalViewerForProject() {
+    const viewers = Array.isArray(CITY_CONFIG.proposalViewers) ? CITY_CONFIG.proposalViewers : [];
+    return ReliefViewerLink.pickViewer(viewers, ReliefViewerLink.projectPoints(project));
+}
+
 // A 3D viewer reads the SAVED project from the API, so the button is only
-// live for a project that is saved and has nothing pending. Disabled rather than
-// hidden, with the reason in the tooltip: a control that vanishes leaves the
-// user guessing, and "why can I not open this?" has an answer worth giving.
+// live for a project that is saved and has nothing pending, and lies where a
+// viewer has ground. Disabled rather than hidden, with the reason in the
+// tooltip: a control that vanishes leaves the user guessing, and "why can I not
+// open this?" has an answer worth giving. Outside every viewer's area saving
+// would not help, so that reason comes first.
 function refreshReliefViewerButton() {
     if (!openReliefViewerBtn) return;
-    const ready = Boolean(savedProjectId) && !projectDirty;
+    const inArea = Boolean(proposalViewerForProject());
+    const ready = inArea && Boolean(savedProjectId) && !projectDirty;
     openReliefViewerBtn.disabled = !ready;
-    openReliefViewerBtn.title = ready
-        ? I18N.t('openReliefHint')
-        : (savedProjectId
-            ? I18N.t('saveReliefChangesHint')
-            : I18N.t('saveReliefProjectHint'));
+    openReliefViewerBtn.title = !inArea
+        ? I18N.t('outsideCityMapHint')
+        : ready
+            ? I18N.t('openReliefHint')
+            : (savedProjectId
+                ? I18N.t('saveReliefChangesHint')
+                : I18N.t('saveReliefProjectHint'));
 }
 
 if (openReliefViewerBtn) {
@@ -12312,8 +12327,8 @@ if (openReliefViewerBtn) {
     if (!proposalViewers.length) openReliefViewerBtn.classList.add('capability-unavailable');
     openReliefViewerBtn.onclick = () => {
         // The viewer follows the place: the city's own 3D map while the whole
-        // proposal lies inside it, the relief viewer otherwise.
-        const viewer = ReliefViewerLink.pickViewer(proposalViewers, ReliefViewerLink.projectPoints(project));
+        // proposal lies inside it, none past it (the button is disabled then).
+        const viewer = proposalViewerForProject();
         const base = ReliefViewerLink.viewerBaseUrl(viewer, window.location);
         const url = ReliefViewerLink.reliefViewerUrl(base, savedProjectId);
         if (!url) return;

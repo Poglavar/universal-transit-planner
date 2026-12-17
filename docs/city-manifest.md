@@ -80,7 +80,10 @@ of the planner on the deployed host and not something under its base path;
 `localUrl` is its own development server, used only from a localhost page.
 `bounds` restate the area the viewer has ground for and must be kept in step
 with it: the Zagreb 3D city map's are the bounds of its building release. A
-city that lists no viewer shows neither control.
+city that lists no viewer shows neither control. A proposal that no listed
+viewer holds has none: both controls are disabled, with a tooltip pointing to
+the planner's own 3D (Zagreb lists only its city map, so a line leaving the
+city cannot be opened there).
 
 Deployment builds can set `TRANSIT_ASSET_BASE_PATH`, `TRANSIT_PUBLIC_URL`,
 `TRANSIT_API_BASE_URL`, `TRANSIT_VALHALLA_ISOCHRONE_URL` and

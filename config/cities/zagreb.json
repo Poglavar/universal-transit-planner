@@ -46,12 +46,6 @@
         "east": 16.28,
         "north": 46.02
       }
-    },
-    {
-      "id": "relief",
-      "path": "/reljef",
-      "localUrl": "http://localhost:8093",
-      "embedQuery": "basemap=osm"
     }
   ],
   "providers": {
