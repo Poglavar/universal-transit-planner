@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261218-2"></script>
+    <script src="i18n.js?v=20261218-3"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
     <meta name="description"
@@ -117,7 +117,7 @@
                     <span id="toggleTerrainMapText" class="compact-toggle-label">Reljef</span>
                 </label>
                 <button id="openReliefViewer" class="relief-viewer-btn" type="button" disabled
-                    data-requires-capability="station3d"
+                    data-requires-capability="persistence"
                     title="Spremite projekt da biste ga otvorili u 3D pregledniku">3D preglednik</button>
             </div>
         </div>
@@ -443,7 +443,6 @@
                      dock, closes with its ×, reopens from here. Wired in
                      relief-preview.js. -->
                 <button id="openReliefPreview" class="elevation-dock-3d" type="button"
-                    data-requires-capability="station3d"
                     title="Živi 3D pregled trase — prati čvor koji uređujete">⛰ 3D pregled</button>
                 <button class="elevation-dock-settings-btn" type="button"
                     title="Postavke lijepljenja visina" aria-label="Postavke lijepljenja visina">⚙</button>
@@ -669,11 +668,11 @@
     <!-- window.LineServices: which tracks a line runs over. After saved-lines.js, which it
          reads saved lines with, and before transit.js, which reads its figures while it loads. -->
     <script src="line-services.js?v=20261217-1"></script>
-    <script src="transit.js?v=20261218-2"></script>
+    <script src="transit.js?v=20261218-3"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
-    <script src="relief-preview.js?v=20261218-2"></script>
+    <script src="relief-preview.js?v=20261218-3"></script>
     <script>window.__transitCityPack.load('simulation');</script>
     <!-- Configure the independently packaged engine before any 3D preload.
          The dependency-free facade still defers the renderer graph until use. -->

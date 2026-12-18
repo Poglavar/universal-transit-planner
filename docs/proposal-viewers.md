@@ -27,8 +27,12 @@ Each viewer is described once:
    catalog ids in priority order. An empty list means none.
 2. Without a list, the viewers whose `defaultForCountries` holds the city's
    `country`, in catalog order.
-3. Otherwise none. Both 3D buttons stay greyed, with a tooltip pointing to the
-   planner's own 3D ("Vidi" on a station, "U kabinu" on a train).
+3. Otherwise none. Both 3D buttons stay greyed until a viewer is configured, and
+   where the city has the planner's own 3D (Station3D) the tooltip points to it
+   ("Vidi" on a station, "U kabinu" on a train).
+
+The side-menu button opens saved proposals, so a city without saving
+(`features.persistence`) does not show it; ⛰ 3D pregled needs no saving.
 
 For each proposal the planner takes the first of the city's viewers whose
 `bounds` hold it. When an edit takes the line out of the embedded viewer's area,

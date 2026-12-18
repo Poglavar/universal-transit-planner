@@ -12306,8 +12306,11 @@ function proposalViewerForProject() {
 // viewer has ground. Disabled rather than hidden, with the reason in the
 // tooltip: a control that vanishes leaves the user guessing, and "why can I not
 // open this?" has an answer worth giving. Where no viewer is set up saving
-// would not help, so that reason comes first. The button carries the name of
-// the viewer it opens ("Grad u 3D", "Reljef u 3D").
+// would not help, so that reason comes first, followed by the planner's own 3D
+// where the city has it. The button carries the name of the viewer it opens
+// ("Grad u 3D", "Reljef u 3D"). It needs saved projects, so a city without
+// them hides it (data-requires-capability="persistence"); a city without a
+// viewer only greys it, until one is configured.
 function refreshReliefViewerButton() {
     if (!openReliefViewerBtn) return;
     const viewer = proposalViewerForProject();
@@ -12316,7 +12319,7 @@ function refreshReliefViewerButton() {
     openReliefViewerBtn.textContent = name;
     openReliefViewerBtn.disabled = !ready;
     openReliefViewerBtn.title = !viewer
-        ? I18N.t('noProposalViewerHint')
+        ? [I18N.t('noProposalViewerHint'), CAPABILITIES.station3d ? I18N.t('plannerOwn3dHint') : ''].filter(Boolean).join(' ')
         : ready
             ? I18N.t('openReliefHint', { viewer: name })
             : (savedProjectId

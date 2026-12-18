@@ -60,6 +60,7 @@ for (const language of ['en', 'hr']) {
         const context = vm.createContext({
             I18N: i18n(language), openReliefViewerBtn: {}, savedProjectId: null, projectDirty: false,
             ReliefViewerLink: linkModule.exports, CITY_CONFIG: { ...zagreb, proposalViewers: viewers }, project: inCity,
+            CAPABILITIES: { station3d: true },
         });
         for (const name of ['proposalViewerForProject()', 'refreshReliefViewerButton()']) {
             const start = transit.indexOf(`function ${name}`);
@@ -67,6 +68,7 @@ for (const language of ['en', 'hr']) {
         }
         const [cityMap, relief] = viewers.map(viewer => viewer.label[language]);
         const none = context.I18N.t('proposalViewerGeneric');
+        const noViewer = `${context.I18N.t('noProposalViewerHint')} ${context.I18N.t('plannerOwn3dHint')}`;
         for (const [project, id, dirty, name, key, cityViewers = viewers] of [
             [inCity, null, false, cityMap, 'saveReliefProjectHint'],
             [inCity, 7, true, cityMap, 'saveReliefChangesHint'],
@@ -81,9 +83,15 @@ for (const language of ['en', 'hr']) {
             context.CITY_CONFIG = { ...zagreb, proposalViewers: cityViewers };
             vm.runInContext('refreshReliefViewerButton()', context);
             assert.equal(context.openReliefViewerBtn.textContent, name);
-            assert.equal(context.openReliefViewerBtn.title, context.I18N.t(key, { viewer: name }));
+            assert.equal(context.openReliefViewerBtn.title,
+                key === 'noProposalViewerHint' ? noViewer : context.I18N.t(key, { viewer: name }));
             assert.equal(context.openReliefViewerBtn.disabled, key !== 'openReliefHint');
         }
+        // Without the planner's own 3D there is no "Vidi" or "U kabinu" to point to.
+        context.CAPABILITIES = { station3d: false };
+        vm.runInContext('refreshReliefViewerButton()', context);
+        assert.equal(context.openReliefViewerBtn.title, context.I18N.t('noProposalViewerHint'));
+        assert.equal(context.openReliefViewerBtn.disabled, true);
         assert.match(context.I18N.t('openReliefHint', { viewer: relief }), new RegExp(relief));
     });
 }

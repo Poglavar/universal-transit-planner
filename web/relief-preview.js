@@ -211,6 +211,13 @@
     // Extra params a viewer opens with are its catalog entry's (`embedQuery`):
     // the relief viewer takes the OSM drape, so the track reads against
     // streets and place names. (Earlier tried: izohipse=20 contour bands.)
+    // Why the button is greyed, and the planner's own 3D where the city has it.
+    function noViewerTitle() {
+        const t = window.__transitI18n.t;
+        const station3d = window.__TRANSIT_RUNTIME_CONFIG__?.capabilities?.station3d === true;
+        return [t('noProposalViewerHint'), station3d ? t('plannerOwn3dHint') : ''].filter(Boolean).join(' ');
+    }
+
     function embedUrl(candidate) {
         return window.ReliefViewerLink.viewerEmbedAddress(candidate, window.location);
     }
@@ -509,7 +516,7 @@
             if (outside) button.dataset.unavailable = '';
             else delete button.dataset.unavailable;
             button.disabled = outside || dock.classList.contains('is-loading');
-            button.title = outside ? window.__transitI18n.t('noProposalViewerHint') : ownTitle;
+            button.title = outside ? noViewerTitle() : ownTitle;
         }, 800);
     }
 

@@ -770,6 +770,28 @@ test.describe('height profile', () => {
     await expect(viewerButton).not.toHaveClass(/capability-unavailable/);
     await expect(page.locator('.relief-preview-panel')).toHaveCount(0);
   });
+
+  // A city far from any viewer, without the planner's own 3D (Station3D) either, as a new
+  // deployment starts: the 3D buttons are still there, greyed, and point to nothing that is missing.
+  test('a city with neither a 3D viewer nor Station3D still shows both 3D buttons greyed', async ({ page }) => {
+    await page.route('**/city-config.generated.js*', async route => {
+      const response = await route.fetch();
+      const body = (await response.text())
+        .replace(/\n {2}"proposalViewers": \[[\s\S]*?\n {2}\]/, '\n  "proposalViewers": []')
+        .replace('\n    "station3d": true,', '\n    "station3d": false,');
+      await route.fulfill({ response, body });
+    });
+    await page.reload({ waitUntil: 'load' });
+    await waitForPlanner(page);
+    expect(await page.evaluate(() => [CITY_CONFIG.proposalViewers, CAPABILITIES.station3d])).toEqual([[], false]);
+    await editHeights(page);
+    for (const id of ['#openReliefPreview', '#openReliefViewer']) {
+      const button = page.locator(id);
+      await expect(button).toBeVisible();
+      await expect(button).toBeDisabled();
+      await expect(button).toHaveAttribute('title', 'Za ovo područje nije postavljen 3D preglednik.');
+    }
+  });
 });
 
 // ─── Selecting a node or a station in the height strip ──────────────────────
