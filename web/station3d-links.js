@@ -1,9 +1,13 @@
-// Planner-only Station3D URL parsing. Authored campaigns belong to downstream
-// story hosts and are deliberately absent from this repository.
-(function exposeStation3DLinks(root, factory) {
+// Planner-only Station3D URL parsing: which session a link opens, and where.
+// The engine's own session options (?future=1, ?radio=1) are read by
+// Station3D.linkSessionOptions, so this parser never names them. Authored
+// campaigns belong to downstream story hosts and are deliberately absent from
+// this repository. The global is the planner's own: __station3DLinks belongs
+// to the engine, which sets it when it loads.
+(function exposePlannerSessionLinks(root, factory) {
     const api = factory();
     if (typeof module === 'object' && module.exports) module.exports = api;
-    root.__station3DLinks = api;
+    root.__plannerSessionLinks = api;
 }(globalThis, function createPlannerLinks() {
     'use strict';
 
@@ -27,9 +31,6 @@
                 ? params.get('railProfile') : null,
             proposalIds: (params.get('proposals') || '')
                 .split(',').map(value => value.trim()).filter(Boolean),
-            // ?future=1: a walk also shows the buildings the city's world profile
-            // offers as planned (station3d.worldProfile.plannedBuildings).
-            plannedBuildings: params.get('future') === '1',
         });
     }
 

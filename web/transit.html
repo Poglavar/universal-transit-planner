@@ -7,7 +7,7 @@
     <script src="station3d-links.js"></script>
     <script>
         {
-            const destination = window.__station3DLinks.legacyExplorerRedirect(location.href, {
+            const destination = window.__plannerSessionLinks.legacyExplorerRedirect(location.href, {
                 baseUrl: window.__TRANSIT_APP_CONFIG__?.externalExplorerBaseUrl,
             });
             if (destination) location.replace(destination);

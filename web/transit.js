@@ -9670,7 +9670,6 @@ async function applyWalk3DLink(options = {}) {
         headingDeg = 0,
         pitchDeg = 0,
         proposalIds = null,
-        plannedBuildings = false,
     } = options;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
         throw new Error('Za 3D šetnju trebate zadati lat i lon.');
@@ -9701,6 +9700,8 @@ async function applyWalk3DLink(options = {}) {
     const proposalRail = await prepareProposalRailWalkOptions(proposalIds, plannerWalkOptions);
     if (!planner3DOpenIntentIsCurrent(openGeneration)) return false;
     station3D.openWalk(lat, lon, {
+        // The engine's own options from the link (?future=1, ?radio=1), unnamed here.
+        ...station3D.linkSessionOptions(window.location.search),
         ...plannerWalkOptions,
         otherTracks: proposalRail.otherTracks,
         customTrackCorridors: proposalRail.customTrackCorridors,
@@ -9708,7 +9709,6 @@ async function applyWalk3DLink(options = {}) {
         initialLookPitchDeg: pitchDeg,
         proposalIds: proposalRail.proposalIds.length > 0 ? proposalRail.proposalIds : proposalIds,
         prefetchedProposals: proposalRail.prefetchedProposals,
-        plannedBuildings,
     });
     setStatusMessage('Otvorena 3D šetnja na podijeljenoj lokaciji.');
     return true;
@@ -16330,10 +16330,10 @@ async function loadSavedProject(projectId) {
 // Check for ?project=ID query param; if absent, load the top leaderboard project
 // unless a scene deeplink explicitly requests the empty live-network view.
 const urlParams = new URLSearchParams(window.location.search);
-const station3DSessionLink = window.__station3DLinks.parseSessionQuery(window.location.search);
+const station3DSessionLink = window.__plannerSessionLinks.parseSessionQuery(window.location.search);
 const station3DLinkMode = station3DSessionLink.mode;
 // A redirect can be pending while the old document finishes parsing.
-const explorerRedirectRequested = !!window.__station3DLinks.legacyExplorerRedirect(window.location.href);
+const explorerRedirectRequested = !!window.__plannerSessionLinks.legacyExplorerRedirect(window.location.href);
 const loadProjectId = urlParams.get('project');
 // ?new=1 forces a blank planner: without it, a project-less load falls back to
 // the top leaderboard project (a landing demo), which would hijack "start a new
@@ -16459,7 +16459,6 @@ const initialProjectLoadPromise = (async () => {
             headingDeg: Number.isFinite(linkedWalkHeadingParam) ? linkedWalkHeadingParam : 0,
             pitchDeg: Number.isFinite(linkedWalkPitchParam) ? linkedWalkPitchParam : 0,
             proposalIds: linkedWalkProposalsParam.length > 0 ? linkedWalkProposalsParam : null,
-            plannedBuildings: station3DSessionLink.plannedBuildings,
         }).catch(error => {
             console.error('3D walk deeplink failed:', error);
             setStatusMessage(error.message, true);

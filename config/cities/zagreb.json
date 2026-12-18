@@ -144,6 +144,14 @@
         "endpoint": "veleprojekti/future-buildings",
         "radiusM": 1500
       },
+      "buildingInteriors": {
+        "endpoint": "building-by-object/{objectId}/interior",
+        "buildingEndpoint": "building/{buildingId}/interior"
+      },
+      "radio": {
+        "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/SLJEME.mp3",
+        "name": "Radio Sljeme"
+      },
       "styleFrom": "nearest-city",
       "terrain": {
         "surfaceStyle": "grass",

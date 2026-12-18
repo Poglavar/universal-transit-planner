@@ -191,6 +191,37 @@ export function validateCityManifest(city, expectedId = null) {
             }
         }
     }
+    // A building's floor plans, asked for below the planner API base when the walker
+    // enters it: each endpoint names the one id it is asked for by.
+    if (city.station3d?.worldProfile?.buildingInteriors !== undefined) {
+        const interiors = city.station3d.worldProfile.buildingInteriors;
+        if (!interiors || typeof interiors !== 'object' || Array.isArray(interiors)) {
+            add('station3d.worldProfile.buildingInteriors must be an object');
+        } else {
+            for (const [field, token] of [['endpoint', '{objectId}'], ['buildingEndpoint', '{buildingId}']]) {
+                const value = interiors[field];
+                if (field === 'buildingEndpoint' && value === undefined) continue;
+                if (typeof value !== 'string' || value.split(token).length !== 2
+                    || !isSafeRelativePath(value.replace(token, 'id'))) {
+                    add(`station3d.worldProfile.buildingInteriors.${field} must be a safe relative path naming ${token} once`);
+                }
+            }
+        }
+    }
+    // The city's radio station: a live https stream the walk plays when the player turns it on.
+    if (city.station3d?.worldProfile?.radio !== undefined) {
+        const radio = city.station3d.worldProfile.radio;
+        if (!radio || typeof radio !== 'object' || Array.isArray(radio)) {
+            add('station3d.worldProfile.radio must be an object');
+        } else {
+            let url = null;
+            try { url = new URL(radio.url); } catch { url = null; }
+            if (url?.protocol !== 'https:') add('station3d.worldProfile.radio.url must be an https URL');
+            if (typeof radio.name !== 'string' || !radio.name.trim()) {
+                add('station3d.worldProfile.radio.name must be a non-empty string');
+            }
+        }
+    }
 
     if (!city.features || typeof city.features !== 'object') {
         add('features must be an object');

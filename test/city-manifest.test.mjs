@@ -134,6 +134,30 @@ test('Station3D loading branding uses a local city-pack asset', () => {
     )));
 });
 
+test('floor plans are asked for below the planner API, and the radio is an https stream', () => {
+    assert.deepEqual(validateCityManifest(structuredClone(zagreb), 'zagreb'), []);
+    assert.equal(zagreb.station3d.worldProfile.radio.name, 'Radio Sljeme');
+    const withoutBuildingEndpoint = structuredClone(zagreb);
+    delete withoutBuildingEndpoint.station3d.worldProfile.buildingInteriors.buildingEndpoint;
+    assert.deepEqual(validateCityManifest(withoutBuildingEndpoint, 'zagreb'), []);
+    const rejected = (mutate, field) => {
+        const invalid = structuredClone(zagreb);
+        mutate(invalid.station3d.worldProfile);
+        return validateCityManifest(invalid, 'zagreb').some(error => error.includes(field));
+    };
+    for (const endpoint of ['https://elsewhere.example/{objectId}', '/building-by-object/{objectId}/interior',
+        '../{objectId}', 'building-by-object/interior', 'a/{objectId}/{objectId}', undefined]) {
+        assert.ok(rejected(profile => { profile.buildingInteriors.endpoint = endpoint; }, 'buildingInteriors.endpoint'),
+            `endpoint ${JSON.stringify(endpoint)} must be rejected`);
+    }
+    assert.ok(rejected(profile => { profile.buildingInteriors.buildingEndpoint = 'building/{objectId}/interior'; },
+        'buildingInteriors.buildingEndpoint'));
+    for (const url of ['http://example.test/live.mp3', 'live.mp3', '', undefined]) {
+        assert.ok(rejected(profile => { profile.radio.url = url; }, 'radio.url'), `radio url ${JSON.stringify(url)} must be rejected`);
+    }
+    assert.ok(rejected(profile => { profile.radio.name = ' '; }, 'radio.name'));
+});
+
 test('planned buildings are requested from a path below the planner API', () => {
     assert.deepEqual(zagreb.station3d.worldProfile.plannedBuildings, {
         endpoint: 'veleprojekti/future-buildings',

@@ -60,28 +60,25 @@ test('default world profile selects the global terrain provider contract', async
     assert.equal(adapter.DEFAULT_WORLD_PROFILE.terrain.source, 'copernicus-glo30');
 });
 
-test('a walk link asks for planned buildings only with future=1', async () => {
+test('the planner parses routing only, under its own global', async () => {
     const links = await commonJsApi('../web/station3d-links.js');
-    const link = links.parseSessionQuery('?st3d=walk&lat=45.8&lon=15.9&future=1');
+    const link = links.parseSessionQuery('?st3d=walk&lat=45.8&lon=15.9&future=1&radio=1');
     assert.equal(link.mode, 'walk');
-    assert.equal(link.plannedBuildings, true);
-    assert.equal(links.parseSessionQuery('?st3d=walk&lat=45.8&lon=15.9').plannedBuildings, false);
-    assert.equal(links.parseSessionQuery('?st3d=walk&lat=45.8&lon=15.9&future=0').plannedBuildings, false);
-    assert.equal(links.parseSessionQuery('?st3d=walk&lat=45.8&lon=15.9&future=true').plannedBuildings, false);
+    assert.equal('plannedBuildings' in link, false, 'the engine reads its own session options');
+    assert.equal('radio' in link, false);
+    const source = await readFile(new URL('../web/station3d-links.js', import.meta.url), 'utf8');
+    assert.match(source, /root\.__plannerSessionLinks = api;/);
+    assert.doesNotMatch(source, /root\.__station3DLinks\s*=/, 'the engine sets __station3DLinks when it loads');
 });
 
-test('the walk deeplink hands the planned-buildings request to Station3D', async () => {
+test('the walk deeplink passes the engine its own link options unnamed', async () => {
     const transit = await readFile(new URL('../web/transit.js', import.meta.url), 'utf8');
     const from = transit.indexOf('async function applyWalk3DLink');
     const to = transit.indexOf('function consensusApiBaseForWalkLink', from);
     assert.ok(from !== -1 && to !== -1, 'applyWalk3DLink is in transit.js');
     const body = transit.slice(from, to);
-    assert.match(body, /plannedBuildings = false,\s*\} = options;/);
-    assert.match(body, /station3D\.openWalk\(lat, lon, \{[^}]*\bplannedBuildings,\s*\}\);/);
-    assert.match(
-        transit,
-        /applyWalk3DLink\(\{[^}]*plannedBuildings: station3DSessionLink\.plannedBuildings,\s*\}\)/,
-    );
+    assert.match(body, /station3D\.openWalk\(lat, lon, \{\s*(?:\/\/[^\n]*\n\s*)?\.\.\.station3D\.linkSessionOptions\(window\.location\.search\),/);
+    assert.doesNotMatch(transit, /window\.__station3DLinks/, 'the planner reads its own parser only');
 });
 
 test('legacy explorer links hand off only when a deployment configures a host', async () => {
