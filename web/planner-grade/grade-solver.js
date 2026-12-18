@@ -82,6 +82,14 @@
         selfCrossingToleranceM: 1,  // measurement slack before a solve is called violating
         selfCrossingMaxRounds: 3,
         selfCrossingBandM: 25,      // half-width of the red strip band at each pass
+        // Clearance requirements (clearance-requirements.js): crossings the
+        // track must pass over or under — a road under the bridge it runs
+        // along, a motorway or main railway crossed in the open. Same
+        // pin-and-re-solve loop as the self-crossings; the clearance actually
+        // reached is measured afterwards, never assumed from the pins.
+        clearanceMaxRounds: 3,
+        clearanceToleranceM: 0.05,
+        clearanceBandM: 25,         // half-width of the red strip band at an unmet crossing
         // Elevation quantization: never coarser than half the per-chord rise
         // (or adjacent levels become unreachable and the DP can only go flat),
         // capped so pathological ranges cannot explode the state space.
@@ -591,11 +599,154 @@
         return violations;
     }
 
+    // ---- clearance requirements ---------------------------------------------
+    // Requirements from clearance-requirements.js, trimmed to this profile's
+    // chainage range. Each: {id, dMs, mode: 'over' | 'over-or-under', over:
+    // {minM, targetM}, under: {maxM, targetM} | null, label}. Clearance is the
+    // rail's height above the ground at the crossing (negative = below it).
+    function normalizeClearanceRequirements(input, stations) {
+        const startM = stations[0];
+        const endM = stations[stations.length - 1];
+        const finiteBand = (band, keys) => (band && keys.every((key) => finiteOrNull(band[key]) !== null)
+            ? Object.fromEntries(keys.map((key) => [key, Number(band[key])]))
+            : null);
+        return (input || []).map((raw) => {
+            const dMs = (Array.isArray(raw?.dMs) ? raw.dMs : [])
+                .map(finiteOrNull)
+                .filter((dM) => dM !== null && dM >= startM && dM <= endM)
+                .sort((a, b) => a - b);
+            const over = finiteBand(raw?.over, ['minM', 'targetM']);
+            const under = raw?.mode === 'over' ? null : finiteBand(raw?.under, ['maxM', 'targetM']);
+            if (dMs.length === 0 || (!over && !under)) return null;
+            return {
+                id: String(raw?.id || ''),
+                label: String(raw?.label || ''),
+                kind: raw?.kind || null,
+                mode: under ? 'over-or-under' : 'over',
+                dMs,
+                over,
+                under,
+            };
+        }).filter(Boolean);
+    }
+
+    // The clearance reached at each crossing point, and whether it clears the
+    // requirement over or under. Unknown elevation or ground is 'unknown',
+    // never a pass and never a violation.
+    function measureClearance(requirement, elevAt, groundAt, toleranceM) {
+        const clearancesM = requirement.dMs.map((dM) => {
+            const elev = finiteOrNull(elevAt(dM));
+            const ground = finiteOrNull(groundAt(dM));
+            return elev === null || ground === null ? null : elev - ground;
+        });
+        const known = clearancesM.filter((value) => value !== null);
+        if (known.length !== clearancesM.length || known.length === 0) {
+            return { clearancesM, status: 'unknown', direction: null };
+        }
+        const over = !!requirement.over && known.every((c) => c >= requirement.over.minM - toleranceM);
+        const under = !!requirement.under && known.every((c) => c <= requirement.under.maxM + toleranceM);
+        return {
+            clearancesM,
+            status: over || under ? 'satisfied' : 'violation',
+            direction: over ? 'over' : (under ? 'under' : null),
+        };
+    }
+
+    // Pins for every unmet requirement: one height for the whole requirement
+    // (a deck over two carriageways is one deck), the target above the highest
+    // ground beneath or below the lowest. The sample nearest each crossing
+    // point is pinned first; only if that still leaves the crossing short (the
+    // rail between samples sags towards the lower neighbour) are both samples
+    // either side pinned, which makes the interpolated rail at the crossing
+    // exactly the target. Pinning both at once lengthens the level deck by a
+    // whole sample and can leave no room for the ramp down to a station
+    // beside the bridge. A requirement that may go either way goes under only
+    // when the solve already runs in a cut there. Samples owned by a station
+    // or a user lock are never moved; such a requirement is reported, not
+    // forced.
+    function planClearancePins(requirements, elevAt, groundAt, context) {
+        const { stations, pins, injected, toleranceM } = context;
+        const plans = [];
+        for (const requirement of requirements) {
+            const measured = measureClearance(requirement, elevAt, groundAt, toleranceM);
+            if (measured.status !== 'violation') continue;
+            const grounds = requirement.dMs.map(groundAt);
+            const mean = measured.clearancesM.reduce((a, b) => a + b, 0) / measured.clearancesM.length;
+            const goUnder = !!requirement.under && (!requirement.over || mean < -context.atGradeEpsM);
+            const elevAslM = goUnder
+                ? Math.min(...grounds) + requirement.under.targetM
+                : Math.max(...grounds) + requirement.over.targetM;
+            for (const dM of requirement.dMs) {
+                let upper = 1;
+                while (upper < stations.length - 1 && stations[upper] < dM) upper++;
+                const nearest = dM - stations[upper - 1] <= stations[upper] - dM ? upper - 1 : upper;
+                const alreadyAimed = injected.has(nearest) && pins.get(nearest) === elevAslM;
+                for (const index of alreadyAimed ? [upper - 1, upper] : [nearest]) {
+                    if (pins.has(index) && !injected.has(index)) continue;
+                    plans.push({ index, elevAslM });
+                }
+            }
+        }
+        return plans;
+    }
+
+    // Each requirement measured on a finished profile: the evaluated list (for
+    // the strip's explanations) and a red band at every unmet crossing point.
+    function evaluateClearanceRequirements(requirements, elevAt, groundAt, options) {
+        const opts = Object.assign({}, DEFAULTS, options || {});
+        const evaluated = [];
+        const violations = [];
+        for (const requirement of requirements) {
+            const measured = measureClearance(requirement, elevAt, groundAt, opts.clearanceToleranceM);
+            evaluated.push({ ...requirement, ...measured });
+            if (measured.status !== 'violation') continue;
+            const worst = measured.clearancesM.reduce((a, b) => (Math.abs(a) < Math.abs(b) ? a : b));
+            const minimum = requirement.under
+                ? `min ${requirement.over.minM} m iznad ili ${-requirement.under.maxM} m ispod`
+                : `min ${requirement.over.minM} m iznad`;
+            violations.push({
+                type: 'clearance',
+                dM0: Math.max(opts.startM, requirement.dMs[0] - opts.clearanceBandM),
+                dM1: Math.min(opts.endM, requirement.dMs[requirement.dMs.length - 1] + opts.clearanceBandM),
+                message: `${requirement.label}: razmak ${worst.toFixed(1)} m (${minimum})`,
+            });
+        }
+        return { evaluated, violations };
+    }
+
+    // A crossing the track clears is a structure where it crosses: the cost
+    // classes call a 6 m rise an embankment and a 6 m dip a cut, and an
+    // embankment laid across the avenue it should bridge blocks it (the 3D
+    // views build what the regime says). So the samples at a cleared crossing
+    // are a viaduct when the track passes over and a tunnel when it passes
+    // under, reaching one sample past the outermost crossing point on each side
+    // of a requirement — two carriageways are one bridge.
+    function markClearedCrossings(regimes, stations, evaluated) {
+        if (!evaluated?.length || stations.length < 2) return regimes;
+        const out = regimes.slice();
+        for (const requirement of evaluated) {
+            if (requirement.status !== 'satisfied' || !requirement.direction) continue;
+            const regime = requirement.direction === 'over' ? 'viaduct' : 'tunnel';
+            const first = requirement.dMs[0];
+            const last = requirement.dMs[requirement.dMs.length - 1];
+            let lo = 0;
+            while (lo < stations.length - 1 && stations[lo + 1] <= first) lo++;
+            let hi = stations.length - 1;
+            while (hi > 0 && stations[hi - 1] >= last) hi--;
+            for (let i = lo; i <= hi; i++) out[i] = regime;
+        }
+        return out;
+    }
+
     // ---- solver ---------------------------------------------------------------
     // terrainPoints: [{dM, elevAslM|null}], ascending dM (the /terrain/profile shape).
     // options: {
     //   maxGradePct            required — per-gauge limit (g1435 4, g1000 6, monorail 8)
     //   lockedPvis             [{dM, elevAslM}] must-pass points (profile-strip drags)
+    //   generatedPins          [{dM, elevAslM}] must-pass points the planner sets
+    //                          itself (a junction's height on the track it
+    //                          joins); kept as PVIs but never saved as locks
+    //   clearanceRequirements  crossings to pass over/under (clearance-requirements.js)
     //   stationSpans           [{dM0, dM1, elevAslM?}] low-level forced-level
     //                          runs; callers integrating real stations should
     //                          use solveGradeProfileWithStations so the level
@@ -651,6 +802,12 @@
                 span.elev = inside.reduce((a, b) => a + b, 0) / inside.length;
             }
             for (let i = span.from; i <= span.to; i++) pins.set(i, span.elev);
+        }
+        for (const pin of opts.generatedPins || []) {
+            const elev = finiteOrNull(pin?.elevAslM);
+            const dM = finiteOrNull(pin?.dM);
+            if (elev === null || dM === null) continue;
+            pins.set(nearestIndex(dM), elev);
         }
         const lockedPinIndices = new Set();
         for (const pvi of opts.lockedPvis || []) {
@@ -737,8 +894,55 @@
             }));
         }
 
+        // Crossings that must be passed over or under: pin the unmet ones to
+        // their target height and re-solve, as for the self-crossings above.
+        const clearanceRequirements = normalizeClearanceRequirements(opts.clearanceRequirements, stations);
+        const groundAt = (dM) => interpolatedElevation(rows, dM);
+        let clearance = { evaluated: [], violations: [] };
+        if (clearanceRequirements.length > 0) {
+            const clearanceInjected = new Set();
+            for (let round = 0; round < opts.clearanceMaxRounds; round++) {
+                const plans = planClearancePins(
+                    clearanceRequirements,
+                    (dM) => interpolatedTrackElevation(stations, track, dM),
+                    groundAt,
+                    {
+                        stations,
+                        pins,
+                        injected: clearanceInjected,
+                        toleranceM: opts.clearanceToleranceM,
+                        atGradeEpsM: opts.atGradeEpsM,
+                    },
+                );
+                const changed = plans.filter((plan) => pins.get(plan.index) !== plan.elevAslM);
+                if (changed.length === 0) break;
+                for (const plan of changed) {
+                    pins.set(plan.index, plan.elevAslM);
+                    clearanceInjected.add(plan.index);
+                }
+                track = easeAndClamp(
+                    solveAlignmentDp(stations, denoised, maxGrade, pins, opts),
+                    stations, maxGrade, pins,
+                );
+            }
+            if (clearanceInjected.size > 0) {
+                for (const violation of pinGradeViolations()) {
+                    const duplicate = violations.some((existing) => existing.type === violation.type
+                        && existing.dM0 === violation.dM0 && existing.dM1 === violation.dM1);
+                    if (!duplicate) violations.push(violation);
+                }
+            }
+            clearance = evaluateClearanceRequirements(
+                clearanceRequirements,
+                (dM) => interpolatedTrackElevation(stations, track, dM),
+                groundAt,
+                { ...opts, startM: stations[0], endM: stations[lastIndex] },
+            );
+            violations.push(...clearance.violations);
+        }
+
         const diffs = track.map((elev, i) => elev - denoised[i]);
-        const regimes = classifyRegimes(diffs, stations, opts);
+        const regimes = markClearedCrossings(classifyRegimes(diffs, stations, opts), stations, clearance.evaluated);
 
         const steps = rows.map((row, i) => {
             const next = i < lastIndex ? i + 1 : i;
@@ -771,7 +975,7 @@
             opts.structureContext.constraints,
             opts.structureConstraintToleranceM,
         );
-        return { steps, pvis, violations, structureConstraints };
+        return { steps, pvis, violations, structureConstraints, clearance: clearance.evaluated };
     }
 
     // Elevation on a solved step series at an arbitrary chainage. Kept here,
@@ -1047,8 +1251,16 @@
         };
 
         const track = stations.map(elevAt);
+        // Clearances are audited here too, never forced: a drawn profile that
+        // dips under the road it should bridge shows red where it does.
+        const clearance = evaluateClearanceRequirements(
+            normalizeClearanceRequirements(opts.clearanceRequirements, stations),
+            (dM) => interpolatedTrackElevation(stations, track, dM),
+            (dM) => interpolatedElevation(rows, dM),
+            { ...opts, startM: stations[0], endM: stations[lastIndex] },
+        );
         const diffs = track.map((elev, i) => elev - denoised[i]);
-        const regimes = classifyRegimes(diffs, stations, opts);
+        const regimes = markClearedCrossings(classifyRegimes(diffs, stations, opts), stations, clearance.evaluated);
 
         const steps = rows.map((row, i) => {
             const next = i < lastIndex ? i + 1 : i;
@@ -1100,6 +1312,8 @@
             ));
         }
 
+        violations.push(...clearance.violations);
+
         const structureConstraints = evaluateStructureConstraints(
             stations,
             track,
@@ -1107,7 +1321,66 @@
             opts.structureConstraints,
             opts.structureConstraintToleranceM,
         );
-        return { steps, pvis, violations, structureConstraints };
+        return { steps, pvis, violations, structureConstraints, clearance: clearance.evaluated };
+    }
+
+    // A track lengthened past the profile it carries — drawn further from one
+    // end, or an end node dragged outward. The carried nodes stop where the old
+    // track stopped, and deriving from them alone continues the new part flat
+    // at the old end's height across whatever ground lies there. Solve only the
+    // new part, starting from the old end's height, and join its nodes to the
+    // carried ones; the carried part comes back exactly as it was.
+    //   carriedPvis  [{dM, elevAslM, locked}] already on the current chainage
+    //   options      as for solveGradeProfileWithStations; stationCenters,
+    //                generatedPins and lockedPvis are trimmed to each new part
+    // Returns the joined node list, or null when the carried nodes already
+    // span the whole track.
+    const EXTENSION_MIN_M = 2;
+    function extendCarriedProfile(terrainPoints, carriedPvis, options) {
+        const rows = sanitizeTerrain(terrainPoints);
+        if (!rows) return null;
+        const carried = (carriedPvis || [])
+            .map((p) => ({ dM: finiteOrNull(p?.dM), elevAslM: finiteOrNull(p?.elevAslM), locked: !!p?.locked }))
+            .filter((p) => p.dM !== null && p.elevAslM !== null)
+            .sort((a, b) => a.dM - b.dM);
+        if (carried.length < 2) return null;
+        const startM = rows[0].dM;
+        const endM = rows[rows.length - 1].dM;
+        const first = carried[0];
+        const last = carried[carried.length - 1];
+        const opts = options || {};
+        const inRange = (list, fromM, toM, key = 'dM') => (list || [])
+            .filter((item) => finiteOrNull(item?.[key]) !== null && item[key] >= fromM && item[key] <= toM);
+        // The new part on its own terrain, opening with a sample at the joint
+        // and held there at the joint's height.
+        const solvePart = (fromM, toM, joint) => {
+            const part = rows.filter((row) => row.dM > fromM && row.dM < toM)
+                .map((row) => ({ dM: row.dM, elevAslM: row.elev }));
+            part.push({ dM: fromM, elevAslM: interpolatedElevation(rows, fromM) });
+            part.push({ dM: toM, elevAslM: interpolatedElevation(rows, toM) });
+            part.sort((a, b) => a.dM - b.dM);
+            const solved = solveGradeProfileWithStations(part, {
+                ...opts,
+                selfCrossings: [],
+                lockedPvis: inRange(opts.lockedPvis, fromM, toM),
+                generatedPins: [...inRange(opts.generatedPins, fromM, toM), joint],
+                stationCenters: inRange(opts.stationCenters, fromM, toM, 'dM0')
+                    .filter((station) => station.dM1 <= toM),
+            });
+            return solved.pvis.map((pvi) => ({ ...pvi, locked: !!pvi.locked }));
+        };
+        let head = [];
+        let tail = [];
+        if (first.dM - startM >= EXTENSION_MIN_M) {
+            head = solvePart(startM, first.dM, { dM: first.dM, elevAslM: first.elevAslM })
+                .filter((pvi) => pvi.dM < first.dM - 1e-6);
+        }
+        if (endM - last.dM >= EXTENSION_MIN_M) {
+            tail = solvePart(last.dM, endM, { dM: last.dM, elevAslM: last.elevAslM })
+                .filter((pvi) => pvi.dM > last.dM + 1e-6);
+        }
+        if (head.length === 0 && tail.length === 0) return null;
+        return [...head, ...carried, ...tail];
     }
 
     // The PVI set "recompute" produces on a route that already has pins: the
@@ -1149,8 +1422,11 @@
         applyStationSpansToPvis,
         planStationSpanTransition,
         pinnedRecomputePvis,
+        extendCarriedProfile,
         normalizeStructureConstraints,
         evaluateStructureConstraints,
+        normalizeClearanceRequirements,
+        evaluateClearanceRequirements,
         DEFAULTS,
     };
 }));

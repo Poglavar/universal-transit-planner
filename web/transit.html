@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261218-3"></script>
+    <script src="i18n.js?v=20261218-4"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
     <meta name="description"
@@ -628,7 +628,11 @@
     <script src="planner-grade/grade-view.js?v=20260731-1"></script>
     <script src="planner-grade/road-crossing.js?v=20260731-2"></script>
     <script src="planner-grade/self-crossing.js?v=20260731-2"></script>
-    <script src="planner-grade/grade-solver.js?v=20260731-3"></script>
+    <!-- window.__clearanceRequirements: roads/railways a track must clear, bridges it runs along;
+         window.__junctionHeights: the rail height a track joins another track at -->
+    <script src="planner-grade/clearance-requirements.js?v=20261218-1"></script>
+    <script src="planner-grade/junction-heights.js?v=20261218-1"></script>
+    <script src="planner-grade/grade-solver.js?v=20261218-1"></script>
     <script src="planner-cab-target.js?v=20260727-1"></script>
     <script src="planner-cab-hint.js?v=20261217-1"></script>
     <script src="planner-grade/profile-fixpoint.js?v=20260727-1"></script>
@@ -636,7 +640,7 @@
     <script src="planner-grade/vertical-profile.js?v=20261217-1"></script>
     <script src="planner-grade/terrain-profile-fetch.js?v=20260802-1"></script>
     <script src="planner-grade/profile-render.js?v=20260730-2"></script>
-    <script src="planner-grade/profile-strip.js?v=20261217-2"></script>
+    <script src="planner-grade/profile-strip.js?v=20261218-1"></script>
     <!-- window.__profileInspector: texts and ± steps for the node or station selected in the strip -->
     <script src="planner-grade/profile-inspector.js?v=20261217-1"></script>
     <!-- window.__civilObjects: discrete structures (viaducts/cuts/tunnels/…) detected from a solved profile -->
@@ -668,7 +672,7 @@
     <!-- window.LineServices: which tracks a line runs over. After saved-lines.js, which it
          reads saved lines with, and before transit.js, which reads its figures while it loads. -->
     <script src="line-services.js?v=20261217-1"></script>
-    <script src="transit.js?v=20261218-3"></script>
+    <script src="transit.js?v=20261218-4"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->

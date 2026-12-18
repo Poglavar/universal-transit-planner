@@ -105,6 +105,28 @@
         return 'at-grade';
     }
     // Traffic-light colour for a grade vs the track's max incline.
+    // Hover rows naming the crossing the heights must clear near the cursor
+    // (grade-solver.js evaluateClearanceRequirements): why a bridge or an
+    // underpass is there, and the clearance it reaches.
+    const CLEARANCE_READOUT_REACH_M = 25;
+    function clearanceReadoutRows(clearance, dM) {
+        const rows = [];
+        for (const requirement of clearance || []) {
+            const dMs = requirement?.dMs || [];
+            if (!dMs.length || dM < dMs[0] - CLEARANCE_READOUT_REACH_M
+                || dM > dMs[dMs.length - 1] + CLEARANCE_READOUT_REACH_M) continue;
+            const known = (requirement.clearancesM || []).filter(Number.isFinite);
+            const reached = known.length
+                ? `${Math.min(...known.map(Math.abs)).toFixed(1)} m ${known[0] >= 0 ? 'iznad' : 'ispod'}`
+                : '—';
+            rows.push({
+                text: `${requirement.status === 'violation' ? '⚠︎ ' : ''}${requirement.label} · ${reached}`,
+                color: requirement.status === 'violation' ? '#dc2626' : '#0d6b6b',
+            });
+        }
+        return rows;
+    }
+
     function gradeColor(gradePct, maxPct) {
         const ratio = Math.abs(gradePct) / Math.max(0.1, maxPct);
         if (ratio > 1) return '#dc2626';    // red — over the limit
@@ -1297,6 +1319,7 @@
                         color: structure.status === 'review' ? '#dc2626'
                             : (renderApi.STRUCTURE_COLORS[structure.type] || '#555'),
                     }] : []),
+                    ...clearanceReadoutRows(state.clearance, readoutDM),
                     { text: `${Math.round(readoutElev)} m n.v.`, color: '#333' },
                     { text: `${(layout.dispDM(readoutDM) / 1000).toFixed(3)} km`, color: '#333' },
                     { text: `Nagib ${signedGrade}`, color: gradeColor(gradePct, Number(state.maxGradePct) || 4) },

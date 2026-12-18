@@ -1886,13 +1886,16 @@ function resolveTrackVerticalProfile(track, lockedPvis) {
     const terrain = track._terrainProfile;
     if (!terrain || terrain.geomHash !== currentTrackGeomHash(track)) return false;
     const locks = lockedPvis ?? getLockPvisFromEdits(track);
+    const evidence = trackSolverEvidence(track);
     const outcome = window.__profileFixpoint.solveToStableHash({
         hashNow: () => currentTrackProfileHash(track),
         solveOnce: (geomHash) => {
             const solved = window.__plannerGrade.solveGradeProfileWithStations(terrain.points, {
                 maxGradePct: GAUGES[normalizeGauge(track.gauge)].maxInclinePct,
                 lockedPvis: locks,
-                structureConstraints: track.verticalProfile?.structureConstraints || [],
+                generatedPins: evidence.generatedPins,
+                clearanceRequirements: evidence.clearanceRequirements,
+                structureConstraints: evidence.structureConstraints,
                 structureTerrainPoints: terrain.points,
                 // Spiral/loop routes: the solver holds the crossing passes a
                 // deck-plus-clearance apart (pure geometry, cached per hash).
@@ -1990,6 +1993,30 @@ function invalidateLineElevationCaches(track) {
     for (const line of linesUsingTrack(track)) line._elevationProfile = null;
 }
 
+// Evidence for a solve that must not fail the solve: without it the track is
+// solved on terrain alone and the strip says the crossings were not checked.
+function settleTrackClearanceEvidence(track) {
+    return ensureTrackClearanceEvidence(track).catch((err) => {
+        console.warn(`[grade] crossings for track ${track.id} could not be checked:`, err?.message || err);
+        return null;
+    });
+}
+
+// The new part of a lengthened track, solved from where the carried nodes end
+// (grade-solver.js extendCarriedProfile); null when nothing was added.
+function extendTrackCarriedProfile(track, carried) {
+    const terrain = track._terrainProfile;
+    if (!terrain || terrain.geomHash !== currentTrackGeomHash(track)) return null;
+    return window.__plannerGrade.extendCarriedProfile(terrain.points, carried, {
+        maxGradePct: GAUGES[normalizeGauge(track.gauge)].maxInclinePct,
+        lockedPvis: getLockPvisFromEdits(track),
+        ...trackSolverEvidence(track),
+        structureTerrainPoints: terrain.points,
+        stationCenters: trackProfileStationInputs(track),
+        stationHalfSpanM: STATION_PROFILE_DEFAULT_HALF_SPAN_M,
+    });
+}
+
 async function computeTrackVerticalProfile(track) {
     if (!project.tracks.includes(track)) return; // deleted while debouncing
     const geomHash = currentTrackProfileHash(track);
@@ -2043,7 +2070,7 @@ async function computeTrackVerticalProfile(track) {
     const token = (track._verticalProfileToken || 0) + 1;
     track._verticalProfileToken = token;
     try {
-        await fetchTerrainProfileForTrack(track);
+        await Promise.all([fetchTerrainProfileForTrack(track), settleTrackClearanceEvidence(track)]);
         if (track._verticalProfileToken !== token) return;      // superseded
         if (currentTrackProfileHash(track) !== geomHash) {
             // A newer geometry/station/form state needs its own solve. Merely
@@ -2060,8 +2087,11 @@ async function computeTrackVerticalProfile(track) {
         // whole vertical alignment back to the optimizer, which returned a
         // different route: pins kept, everything between them re-derived from
         // cost, surfacing out of tunnels the user had drawn.
+        // A track drawn longer carries nodes only as far as it used to reach;
+        // its new part is solved from the old end's height instead of
+        // continuing flat.
         const carried = projectProfileGeoAnchors(track);
-        if (carried && rederiveTrackProfileFromPvis(track, carried)) return;
+        if (carried && rederiveTrackProfileFromPvis(track, extendTrackCarriedProfile(track, carried) || carried)) return;
         resolveTrackVerticalProfile(track);
     } catch (err) {
         console.warn(`[grade] vertical profile for track ${track.id} failed:`, err?.message || err);
@@ -2224,6 +2254,9 @@ function rederiveTrackProfileFromPvis(track, pvis, stationCenters = null) {
                 maxGradePct: GAUGES[normalizeGauge(track.gauge)].maxInclinePct,
                 structureConstraints: track.verticalProfile?.structureConstraints || [],
                 structureTerrainPoints: terrain.points,
+                // Audited here, never forced: a drawn profile under its
+                // bridge shows red where it dips.
+                clearanceRequirements: trackClearanceEvidence(track)?.requirements || [],
                 // Authored PVIs are audited against the loop crossings (red
                 // bands), never separated by force on this path.
                 selfCrossings: getTrackSelfCrossings(track),
@@ -2470,6 +2503,7 @@ async function recomputeTrackProfile(track) {
         setStatusMessage('Ne mogu dohvatiti teren za preračun visine.', true);
         return;
     }
+    await settleTrackClearanceEvidence(track);
     ensureElevationEditsFromProfile(track);      // anchors first — see applyLocalPviEdit
     const pins = getLockPvisFromEdits(track);
     const before = captureRouteEditTrackSnapshot(track);
@@ -2506,6 +2540,7 @@ async function resetTrackProfileLocks(track) {
         setStatusMessage('Ne mogu dohvatiti teren za preračun visine.', true);
         return;
     }
+    await settleTrackClearanceEvidence(track);
     ensureElevationEditsFromProfile(track);
     const before = captureRouteEditTrackSnapshot(track);
     track._elevationEdits = [];
@@ -3043,109 +3078,191 @@ function loadReferenceRailCrossingFeatures() {
             }));
         } catch (error) {
             console.warn('[rails] profile crossing source failed:', error?.message || error);
-            return [];
+            return null;
         }
-    })).then((groups) => groups.flat());
+    })).then((groups) => {
+        const complete = groups.every(Boolean);
+        // A failed file is asked for again next time instead of passing as "no railways".
+        if (!complete) referenceRailCrossingFeaturesPromise = null;
+        return { features: groups.filter(Boolean).flat(), complete };
+    });
     return referenceRailCrossingFeaturesPromise;
 }
 
-function lineSegmentAtSnap(feature, snapped) {
-    const coordinates = feature?.geometry?.coordinates;
-    if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
-    const rawIndex = Number(snapped?.properties?.index);
-    const index = Number.isInteger(rawIndex)
-        ? Math.max(0, Math.min(coordinates.length - 2, rawIndex))
-        : 0;
-    return [coordinates[index], coordinates[index + 1]];
+// The roads and railways around a track and what they ask of its heights
+// (clearance-requirements.js): the strip's crossing dots, the crossings the
+// grade solver must pass over or under, and the bridges/tunnels the track runs
+// along. Fetched before a solve and cached per geometry. Roads are asked for in
+// pieces along the track, so a long route never hits the endpoint's result cap
+// with one huge box; `complete` is false when a piece failed or came back
+// truncated, and the strip then says the crossings could not be checked
+// instead of the solve pretending there were none.
+const CLEARANCE_EVIDENCE_PIECE_M = 2000;
+const CLEARANCE_EVIDENCE_MARGIN_DEG = 0.0005;   // ~50 m around each piece
+const CLEARANCE_EVIDENCE_TIMEOUT_MS = 12_000;
+
+async function fetchRoadsAlongTrack(track) {
+    const chainages = trackVertexChainages(track);
+    const pieces = [];
+    let from = 0;
+    for (let i = 1; i < track.latlngs.length; i++) {
+        if (chainages[i] - chainages[from] >= CLEARANCE_EVIDENCE_PIECE_M || i === track.latlngs.length - 1) {
+            pieces.push(track.latlngs.slice(from, i + 1));
+            from = i;
+        }
+    }
+    const answers = await Promise.all(pieces.map(async (points) => {
+        let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
+        for (const [lat, lng] of points) {
+            minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
+            minLng = Math.min(minLng, lng); maxLng = Math.max(maxLng, lng);
+        }
+        const m = CLEARANCE_EVIDENCE_MARGIN_DEG;
+        const bbox = `${minLng - m},${minLat - m},${maxLng + m},${maxLat + m}`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), CLEARANCE_EVIDENCE_TIMEOUT_MS);
+        try {
+            const resp = await fetch(`${API_BASE_URL}/roads?bbox=${encodeURIComponent(bbox)}`, { cache: 'no-store', signal: ctrl.signal });
+            if (!resp.ok) throw new Error(`roads ${resp.status}`);
+            const fc = await resp.json();
+            return { features: fc.features || [], complete: fc.metadata?.truncated !== true };
+        } catch (err) {
+            console.warn('[roads] clearance evidence piece failed:', err?.message || err);
+            return { features: [], complete: false };
+        } finally {
+            clearTimeout(timer);
+        }
+    }));
+    const byId = new Map();
+    for (const answer of answers) {
+        for (const feature of answer.features) {
+            const id = feature?.properties?.osm_id;
+            byId.set(id == null ? `anon-${byId.size}` : String(id), feature);
+        }
+    }
+    return { roads: [...byId.values()], complete: answers.every((answer) => answer.complete) };
 }
 
-// Where a track crosses roads or OSM train/tram rails, in chainage — for the
-// strip's terrain-line dots. The shared road geometry feed carries both feature
-// types; cached per track geometry so it runs once.
-async function computeTrackRoadCrossings(track) {
+function ensureTrackClearanceEvidence(track) {
     const pts = track && track.latlngs;
-    if (!Array.isArray(pts) || pts.length < 2 || typeof turf === 'undefined') return [];
+    if (!Array.isArray(pts) || pts.length < 2 || !window.__clearanceRequirements) {
+        return Promise.resolve(null);
+    }
     const geomHash = currentTrackGeomHash(track);
-    if (track._roadCrossings?.geomHash === geomHash) return track._roadCrossings.crossings;
-    let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
-    for (const [lat, lng] of pts) {
-        minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
-        minLng = Math.min(minLng, lng); maxLng = Math.max(maxLng, lng);
-    }
-    const m = 0.002;   // ~200 m bbox margin so edge crossings aren't clipped
-    const bbox = `${minLng - m},${minLat - m},${maxLng + m},${maxLat + m}`;
-    let crossings = [];
-    try {
-        const resp = await fetch(`${API_BASE_URL}/roads?bbox=${encodeURIComponent(bbox)}`, { cache: 'no-store' });
-        if (!resp.ok) throw new Error(`roads ${resp.status}`);
-        const fc = await resp.json();
-        const trackLine = turf.lineString(pts.map(([lat, lng]) => [lng, lat]));
-        for (const road of fc.features || []) {
-            if (!road.geometry) continue;
-            let hits;
-            try { hits = turf.lineIntersect(trackLine, road); } catch (_e) { continue; }
-            for (const hit of hits.features || []) {
-                const snapped = turf.nearestPointOnLine(trackLine, hit);
-                const dM = (Number(snapped?.properties?.location) || 0) * 1000;
-                // Retain transport class, name and crossing lat/lng alongside
-                // chainage; the strip sizes and colours the dot by class.
-                const coords = hit.geometry?.coordinates;
-                const hitLng = Number(coords?.[0]);
-                const hitLat = Number(coords?.[1]);
-                const highway = road.properties?.highway || road.properties?.highway_type || null;
-                const railway = road.properties?.railway || road.properties?.railway_type || null;
-                crossings.push({
-                    dM,
-                    r: railway ? (railway === 'rail' ? 3.2 : 2.6) : roadCrossingRadius(highway),
-                    kind: railway ? 'rail' : 'road',
-                    highway,
-                    railway,
-                    name: road.properties?.name || null,
-                    latlng: (Number.isFinite(hitLat) && Number.isFinite(hitLng)) ? [hitLat, hitLng] : null,
-                });
-            }
+    if (track._clearanceEvidence?.geomHash === geomHash) return Promise.resolve(track._clearanceEvidence);
+    if (track._clearanceEvidenceLoad?.geomHash === geomHash) return track._clearanceEvidenceLoad.promise;
+    const promise = (async () => {
+        const [roadAnswer, railAnswer] = await Promise.all([
+            fetchRoadsAlongTrack(track),
+            loadReferenceRailCrossingFeatures(),
+        ]);
+        const found = window.__clearanceRequirements.findClearanceRequirements(pts, {
+            chainagesM: trackVertexChainages(track),
+            roads: roadAnswer.roads,
+            rails: railAnswer.features,
+        });
+        // The strip's dots: sized by class, one per physical rail crossing.
+        const dots = found.crossings.map((crossing) => ({
+            dM: crossing.dM,
+            r: crossing.kind === 'rail'
+                ? (crossing.railway === 'rail' ? 3.2 : 2.6)
+                : roadCrossingRadius(crossing.highway),
+            kind: crossing.kind,
+            highway: crossing.highway,
+            railway: crossing.railway,
+            name: crossing.name,
+            latlng: crossing.latlng,
+        }));
+        const evidence = {
+            geomHash,
+            complete: roadAnswer.complete && railAnswer.complete,
+            crossings: window.__roadCrossing.clusterRailCrossings(dots),
+            requirements: found.requirements,
+            structureConstraints: found.structureConstraints,
+        };
+        if (currentTrackGeomHash(track) === geomHash) {
+            track._clearanceEvidence = evidence;
+            track._roadCrossings = { geomHash, crossings: evidence.crossings };
         }
-        const referenceRails = await loadReferenceRailCrossingFeatures();
-        for (const rail of referenceRails) {
-            if (!rail.geometry) continue;
-            let hits;
-            try { hits = turf.lineIntersect(trackLine, rail); } catch (_e) { continue; }
-            for (const hit of hits.features || []) {
-                const snapped = turf.nearestPointOnLine(trackLine, hit);
-                const railSnap = turf.nearestPointOnLine(rail, hit);
-                const trackSegment = lineSegmentAtSnap(trackLine, snapped);
-                const railSegment = lineSegmentAtSnap(rail, railSnap);
-                if (!window.__roadCrossing?.transverseIntersection(
-                    trackSegment,
-                    railSegment,
-                )) continue;
-                const dM = (Number(snapped?.properties?.location) || 0) * 1000;
-                const coords = hit.geometry?.coordinates;
-                const hitLng = Number(coords?.[0]);
-                const hitLat = Number(coords?.[1]);
-                const railway = rail.properties?.railway_type || 'rail';
-                crossings.push({
-                    dM,
-                    r: railway === 'rail' ? 3.2 : 2.6,
-                    kind: 'rail',
-                    highway: null,
-                    railway,
-                    name: rail.properties?.name || null,
-                    latlng: (Number.isFinite(hitLat) && Number.isFinite(hitLng))
-                        ? [hitLat, hitLng]
-                        : null,
-                });
-            }
-        }
-        crossings = window.__roadCrossing?.clusterRailCrossings
-            ? window.__roadCrossing.clusterRailCrossings(crossings)
-            : crossings.sort((a, b) => a.dM - b.dM);
-    } catch (err) {
-        console.warn('[roads] crossings failed:', err?.message || err);
-        crossings = [];
+        return evidence;
+    })().finally(() => {
+        if (track._clearanceEvidenceLoad?.promise === promise) track._clearanceEvidenceLoad = null;
+    });
+    track._clearanceEvidenceLoad = { geomHash, promise };
+    return promise;
+}
+
+// The current geometry's evidence, or null until it has arrived.
+function trackClearanceEvidence(track) {
+    return track?._clearanceEvidence?.geomHash === currentTrackGeomHash(track)
+        ? track._clearanceEvidence
+        : null;
+}
+
+async function computeTrackRoadCrossings(track) {
+    const evidence = await ensureTrackClearanceEvidence(track);
+    return evidence ? evidence.crossings : [];
+}
+
+// What the grade solver is told about this track beyond its terrain, for the
+// automatic solve and for an extension's new part alike: the crossings it must
+// clear, the bridges/tunnels it runs along (soft constraints generated here
+// replace the previous solve's, while saved author and reference constraints
+// stay), and the heights of the tracks it joins.
+function trackSolverEvidence(track) {
+    const evidence = trackClearanceEvidence(track);
+    const along = window.__clearanceRequirements?.ALONG_EVIDENCE;
+    const kept = (track.verticalProfile?.structureConstraints || [])
+        .filter((constraint) => constraint?.evidence !== along);
+    return {
+        clearanceRequirements: evidence?.requirements || [],
+        structureConstraints: [...kept, ...(evidence?.structureConstraints || [])],
+        generatedPins: trackJunctionPins(track),
+    };
+}
+
+// Rail height of another track at a chainage on it: its solved profile, or
+// for a half just split off a line, the nodes it carries until it re-solves.
+function trackRailHeightAtChainage(track, dM) {
+    if (trackHasFreshAslProfile(track)) {
+        return window.__verticalProfile.elevAtChainage(track.verticalProfile, dM);
     }
-    track._roadCrossings = { geomHash, crossings };
-    return crossings;
+    const anchors = projectProfileGeoAnchors(track);
+    if (!anchors || dM < anchors[0].dM - 1 || dM > anchors[anchors.length - 1].dM + 1) return null;
+    let hi = 1;
+    while (hi < anchors.length - 1 && anchors[hi].dM < dM) hi++;
+    const a = anchors[hi - 1], b = anchors[hi];
+    const t = Math.max(0, Math.min(1, (dM - a.dM) / Math.max(1e-9, b.dM - a.dM)));
+    return a.elevAslM + (b.elevAslM - a.elevAslM) * t;
+}
+
+// A track joined to another starts or ends at that track's rail height.
+function trackJunctionPins(track) {
+    if (!window.__junctionHeights) return [];
+    const neighbours = project.tracks
+        .filter((other) => other !== track && Array.isArray(other.latlngs) && other.latlngs.length >= 2)
+        .map((other) => ({
+            latlngs: other.latlngs,
+            chainagesM: trackVertexChainages(other),
+            elevAt: (dM) => trackRailHeightAtChainage(other, dM),
+        }));
+    return window.__junctionHeights.junctionPins(track.latlngs, trackVertexChainages(track), neighbours);
+}
+
+// The clearance each requirement reaches on the current profile, for the
+// strip's explanations (the solve's own evaluation is not saved).
+function trackClearanceStatus(track) {
+    const evidence = trackClearanceEvidence(track);
+    if (!evidence?.requirements?.length || !track.verticalProfile) return [];
+    const grade = window.__plannerGrade;
+    const chainages = trackVertexChainages(track);
+    const requirements = grade.normalizeClearanceRequirements(evidence.requirements, [0, chainages[chainages.length - 1]]);
+    return grade.evaluateClearanceRequirements(
+        requirements,
+        (dM) => window.__verticalProfile.elevAtChainage(track.verticalProfile, dM),
+        (dM) => terrainAslAtChainage(track, dM),
+        { startM: 0, endM: chainages[chainages.length - 1] },
+    ).evaluated;
 }
 
 // Road/rail crossings are a useful overlay, not part of the saved elevation
@@ -3173,6 +3290,17 @@ function prepareElevationDockOverlays(track) {
     return load;
 }
 
+// "Trasa 3 — Na terenu 4.1 km · Vijadukt 0.3 km", plus a warning when the
+// roads and railways around the track could not be fetched completely.
+function renderElevationDockTitle(dock, track) {
+    const title = dock?.querySelector('.elevation-dock-title');
+    if (!title || !track?.verticalProfile) return;
+    const evidence = trackClearanceEvidence(track);
+    title.textContent = `Trasa ${track.id} — `
+        + window.__profileRender.regimeSummaryLabel(track.verticalProfile, track.lengthKm * 1000)
+        + (evidence && !evidence.complete ? ` · ⚠︎ ${I18N.t('crossingsUnchecked')}` : '');
+}
+
 function refreshElevationDockAfterOverlayLoad(track, load) {
     if (load.status !== 'pending' || load.refreshScheduled) return;
     load.refreshScheduled = true;
@@ -3183,7 +3311,8 @@ function refreshElevationDockAfterOverlayLoad(track, load) {
         const roadCrossings = track._roadCrossings?.geomHash === currentTrackGeomHash(track)
             ? track._roadCrossings.crossings
             : [];
-        elevationDockStrip.update({ roadCrossings });
+        elevationDockStrip.update({ roadCrossings, clearance: trackClearanceStatus(track) });
+        renderElevationDockTitle(document.getElementById('elevationDock'), track);
     });
 }
 
@@ -3221,11 +3350,14 @@ function updateElevationDock() {
     const electrificationKey = profileElectrificationKey(electrificationSegments);
     const resetBtn = dock.querySelector('.elevation-dock-reset');
     const recomputeBtn = dock.querySelector('.elevation-dock-recompute');
-    // Both edit buttons appear only while editing, once the user has actually
-    // edited the profile. The strip follows the same switch.
+    // Both edit buttons appear only while editing. "Izravnaj između čvorova"
+    // needs edited nodes to join; "Vrati automatski profil" is offered on any
+    // profile, since it is also how a saved or unedited track gets a fresh
+    // automatic solve with today's crossing and bridge rules. The strip
+    // follows the same switch.
     const syncDockButtons = () => {
         const edited = (track._elevationEdits?.length > 0) || track.verticalProfile.pvis.some(p => p.locked);
-        if (resetBtn) resetBtn.hidden = !editable || !edited;
+        if (resetBtn) resetBtn.hidden = !editable;
         if (recomputeBtn) recomputeBtn.hidden = !editable || !edited;
         if (elevationDockStrip && elevationDockEditable !== editable) {
             elevationDockEditable = editable;
@@ -3279,11 +3411,7 @@ function updateElevationDock() {
     elevationDockElectrificationKey = electrificationKey;
     setElevationDockLoading(track, false);
 
-    const title = dock.querySelector('.elevation-dock-title');
-    if (title) {
-        title.textContent = `Trasa ${track.id} — `
-            + window.__profileRender.regimeSummaryLabel(track.verticalProfile, track.lengthKm * 1000);
-    }
+    renderElevationDockTitle(dock, track);
     if (recomputeBtn) recomputeBtn.onclick = () => recomputeTrackProfile(track);
     if (resetBtn) resetBtn.onclick = () => resetTrackProfileLocks(track);
     // 📋 opens the network-wide bill of structures. It reads every track, not
@@ -3371,6 +3499,10 @@ function updateElevationDock() {
         // Black dots on the terrain line where the track crosses roads (helps
         // decide viaduct/tunnel). Populated async; empty until the fetch lands.
         roadCrossings: dockRoadCrossings,
+        // Crossings the heights must clear (a road under the bridge the track
+        // runs along, a motorway or main railway): the hover readout names
+        // each and the clearance reached.
+        clearance: trackClearanceStatus(track),
         // Rings on the track line where the route crosses ITSELF (spiral/loop):
         // one per pass, green over / black under / red when unseparated.
         selfCrossings: selfCrossingStripMarks(track),

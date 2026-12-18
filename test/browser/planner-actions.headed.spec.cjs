@@ -689,7 +689,10 @@ test.describe('height profile', () => {
     await expect(page.locator('.elevation-dock-reset')).toHaveText('⟲ Vrati automatski profil');
     await page.locator('.elevation-dock-reset').click();
     await expect.poll(() => anyPinned(page)).toBe(false);
-    await expect(page.locator('.elevation-dock-reset')).toBeHidden();
+    // With nothing pinned there is nothing to join straight; the automatic profile stays on offer
+    // (it is also how a saved track gets today's crossing and bridge rules).
+    await expect(page.locator('.elevation-dock-recompute')).toBeHidden();
+    await expect(page.locator('.elevation-dock-reset')).toBeVisible();
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => anyPinned(page)).toBe(true);
   });
