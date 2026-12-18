@@ -4,9 +4,10 @@
 // viewer. The working state is read from transit.js's own globals (project,
 // buildCanonicalProjectData), so no editor code path needed changing.
 //
-// Which viewer: the first the city's manifest lists whose area holds the whole
-// proposal (relief-viewer-link.js); for Zagreb that is the city map, Grad u 3D,
-// and nothing past it. Every such viewer speaks the same messages. When an edit
+// Which viewer: the first of the city's viewers whose area holds the whole
+// proposal (relief-viewer-link.js, configured in config/proposal-viewers.json);
+// for Zagreb the city map, Grad u 3D, then the relief viewer. Every viewer an
+// adapter exists for speaks these messages (planner-embed-v1). When an edit
 // takes the line into a better viewer's area, the panel changes viewer; with
 // none, the button is greyed and its tooltip says where else to see it in 3D.
 //
@@ -207,12 +208,11 @@
         return link.pickViewer(window.__TRANSIT_RUNTIME_CONFIG__?.city?.proposalViewers, points);
     }
 
-    // Extra params a viewer opens with are the city's choice (`embedQuery`):
+    // Extra params a viewer opens with are its catalog entry's (`embedQuery`):
     // the relief viewer takes the OSM drape, so the track reads against
     // streets and place names. (Earlier tried: izohipse=20 contour bands.)
     function embedUrl(candidate) {
-        const link = window.ReliefViewerLink;
-        return link.viewerEmbedUrl(link.viewerBaseUrl(candidate, window.location), candidate);
+        return window.ReliefViewerLink.viewerEmbedAddress(candidate, window.location);
     }
 
     // Loads a viewer into the panel. The new page announces itself when it is
@@ -493,10 +493,6 @@
     // would cover the map each time), and closes when the dock goes away.
     function wireButton() {
         const button = document.getElementById('openReliefPreview');
-        // A city that lists no 3D viewer has nothing to preview in.
-        if (button && !window.__TRANSIT_RUNTIME_CONFIG__?.city?.proposalViewers?.length) {
-            button.classList.add('capability-unavailable');
-        }
         if (button) button.addEventListener('click', () => open());
         // The button's own tooltip, kept while it is put aside for the reason
         // the proposal has no viewer. Read when first needed, after i18n.js has
@@ -513,7 +509,7 @@
             if (outside) button.dataset.unavailable = '';
             else delete button.dataset.unavailable;
             button.disabled = outside || dock.classList.contains('is-loading');
-            button.title = outside ? window.__transitI18n.t('outsideCityMapHint') : ownTitle;
+            button.title = outside ? window.__transitI18n.t('noProposalViewerHint') : ownTitle;
         }, 800);
     }
 

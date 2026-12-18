@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertValidCityManifest } from './lib/city-manifest.mjs';
+import { resolveProposalViewers, validateViewerCatalog } from './lib/proposal-viewers.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sourceWeb = resolve(root, 'web');
@@ -15,6 +16,11 @@ if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(cityId)) throw new Error('Invalid TRANSIT
 const cityPath = resolve(root, 'config/cities', `${cityId}.json`);
 const city = JSON.parse(readFileSync(cityPath, 'utf8'));
 assertValidCityManifest(city, cityId);
+const viewerCatalog = JSON.parse(readFileSync(resolve(root, 'config/proposal-viewers.json'), 'utf8'));
+const viewerCatalogErrors = validateViewerCatalog(viewerCatalog);
+if (viewerCatalogErrors.length) {
+    throw new Error(`Invalid config/proposal-viewers.json:\n- ${viewerCatalogErrors.join('\n- ')}`);
+}
 
 function optionalUrl(name, { allowPath = false } = {}) {
     const value = String(process.env[name] || '').trim();
@@ -62,6 +68,8 @@ cpSync(sourceWeb, output, {
 });
 
 const runtimeCity = structuredClone(city);
+// The page gets the city's 3D viewers resolved from the catalog, best first.
+runtimeCity.proposalViewers = resolveProposalViewers(city, viewerCatalog);
 if (city.cityPack) {
     const packSource = resolve(root, 'city-packs', cityId);
     if (!existsSync(packSource)) throw new Error(`Missing city pack directory: city-packs/${cityId}`);

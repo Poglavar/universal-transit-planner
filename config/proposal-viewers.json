@@ -1,0 +1,23 @@
+{
+  "$comment": "3D viewers a planner proposal can be opened in. A city lists the ones it uses in priority order (providers.proposalViewers); a city that lists none gets the viewers that are the default for its country. Fields and the viewer contract: docs/proposal-viewers.md.",
+  "viewers": [
+    {
+      "id": "zagreb-city-map",
+      "label": { "hr": "Grad u 3D", "en": "3D city" },
+      "adapter": "planner-embed-v1",
+      "path": "/zgrade/3d",
+      "localUrl": "http://localhost:8099/3d",
+      "bounds": { "west": 15.72, "south": 45.62, "east": 16.28, "north": 46.02 }
+    },
+    {
+      "id": "hr-reljef",
+      "label": { "hr": "Reljef u 3D", "en": "3D relief" },
+      "adapter": "planner-embed-v1",
+      "path": "/reljef",
+      "localUrl": "http://localhost:8093",
+      "embedQuery": "basemap=osm",
+      "bounds": { "west": 13.49, "south": 42.39, "east": 19.45, "north": 46.56 },
+      "defaultForCountries": ["HR"]
+    }
+  ]
+}

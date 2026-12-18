@@ -1,12 +1,17 @@
-// The link from the planner to a 3D viewer of a proposal: the relief viewer
-// (hr-reljef), or another one the city declares, such as a 3D city map.
+// The link from the planner to a 3D viewer of a proposal, such as a city's 3D
+// map or the relief viewer (hr-reljef).
 //
-// Which viewers exist is a fact about the city, so they are listed in its
-// manifest (`proposalViewers`, see docs/city-manifest.md), in order of
-// preference. A viewer may state the area it covers; the one used is the first
-// whose area holds the whole proposal, so a line inside a city opens in the
-// city's own 3D map and one that leaves it opens in the viewer that has
-// ground everywhere.
+// Which viewers a city uses is configuration: the catalog in
+// config/proposal-viewers.json, the city's priority list or its country's
+// defaults, resolved by the build into the city config's `proposalViewers`
+// (docs/proposal-viewers.md). A viewer may state the area it covers; the one
+// used is the first whose area holds the whole proposal, so a line inside a city
+// opens in the city's own 3D map and one that leaves it in the next viewer that
+// covers it, or in none.
+//
+// Each viewer speaks a contract, its `adapter`; the adapters below turn a
+// viewer into its addresses. A viewer whose contract this page does not know is
+// passed over.
 //
 // A viewer takes `?projekt=140`, or `?projekti=140,133` for several, and
 // frames what it loads when the link carries no camera — which is exactly what
@@ -77,14 +82,20 @@
     }
 
     // The viewer for a proposal: the first in the city's list whose area holds
-    // every point. A viewer that states no area covers everything. Null when
-    // the city lists none, or none that fits.
+    // every point and whose contract has an adapter here. A viewer that states
+    // no area covers everything. Null when the city lists none, or none fits.
     function pickViewer(viewers, points) {
         for (const viewer of Array.isArray(viewers) ? viewers : []) {
-            if (!viewer) continue;
+            if (!viewer || !ADAPTERS[viewer.adapter]) continue;
             if (!viewer.bounds || (points || []).every(point => holds(viewer.bounds, point))) return viewer;
         }
         return null;
+    }
+
+    // A viewer's name in the page's language, else in English.
+    function viewerLabel(viewer, language) {
+        const label = (viewer && viewer.label) || {};
+        return label[language] || label.en || '';
     }
 
     // The address a viewer is embedded at: alone in a frame, driven by
@@ -122,12 +133,37 @@
         return `${base}/?${query}`;
     }
 
+    // One adapter per viewer contract (docs/proposal-viewers.md): the address
+    // of saved projects in the viewer, and the address it is embedded at for the
+    // live panel. planner-embed-v1 is also the message set relief-preview.js
+    // speaks. Kept equal to PROPOSAL_VIEWER_ADAPTERS in
+    // scripts/lib/proposal-viewers.mjs by a test.
+    const ADAPTERS = {
+        'planner-embed-v1': { savedUrl: reliefViewerUrl, embedUrl: viewerEmbedUrl },
+    };
+
+    // The address of saved projects in a viewer, or '' when there is nothing to open.
+    function viewerSavedUrl(viewer, location, projectIds) {
+        const adapter = viewer && ADAPTERS[viewer.adapter];
+        return adapter ? adapter.savedUrl(viewerBaseUrl(viewer, location), projectIds) : '';
+    }
+
+    // The address a viewer is embedded at in the live panel, or ''.
+    function viewerEmbedAddress(viewer, location) {
+        const adapter = viewer && ADAPTERS[viewer.adapter];
+        return adapter ? adapter.embedUrl(viewerBaseUrl(viewer, location), viewer) : '';
+    }
+
     return {
+        ADAPTER_IDS: Object.keys(ADAPTERS),
         normalizeProjectIds,
         pickViewer,
         projectPoints,
         reliefViewerUrl,
         viewerBaseUrl,
+        viewerEmbedAddress,
         viewerEmbedUrl,
+        viewerLabel,
+        viewerSavedUrl,
     };
 }));

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { PROPOSAL_VIEWER_ADAPTERS, resolveProposalViewers } from '../scripts/lib/proposal-viewers.mjs';
 
 // The page loads it as a classic script; here it runs the same way, with a `module` to fill.
 const source = await readFile(new URL('../web/relief-viewer-link.js', import.meta.url), 'utf8');
@@ -12,10 +13,11 @@ vm.runInNewContext(source, { module: loaded });
 const link = loaded.exports;
 // Lists made inside that script belong to its own world; compared here by content.
 const plain = value => JSON.parse(JSON.stringify(value));
-const zagreb = JSON.parse(await readFile(new URL('../config/cities/zagreb.json', import.meta.url), 'utf8'));
+const readJson = async path => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
+const [zagreb, catalog] = await Promise.all([readJson('config/cities/zagreb.json'), readJson('config/proposal-viewers.json')]);
 
-const CITY_MAP = { id: 'city-map', path: '/zgrade/3d', localUrl: 'http://localhost:8099/3d', bounds: { west: 15.72, south: 45.62, east: 16.28, north: 46.02 } };
-const RELIEF = { id: 'relief', path: '/reljef', localUrl: 'http://localhost:8093', embedQuery: 'basemap=osm' };
+const CITY_MAP = { id: 'city-map', adapter: 'planner-embed-v1', path: '/zgrade/3d', localUrl: 'http://localhost:8099/3d', bounds: { west: 15.72, south: 45.62, east: 16.28, north: 46.02 } };
+const RELIEF = { id: 'relief', adapter: 'planner-embed-v1', path: '/reljef', localUrl: 'http://localhost:8093', embedQuery: 'basemap=osm' };
 const VIEWERS = [CITY_MAP, RELIEF];
 const DEPLOYED = { hostname: 'zagreb.lol', origin: 'https://zagreb.lol' };
 const LOCAL = { hostname: 'localhost', origin: 'http://localhost:8091' };
@@ -81,11 +83,35 @@ test('the embedded address asks for the viewer alone, with what the city adds', 
     assert.equal(link.viewerEmbedUrl('', RELIEF), '');
 });
 
-test('Zagreb lists only its 3D city map, so a proposal that leaves it has no viewer', () => {
-    const [cityMap] = zagreb.proposalViewers;
-    assert.equal(zagreb.proposalViewers.length, 1);
+test('a viewer whose contract the page has no adapter for is passed over', () => {
+    const unknown = { ...CITY_MAP, id: 'other', adapter: 'some-other-contract' };
+    assert.equal(link.pickViewer([unknown, RELIEF], [[45.81, 15.98]]), RELIEF);
+    assert.equal(link.viewerSavedUrl(unknown, DEPLOYED, 77), '');
+    assert.equal(link.viewerEmbedAddress(unknown, DEPLOYED), '');
+    assert.equal(link.viewerSavedUrl(RELIEF, DEPLOYED, 77), 'https://zagreb.lol/reljef/?projekt=77');
+    assert.equal(link.viewerEmbedAddress(RELIEF, LOCAL), 'http://localhost:8093/?embed=1&basemap=osm');
+});
+
+test('the page has an adapter for exactly the contracts the catalog may name', () => {
+    assert.deepEqual(plain(link.ADAPTER_IDS), [...PROPOSAL_VIEWER_ADAPTERS]);
+});
+
+test('a viewer is named in the page language, else in English', () => {
+    const viewer = { label: { hr: 'Reljef u 3D', en: '3D relief' } };
+    assert.equal(link.viewerLabel(viewer, 'hr'), 'Reljef u 3D');
+    assert.equal(link.viewerLabel(viewer, 'en'), '3D relief');
+    assert.equal(link.viewerLabel({ label: { en: '3D city' } }, 'hr'), '3D city');
+    assert.equal(link.viewerLabel(null, 'hr'), '');
+});
+
+test('Zagreb opens in its 3D city map, elsewhere in Croatia in the relief viewer, and outside it in none', () => {
+    const viewers = resolveProposalViewers(zagreb, catalog);
+    const [cityMap, relief] = viewers;
+    assert.deepEqual(viewers.map(viewer => viewer.id), ['zagreb-city-map', 'hr-reljef']);
     assert.equal(link.viewerBaseUrl(cityMap, DEPLOYED), 'https://zagreb.lol/zgrade/3d');
-    // Trg bana Jelačića is in the city map; Rijeka is not.
-    assert.equal(link.pickViewer(zagreb.proposalViewers, [[45.8131, 15.9772]]), cityMap);
-    assert.equal(link.pickViewer(zagreb.proposalViewers, [[45.8131, 15.9772], [45.327, 14.442]]), null);
+    assert.equal(link.viewerBaseUrl(relief, DEPLOYED), 'https://zagreb.lol/reljef');
+    // Trg bana Jelačića is in the city map; Rijeka is not, but is in Croatia; Vienna is in neither.
+    assert.equal(link.pickViewer(viewers, [[45.8131, 15.9772]]), cityMap);
+    assert.equal(link.pickViewer(viewers, [[45.8131, 15.9772], [45.327, 14.442]]), relief);
+    assert.equal(link.pickViewer(viewers, [[48.2082, 16.3738]]), null);
 });

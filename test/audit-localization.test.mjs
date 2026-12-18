@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { resolveProposalViewers } from '../scripts/lib/proposal-viewers.mjs';
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
-const [catalogue, transit, cab, leaderboard, html, viewerLink, zagrebManifest] = await Promise.all([
+const [catalogue, transit, cab, leaderboard, html, viewerLink, zagrebManifest, viewerCatalog] = await Promise.all([
     read('web/i18n.js'), read('web/transit.js'), read('web/planner-cab-hint.js'),
     read('web/leaderboard.js'), read('web/leaderboard.html'),
-    read('web/relief-viewer-link.js'), read('config/cities/zagreb.json'),
+    read('web/relief-viewer-link.js'), read('config/cities/zagreb.json'), read('config/proposal-viewers.json'),
 ]);
 function i18n(language) {
     const module = { exports: {} };
@@ -47,30 +48,43 @@ for (const language of ['en', 'hr']) {
             }
         }
     });
-    test(`${language}: viewer tooltip reflects unsaved, dirty, saved and out-of-city projects`, () => {
+    test(`${language}: the viewer button is named after its viewer, and greyed with the reason where there is none`, () => {
         const linkModule = { exports: {} };
         vm.runInNewContext(viewerLink, { module: linkModule });
+        const zagreb = JSON.parse(zagrebManifest);
+        const viewers = resolveProposalViewers(zagreb, JSON.parse(viewerCatalog));
         const inCity = { tracks: [{ latlngs: [[45.8131, 15.9772], [45.80, 15.99]] }], stations: [] };
-        // One end in Karlovac, past the city map: no viewer holds the line.
+        // One end in Karlovac: past the city map, inside Croatia.
         const leavesCity = { tracks: [{ latlngs: [[45.8131, 15.9772], [45.487, 15.548]] }], stations: [] };
+        const inVienna = { tracks: [{ latlngs: [[48.2082, 16.3738], [48.21, 16.38]] }], stations: [] };
         const context = vm.createContext({
             I18N: i18n(language), openReliefViewerBtn: {}, savedProjectId: null, projectDirty: false,
-            ReliefViewerLink: linkModule.exports, CITY_CONFIG: JSON.parse(zagrebManifest), project: inCity,
+            ReliefViewerLink: linkModule.exports, CITY_CONFIG: { ...zagreb, proposalViewers: viewers }, project: inCity,
         });
         for (const name of ['proposalViewerForProject()', 'refreshReliefViewerButton()']) {
             const start = transit.indexOf(`function ${name}`);
             vm.runInContext(transit.slice(start, transit.indexOf('\n}', start) + 2), context);
         }
-        for (const [project, id, dirty, key] of [
-            [inCity, null, false, 'saveReliefProjectHint'], [inCity, 7, true, 'saveReliefChangesHint'],
-            [inCity, 7, false, 'openReliefHint'],
-            [leavesCity, 7, false, 'outsideCityMapHint'], [leavesCity, null, true, 'outsideCityMapHint'],
+        const [cityMap, relief] = viewers.map(viewer => viewer.label[language]);
+        const none = context.I18N.t('proposalViewerGeneric');
+        for (const [project, id, dirty, name, key, cityViewers = viewers] of [
+            [inCity, null, false, cityMap, 'saveReliefProjectHint'],
+            [inCity, 7, true, cityMap, 'saveReliefChangesHint'],
+            [inCity, 7, false, cityMap, 'openReliefHint'],
+            [leavesCity, 7, false, relief, 'openReliefHint'],
+            [leavesCity, null, false, relief, 'saveReliefProjectHint'],
+            [inVienna, 7, false, none, 'noProposalViewerHint'],
+            // A city with no viewer set up at all: greyed, not hidden, until one is configured.
+            [inCity, 7, false, none, 'noProposalViewerHint', []],
         ]) {
-            context.project = project; context.savedProjectId = id; context.projectDirty = dirty;
+            Object.assign(context, { project, savedProjectId: id, projectDirty: dirty });
+            context.CITY_CONFIG = { ...zagreb, proposalViewers: cityViewers };
             vm.runInContext('refreshReliefViewerButton()', context);
-            assert.equal(context.openReliefViewerBtn.title, context.I18N.t(key));
+            assert.equal(context.openReliefViewerBtn.textContent, name);
+            assert.equal(context.openReliefViewerBtn.title, context.I18N.t(key, { viewer: name }));
             assert.equal(context.openReliefViewerBtn.disabled, key !== 'openReliefHint');
         }
+        assert.match(context.I18N.t('openReliefHint', { viewer: relief }), new RegExp(relief));
     });
 }
 test('cab hint uses the selected language for keyboard and touch, and hides without a train', () => {

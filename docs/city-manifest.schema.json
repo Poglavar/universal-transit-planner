@@ -28,6 +28,7 @@
       },
       "additionalProperties": false
     },
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "ISO 3166-1 alpha-2 code; picks default providers (3D viewers) where the city names none." },
     "locale": { "type": "string" },
     "timezone": { "type": "string" },
     "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
@@ -44,6 +45,12 @@
             "attribution": { "type": "string", "minLength": 1 }
           },
           "additionalProperties": true
+        },
+        "proposalViewers": {
+          "type": "array",
+          "description": "3D viewers by id from config/proposal-viewers.json, best first. Without it the city gets its country's default viewers; an empty list means none.",
+          "items": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+          "uniqueItems": true
         }
       },
       "additionalProperties": true
@@ -74,32 +81,6 @@
         "datasets": { "type": "object" }
       },
       "additionalProperties": true
-    },
-    "proposalViewers": {
-      "type": "array",
-      "description": "3D viewers a proposal can be opened in, in order of preference. The first whose bounds hold the whole proposal is used; one without bounds covers everything.",
-      "items": {
-        "type": "object",
-        "required": ["id", "path"],
-        "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
-          "path": { "type": "string", "pattern": "^/[A-Za-z0-9._/-]*$" },
-          "localUrl": { "type": "string", "pattern": "^http://(?:localhost|127\\.0\\.0\\.1)(?::[0-9]+)?(?:/[A-Za-z0-9._/-]*)?$" },
-          "bounds": {
-            "type": "object",
-            "required": ["west", "south", "east", "north"],
-            "properties": {
-              "west": { "type": "number", "minimum": -180, "maximum": 180 },
-              "south": { "type": "number", "minimum": -90, "maximum": 90 },
-              "east": { "type": "number", "minimum": -180, "maximum": 180 },
-              "north": { "type": "number", "minimum": -90, "maximum": 90 }
-            },
-            "additionalProperties": false
-          },
-          "embedQuery": { "type": "string", "pattern": "^[A-Za-z0-9._~-]+=[A-Za-z0-9._~-]*(?:&[A-Za-z0-9._~-]+=[A-Za-z0-9._~-]*)*$" }
-        },
-        "additionalProperties": false
-      }
     },
     "cityPack": {
       "type": "object",

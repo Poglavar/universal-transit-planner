@@ -17,31 +17,21 @@ test('checked-in city manifests satisfy the runtime contract', () => {
     assert.deepEqual(validateCityManifest(example, 'example'), []);
 });
 
-test('3D viewers of a proposal are listed with safe addresses and an ordered area', () => {
-    assert.equal(example.proposalViewers, undefined);
-    assert.deepEqual(zagreb.proposalViewers.map(viewer => viewer.id), ['city-map']);
-    // The rules about a list need two viewers: Zagreb's, then one without an
-    // area, as another city might list after its own map.
+test('a city names its 3D viewers by id in priority order, and its country as an ISO code', () => {
+    assert.equal(zagreb.country, 'HR');
+    assert.deepEqual(zagreb.providers.proposalViewers, ['zagreb-city-map', 'hr-reljef']);
+    assert.equal(example.providers.proposalViewers, undefined);
     const broken = (change) => {
         const invalid = structuredClone(zagreb);
-        invalid.proposalViewers.push({ id: 'relief', path: '/reljef', localUrl: 'http://localhost:8093', embedQuery: 'basemap=osm' });
-        change(invalid.proposalViewers);
+        change(invalid);
         return validateCityManifest(invalid).join('\n');
     };
-    assert.equal(broken(() => {}), '');
-    assert.match(broken(viewers => { viewers[0].path = 'https://example.org/3d'; }), /proposalViewers\[0\]\.path/);
-    assert.match(broken(viewers => { viewers[0].path = '//example.org/3d'; }), /proposalViewers\[0\]\.path/);
-    assert.match(broken(viewers => { viewers[0].path = '/zgrade/../3d'; }), /proposalViewers\[0\]\.path/);
-    assert.match(broken(viewers => { delete viewers[1].path; }), /proposalViewers\[1\]\.path/);
-    assert.match(broken(viewers => { viewers[0].localUrl = 'https://example.org/3d'; }), /proposalViewers\[0\]\.localUrl/);
-    assert.match(broken(viewers => { viewers[1].embedQuery = 'basemap=osm#x'; }), /proposalViewers\[1\]\.embedQuery/);
-    assert.match(broken(viewers => { viewers[0].bounds.west = 17; }), /proposalViewers\[0\]\.bounds/);
-    assert.match(broken(viewers => { viewers[0].bounds.north = null; }), /proposalViewers\[0\]\.bounds/);
-    assert.match(broken(viewers => { viewers[1].id = 'city-map'; }), /proposalViewers\[1\]\.id city-map is listed twice/);
-    assert.match(broken(viewers => { viewers[0] = 'reljef'; }), /proposalViewers\[0\] must be an object/);
-    const notAList = structuredClone(zagreb);
-    notAList.proposalViewers = { relief: '/reljef' };
-    assert.match(validateCityManifest(notAList).join('\n'), /proposalViewers must be an array/);
+    assert.equal(broken(city => { city.providers.proposalViewers = []; }), '');
+    assert.match(broken(city => { city.country = 'hr'; }), /country must be a two-letter ISO 3166-1 code/);
+    assert.match(broken(city => { city.country = 'HRV'; }), /country must be a two-letter ISO 3166-1 code/);
+    assert.match(broken(city => { city.providers.proposalViewers = 'hr-reljef'; }), /providers\.proposalViewers must be a list of viewer ids/);
+    assert.match(broken(city => { city.providers.proposalViewers = [{ id: 'hr-reljef' }]; }), /providers\.proposalViewers must be a list of viewer ids/);
+    assert.match(broken(city => { city.providers.proposalViewers = ['hr-reljef', 'hr-reljef']; }), /lists a viewer twice/);
 });
 
 test('provider attribution records require a name', () => {

@@ -67,23 +67,18 @@ safe relative output paths. It is intended for small companion tools such as
 the Zagreb railway object browser. Dataset URLs remain manifest configuration;
 the build does not imply permission to redistribute a deployment's source data.
 
-`proposalViewers` optionally lists the 3D viewers a proposal can be opened in,
-in order of preference: `{ "id", "path", "localUrl", "bounds", "embedQuery" }`.
-The planner uses the first whose `bounds` hold every track corner and station
-of the proposal; a viewer without `bounds` covers everything, so it goes last.
-The 3D button of a saved proposal opens `<viewer>/?projekt=<id>`, and the live
-3D panel beside the elevation stripe frames `<viewer>/?embed=1` (plus
-`embedQuery`) and drives it with the messages of the relief viewer's embed
-contract (`reljef:project`, `reljef:focus`, answered by `reljef:ready`).
-`path` is the viewer's address from the site root, since a viewer is a sibling
-of the planner on the deployed host and not something under its base path;
-`localUrl` is its own development server, used only from a localhost page.
-`bounds` restate the area the viewer has ground for and must be kept in step
-with it: the Zagreb 3D city map's are the bounds of its building release. A
-city that lists no viewer shows neither control. A proposal that no listed
-viewer holds has none: both controls are disabled, with a tooltip pointing to
-the planner's own 3D (Zagreb lists only its city map, so a line leaving the
-city cannot be opened there).
+`country` is the city's ISO 3166-1 alpha-2 code (`HR`). It picks the default
+providers where the city names none; today that is only the 3D viewers.
+
+`providers.proposalViewers` lists, by id and in priority order, the 3D viewers
+a proposal can be opened in. The viewers themselves are described once, in
+`config/proposal-viewers.json`, with the contract each speaks; see
+[proposal-viewers.md](proposal-viewers.md). A city without the list gets the
+viewers that are its country's default, and a city with neither has none: its
+3D buttons stay greyed until one is configured. An empty list means none,
+whatever the country. The build resolves the choice into the generated city
+config's `proposalViewers`. Zagreb lists its 3D city map, then the relief
+viewer, which is also the default for every other city in Croatia.
 
 Deployment builds can set `TRANSIT_ASSET_BASE_PATH`, `TRANSIT_PUBLIC_URL`,
 `TRANSIT_API_BASE_URL`, `TRANSIT_VALHALLA_ISOCHRONE_URL` and

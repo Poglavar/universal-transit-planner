@@ -10,6 +10,7 @@
     "east": 16.25,
     "north": 45.92
   },
+  "country": "HR",
   "locale": "hr-HR",
   "timezone": "Europe/Zagreb",
   "currency": "EUR",
@@ -35,20 +36,8 @@
       "reconstructionRuns": "/prijevoz/json/rail-reconstruction-runs.json"
     }
   },
-  "proposalViewers": [
-    {
-      "id": "city-map",
-      "path": "/zgrade/3d",
-      "localUrl": "http://localhost:8099/3d",
-      "bounds": {
-        "west": 15.72,
-        "south": 45.62,
-        "east": 16.28,
-        "north": 46.02
-      }
-    }
-  ],
   "providers": {
+    "proposalViewers": ["zagreb-city-map", "hr-reljef"],
     "apiBaseUrl": null,
     "valhallaIsochroneUrl": null,
     "basemap": {

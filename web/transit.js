@@ -12292,9 +12292,10 @@ function refreshChainageButton() {
     openChainageBtn.classList.toggle('hidden', !(savedProjectId && hasSolvedProfile));
 }
 
-// The 3D viewer for the proposal as it stands: the first in the city's list
-// (its manifest's `proposalViewers`) whose area holds all of it. Null when the
-// city lists none, or when the proposal reaches beyond every one.
+// The 3D viewer for the proposal as it stands: the first of the city's viewers
+// (`proposalViewers`, resolved by the build from config/proposal-viewers.json)
+// whose area holds all of it. Null when the city has none, or when the proposal
+// reaches beyond every one.
 function proposalViewerForProject() {
     const viewers = Array.isArray(CITY_CONFIG.proposalViewers) ? CITY_CONFIG.proposalViewers : [];
     return ReliefViewerLink.pickViewer(viewers, ReliefViewerLink.projectPoints(project));
@@ -12304,33 +12305,31 @@ function proposalViewerForProject() {
 // live for a project that is saved and has nothing pending, and lies where a
 // viewer has ground. Disabled rather than hidden, with the reason in the
 // tooltip: a control that vanishes leaves the user guessing, and "why can I not
-// open this?" has an answer worth giving. Outside every viewer's area saving
-// would not help, so that reason comes first.
+// open this?" has an answer worth giving. Where no viewer is set up saving
+// would not help, so that reason comes first. The button carries the name of
+// the viewer it opens ("Grad u 3D", "Reljef u 3D").
 function refreshReliefViewerButton() {
     if (!openReliefViewerBtn) return;
-    const inArea = Boolean(proposalViewerForProject());
-    const ready = inArea && Boolean(savedProjectId) && !projectDirty;
+    const viewer = proposalViewerForProject();
+    const name = viewer ? ReliefViewerLink.viewerLabel(viewer, I18N.currentLanguage) : I18N.t('proposalViewerGeneric');
+    const ready = Boolean(viewer) && Boolean(savedProjectId) && !projectDirty;
+    openReliefViewerBtn.textContent = name;
     openReliefViewerBtn.disabled = !ready;
-    openReliefViewerBtn.title = !inArea
-        ? I18N.t('outsideCityMapHint')
+    openReliefViewerBtn.title = !viewer
+        ? I18N.t('noProposalViewerHint')
         : ready
-            ? I18N.t('openReliefHint')
+            ? I18N.t('openReliefHint', { viewer: name })
             : (savedProjectId
-                ? I18N.t('saveReliefChangesHint')
-                : I18N.t('saveReliefProjectHint'));
+                ? I18N.t('saveReliefChangesHint', { viewer: name })
+                : I18N.t('saveReliefProjectHint', { viewer: name }));
 }
 
 if (openReliefViewerBtn) {
-    // The 3D viewers a proposal can be opened in are the city's (its manifest's
-    // `proposalViewers`); a city that lists none has nothing to open.
-    const proposalViewers = Array.isArray(CITY_CONFIG.proposalViewers) ? CITY_CONFIG.proposalViewers : [];
-    if (!proposalViewers.length) openReliefViewerBtn.classList.add('capability-unavailable');
     openReliefViewerBtn.onclick = () => {
         // The viewer follows the place: the city's own 3D map while the whole
-        // proposal lies inside it, none past it (the button is disabled then).
-        const viewer = proposalViewerForProject();
-        const base = ReliefViewerLink.viewerBaseUrl(viewer, window.location);
-        const url = ReliefViewerLink.reliefViewerUrl(base, savedProjectId);
+        // proposal lies inside it, then the next viewer that covers it; none
+        // past every one (the button is disabled then).
+        const url = ReliefViewerLink.viewerSavedUrl(proposalViewerForProject(), window.location, savedProjectId);
         if (!url) return;
         // A new tab, always: the planner holds editing state that leaving would
         // throw away, and this is a look at the same thing rather than a step

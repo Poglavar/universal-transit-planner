@@ -734,17 +734,40 @@ test.describe('height profile', () => {
     await expect(page.locator('.relief-preview-panel')).toHaveCount(0);
   });
 
-  // Zagreb's one 3D viewer is the city map (45.62–46.02° N). A route in another prepared
-  // location, here Split, has no viewer: the button is greyed, and its tooltip points to the
-  // planner's own 3D.
-  test('3D pregled is greyed for a route past the city map, pointing to Vidi and U kabinu', async ({ page }) => {
+  // Zagreb's 3D viewers are its city map (45.62–46.02° N), then the relief viewer for the rest of
+  // Croatia. A route in Split is past the city map and opens in the relief viewer.
+  test('a route in Split, past the city map, keeps 3D pregled and opens in "Reljef u 3D"', async ({ page }) => {
     await page.evaluate(() => map.setView([43.51, 16.44], map.getZoom(), { animate: false }));
     await editHeights(page);
     const lats = await page.evaluate(() => project.tracks.at(-1).latlngs.map(point => point[0]));
     expect(Math.max(...lats)).toBeLessThan(45.62);
-    const button = page.locator('#openReliefPreview');
-    await expect(button).toBeDisabled();
-    await expect(button).toHaveAttribute('title', /„Vidi” na stanici ili „U kabinu” na vlaku/);
+    await expect(page.locator('#openReliefPreview')).toBeEnabled();
+    expect(await page.evaluate(() => ReliefViewerLink.pickViewer(CITY_CONFIG.proposalViewers,
+      ReliefViewerLink.projectPoints(project))?.id)).toBe('hr-reljef');
+    await expect(page.locator('#openReliefViewer')).toHaveText('Reljef u 3D');
+  });
+
+  // A city with no 3D viewer set up (here Zagreb's config served with an empty list): both 3D
+  // buttons are greyed, not hidden, and say where else to look in 3D.
+  test('with no 3D viewer set up, both 3D buttons are greyed and point to Vidi and U kabinu', async ({ page }) => {
+    await page.route('**/city-config.generated.js*', async route => {
+      const response = await route.fetch();
+      // The resolved list at the top level, not the city's ids under providers.
+      const body = (await response.text()).replace(/\n {2}"proposalViewers": \[[\s\S]*?\n {2}\]/, '\n  "proposalViewers": []');
+      await route.fulfill({ response, body });
+    });
+    await page.reload({ waitUntil: 'load' });
+    await waitForPlanner(page);
+    expect(await page.evaluate(() => CITY_CONFIG.proposalViewers)).toEqual([]);
+    await editHeights(page);
+    const preview = page.locator('#openReliefPreview');
+    await expect(preview).toBeDisabled();
+    await expect(preview).toHaveAttribute('title', /nije postavljen 3D preglednik.*„Vidi” na stanici ili „U kabinu” na vlaku/);
+    const viewerButton = page.locator('#openReliefViewer');
+    await expect(viewerButton).toHaveText('3D preglednik');
+    await expect(viewerButton).toBeDisabled();
+    await expect(viewerButton).toHaveAttribute('title', /nije postavljen 3D preglednik/);
+    await expect(viewerButton).not.toHaveClass(/capability-unavailable/);
     await expect(page.locator('.relief-preview-panel')).toHaveCount(0);
   });
 });
