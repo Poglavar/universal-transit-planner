@@ -19,30 +19,32 @@
     const api = factory(
         typeof require === 'function' ? require('./road-crossing.js') : root.__roadCrossing,
         typeof require === 'function' ? require('./self-crossing.js') : root.__selfCrossing,
+        typeof require === 'function' ? require('../tunnel-cover-rule.js') : root.__tunnelCoverRule,
     );
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.__clearanceRequirements = api;
-}(typeof self !== 'undefined' ? self : this, function (roadCrossing, selfCrossing) {
+}(typeof self !== 'undefined' ? self : this, function (roadCrossing, selfCrossing, tunnelCover) {
     'use strict';
 
     if (!roadCrossing) throw new Error('road-crossing.js must load before clearance-requirements.js');
     if (!selfCrossing) throw new Error('self-crossing.js must load before clearance-requirements.js');
+    if (!tunnelCover) throw new Error('tunnel-cover-rule.js must load before clearance-requirements.js');
 
-    // Clearances. A road is cleared over at 5 m and under at 5.5 m (the strip's
-    // own classifier, road-crossing.js); a railway needs the 8 m rail-to-rail
-    // separation the solver already keeps where a track crosses itself
+    // A motorway underpass must fit the whole tunnel. A railway also needs
+    // the separation the solver already keeps where a track crosses itself
     // (self-crossing.js). The solver aims a metre past each minimum (6 m over a
     // road is the elevation editor's design target), so grid quantisation and
     // the interpolation between terrain samples cannot eat the minimum.
     const ROAD = roadCrossing.DEFAULT_THRESHOLDS;
     const RAIL_SEPARATION_M = selfCrossing.MIN_SEPARATION_M;
+    const ROAD_UNDER_M = Math.min(ROAD.underMaxM, -tunnelCover.TUNNEL_FULL_COVER_MIN_M);
     const AIM_PAST_MINIMUM_M = 1;
     const CLEARANCE = Object.freeze({
         road: Object.freeze({
             overMinM: ROAD.overMinM,
             overTargetM: ROAD.overMinM + AIM_PAST_MINIMUM_M,
-            underMaxM: ROAD.underMaxM,
-            underTargetM: ROAD.underMaxM - AIM_PAST_MINIMUM_M,
+            underMaxM: ROAD_UNDER_M,
+            underTargetM: ROAD_UNDER_M - AIM_PAST_MINIMUM_M,
         }),
         rail: Object.freeze({
             overMinM: RAIL_SEPARATION_M,
@@ -147,6 +149,31 @@
         if (geometry.type === 'LineString') return [geometry.coordinates];
         if (geometry.type === 'MultiLineString') return geometry.coordinates;
         return [];
+    }
+
+    // Query boxes follow the route in metre-sized intervals, even when a
+    // single straight leg crosses the city. Both boxes include the seam.
+    function roadQueryPieces(points, chainages, lengthM) {
+        if (points.length < 2 || !(lengthM > 0)) return [];
+        const pieces = [];
+        let piece = [points[0]];
+        let boundary = lengthM;
+        for (let i = 1; i < points.length; i++) {
+            const start = chainages[i - 1], end = chainages[i];
+            if (end <= start) continue;
+            while (boundary <= end) {
+                const t = (boundary - start) / (end - start);
+                const seam = boundary === end ? points[i]
+                    : points[i - 1].map((v, k) => v + (points[i][k] - v) * t);
+                piece.push(seam);
+                pieces.push(piece);
+                piece = [seam];
+                boundary += lengthM;
+            }
+            if (piece.at(-1) !== points[i]) piece.push(points[i]);
+        }
+        if (piece.length > 1) pieces.push(piece);
+        return pieces;
     }
 
     function haversineChainages(latlngs) {
@@ -475,6 +502,7 @@
 
     return {
         findClearanceRequirements,
+        roadQueryPieces,
         CLEARANCE,
         ALONG_EVIDENCE,
         MAJOR_HIGHWAYS,

@@ -15,9 +15,10 @@ function loadScript(relativePath, requireFn = () => { throw new Error('unexpecte
 }
 const roadCrossing = loadScript('planner-grade/road-crossing.js');
 const selfCrossing = loadScript('planner-grade/self-crossing.js');
+const tunnel = loadScript('tunnel-cover-rule.js');
 const { findClearanceRequirements } = loadScript(
     'planner-grade/clearance-requirements.js',
-    (name) => (name.includes('road-crossing') ? roadCrossing : selfCrossing),
+    (name) => (name.includes('tunnel-cover') ? tunnel : name.includes('road-crossing') ? roadCrossing : selfCrossing),
 );
 const solver = loadScript('planner-grade/grade-solver.js');
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/proposal-13-jankomir.json', import.meta.url), 'utf8'));
@@ -123,6 +124,49 @@ test('a crossing inside a station that holds the ground is reported as unmet', (
     assert.equal(violations.length, 1);
     assert.match(violations[0].message, /A3: razmak 0\.0 m/);
     assert.equal(solved.clearance[0].status, 'violation');
+});
+
+test('motorway underpasses have full cover in both the solver and the displayed profile', () => {
+    const vertical = loadScript('planner-grade/vertical-profile.js', () => tunnel);
+    const { requirements } = findClearanceRequirements([[45.8, 15.9], [45.8, 15.913]], {
+        chainagesM: [0, 1000],
+        roads: [{ properties: { highway: 'motorway' },
+            geometry: { type: 'LineString', coordinates: [[15.9065, 45.79], [15.9065, 45.81]] } }],
+    });
+    const terrain = flat(1000);
+    const options = { maxGradePct: 6, clearanceRequirements: requirements };
+    const shallow = solver.deriveProfileFromPvis(terrain,
+        [{ dM: 0, elevAslM: 93.5 }, { dM: 1000, elevAslM: 93.5 }], options);
+    assert.equal(shallow.clearance[0].status, 'violation');
+    for (const bump of [0, 4]) {
+        const points = terrain.map(p => ({ ...p, elevAslM: 100 + bump * Math.max(0, 1 - Math.abs(p.dM - 500) / 60) }));
+        const solved = solver.solveGradeProfile(points, {
+            ...options, lockedPvis: [{ dM: 380, elevAslM: 96 }, { dM: 620, elevAslM: 96 }],
+        });
+        const profile = vertical.buildVerticalProfile(solved, { stepM: 20, geomHash: 'motorway' });
+        assert.equal(solved.violations.length, 0);
+        assert.equal(solved.clearance[0].status, 'satisfied');
+        assert.equal(solved.steps[25].regime, 'tunnel');
+        assert.equal(vertical.displayStateAtChainage(profile, 500), 'tunnel');
+    }
+});
+
+test('a station covering either end of a branch stays level at the inherited height', () => {
+    for (const dM of [0, 1000]) {
+        const options = {
+            maxGradePct: 6, generatedPins: [{ dM, elevAslM: 112 }],
+            stationCenters: [{ dM: dM ? 950 : 50, halfSpanM: 50 }],
+        };
+        const automatic = solver.solveGradeProfileWithStations(flat(1000), options);
+        const edited = solver.deriveProfileFromPvisWithStations(flat(1000), [
+            { dM: 0, elevAslM: dM ? 100 : 112 }, { dM: 1000, elevAslM: dM ? 112 : 100 },
+        ], options);
+        for (const result of [automatic, edited]) {
+            assert.ok(result.steps.filter(s => Math.abs(s.dM - dM) <= 100).every(s => s.elevAslM === 112));
+            assert.ok(result.pvis.every(p => !p.locked));
+            assert.equal(result.violations.length, 0);
+        }
+    }
 });
 
 test('a generated pin holds its height but is not saved as a lock', () => {

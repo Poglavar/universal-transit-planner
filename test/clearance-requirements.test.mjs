@@ -16,9 +16,10 @@ function loadScript(relativePath, requireFn = () => { throw new Error('unexpecte
 }
 const roadCrossing = loadScript('planner-grade/road-crossing.js');
 const selfCrossing = loadScript('planner-grade/self-crossing.js');
-const { findClearanceRequirements, CLEARANCE, ALONG_EVIDENCE } = loadScript(
+const tunnel = loadScript('tunnel-cover-rule.js');
+const { findClearanceRequirements, CLEARANCE, ALONG_EVIDENCE, roadQueryPieces } = loadScript(
     'planner-grade/clearance-requirements.js',
-    (name) => (name.includes('road-crossing') ? roadCrossing : selfCrossing),
+    (name) => (name.includes('tunnel-cover') ? tunnel : name.includes('road-crossing') ? roadCrossing : selfCrossing),
 );
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/proposal-13-jankomir.json', import.meta.url), 'utf8'));
@@ -93,6 +94,19 @@ test('motorways, trunk roads and main railways must be crossed over or under; st
     assert.ok(Math.abs(railway.dMs[0] - 700) < 1);
     assert.deepEqual(railway.over, { minM: CLEARANCE.rail.overMinM, targetM: CLEARANCE.rail.overTargetM });
     assert.equal(CLEARANCE.rail.overMinM, 8);
+});
+
+test('road requests split inside a long leg and keep bends and endpoints', () => {
+    const points = line([0, 0], [1000, 0], [1000, 5100], [1000, 5100], [1500, 5100]);
+    const pieces = plain(roadQueryPieces(points, [0, 1000, 6100, 6100, 6600], 2000));
+    assert.equal(pieces.length, 4);
+    assert.deepEqual(pieces[0].slice(0, 2), points.slice(0, 2));
+    assert.deepEqual(pieces.at(-1).at(-1), points.at(-1));
+    for (let i = 1; i < pieces.length; i++) {
+        assert.deepEqual(pieces[i][0], pieces[i - 1].at(-1));
+        assert.ok(Math.abs(pieces[i][0][0] - line([1000, i * 2000 - 1000])[0][0]) < 1e-8);
+    }
+    assert.equal(roadQueryPieces(points.slice(0, 2), [0, 2000], 2000).length, 1);
 });
 
 test('a bridge with nothing underneath to measure from stays a soft structure constraint', () => {

@@ -633,11 +633,18 @@
     // The clearance reached at each crossing point, and whether it clears the
     // requirement over or under. Unknown elevation or ground is 'unknown',
     // never a pass and never a violation.
-    function measureClearance(requirement, elevAt, groundAt, toleranceM) {
+    function measureClearance(requirement, elevAt, groundAt, toleranceM, coverAt) {
         const clearancesM = requirement.dMs.map((dM) => {
             const elev = finiteOrNull(elevAt(dM));
             const ground = finiteOrNull(groundAt(dM));
-            return elev === null || ground === null ? null : elev - ground;
+            if (elev === null || ground === null) return null;
+            // Underpasses need cover against both the crossing's terrain and
+            // the smoothed ground the saved profile and 3D viewers display.
+            if (requirement.under && elev < ground && coverAt) {
+                const cover = finiteOrNull(coverAt(dM));
+                if (cover !== null) return Math.min(0, elev - Math.min(ground, cover));
+            }
+            return elev - ground;
         });
         const known = clearancesM.filter((value) => value !== null);
         if (known.length !== clearancesM.length || known.length === 0) {
@@ -668,13 +675,13 @@
         const { stations, pins, injected, toleranceM } = context;
         const plans = [];
         for (const requirement of requirements) {
-            const measured = measureClearance(requirement, elevAt, groundAt, toleranceM);
+            const measured = measureClearance(requirement, elevAt, groundAt, toleranceM, context.coverAt);
             if (measured.status !== 'violation') continue;
             const grounds = requirement.dMs.map(groundAt);
-            const mean = measured.clearancesM.reduce((a, b) => a + b, 0) / measured.clearancesM.length;
+            const mean = requirement.dMs.reduce((sum, dM, i) => sum + elevAt(dM) - grounds[i], 0) / grounds.length;
             const goUnder = !!requirement.under && (!requirement.over || mean < -context.atGradeEpsM);
             const elevAslM = goUnder
-                ? Math.min(...grounds) + requirement.under.targetM
+                ? Math.min(...grounds, ...requirement.dMs.map(context.coverAt)) + requirement.under.targetM
                 : Math.max(...grounds) + requirement.over.targetM;
             for (const dM of requirement.dMs) {
                 let upper = 1;
@@ -697,7 +704,7 @@
         const evaluated = [];
         const violations = [];
         for (const requirement of requirements) {
-            const measured = measureClearance(requirement, elevAt, groundAt, opts.clearanceToleranceM);
+            const measured = measureClearance(requirement, elevAt, groundAt, opts.clearanceToleranceM, opts.coverAt);
             evaluated.push({ ...requirement, ...measured });
             if (measured.status !== 'violation') continue;
             const worst = measured.clearancesM.reduce((a, b) => (Math.abs(a) < Math.abs(b) ? a : b));
@@ -898,6 +905,7 @@
         // their target height and re-solve, as for the self-crossings above.
         const clearanceRequirements = normalizeClearanceRequirements(opts.clearanceRequirements, stations);
         const groundAt = (dM) => interpolatedElevation(rows, dM);
+        const coverAt = (dM) => interpolatedTrackElevation(stations, denoised, dM);
         let clearance = { evaluated: [], violations: [] };
         if (clearanceRequirements.length > 0) {
             const clearanceInjected = new Set();
@@ -910,6 +918,7 @@
                         stations,
                         pins,
                         injected: clearanceInjected,
+                        coverAt,
                         toleranceM: opts.clearanceToleranceM,
                         atGradeEpsM: opts.atGradeEpsM,
                     },
@@ -936,7 +945,7 @@
                 clearanceRequirements,
                 (dM) => interpolatedTrackElevation(stations, track, dM),
                 groundAt,
-                { ...opts, startM: stations[0], endM: stations[lastIndex] },
+                { ...opts, coverAt, startM: stations[0], endM: stations[lastIndex] },
             );
             violations.push(...clearance.violations);
         }
@@ -1123,7 +1132,9 @@
         const stationSpans = stationSpansFromFirstPass(
             firstPass,
             stationCenters,
-            opts.lockedPvis,
+            // A junction inside the platform fixes the whole plateau. Manual
+            // locks still win at the same sample and only those locks persist.
+            [...(opts.generatedPins || []), ...(opts.lockedPvis || [])],
             defaultHalfSpanM,
         );
         if (stationSpans.length === 0) return firstPass;
@@ -1207,7 +1218,7 @@
         const stationSpans = stationSpansFromFirstPass(
             firstPass,
             stationCenters,
-            pviList?.filter((pvi) => pvi?.locked),
+            [...(opts.generatedPins || []), ...(pviList || []).filter((pvi) => pvi?.locked)],
             defaultHalfSpanM,
         );
         if (stationSpans.length === 0) return firstPass;
@@ -1257,7 +1268,8 @@
             normalizeClearanceRequirements(opts.clearanceRequirements, stations),
             (dM) => interpolatedTrackElevation(stations, track, dM),
             (dM) => interpolatedElevation(rows, dM),
-            { ...opts, startM: stations[0], endM: stations[lastIndex] },
+            { ...opts, startM: stations[0], endM: stations[lastIndex],
+                coverAt: (dM) => interpolatedTrackElevation(stations, denoised, dM) },
         );
         const diffs = track.map((elev, i) => elev - denoised[i]);
         const regimes = markClearedCrossings(classifyRegimes(diffs, stations, opts), stations, clearance.evaluated);

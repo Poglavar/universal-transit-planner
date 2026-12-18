@@ -845,6 +845,67 @@ test.describe('selecting in the height profile', () => {
     expect(await page.evaluate(() => Boolean(profileSelectionMarker))).toBe(false);
   });
 
+  test('crossing clearance follows an edited height and undo on the same canvas', async ({ page }) => {
+    await page.route('**/api/roads?*', async route => {
+      const [lat, lon] = await page.evaluate(() => {
+        const track = project.tracks[0];
+        return latLngAtChainage(track, trackVertexChainages(track).at(-1) / 2);
+      });
+      await route.fulfill({ json: { features: [{
+        properties: { osm_id: 1, highway: 'motorway', name: 'Test A' },
+        geometry: { type: 'LineString', coordinates: [[lon, lat - 0.01], [lon, lat + 0.01]] },
+      }] } });
+    });
+    const { canvas, handles } = await editHeights(page);
+    const crossing = await page.evaluate(() => trackClearanceStatus(project.tracks[0])
+      .find(c => c.label.includes('Test A')).dMs[0]);
+    const node = handles.reduce((a, b) => Math.abs(a.dM - crossing) < Math.abs(b.dM - crossing) ? a : b);
+    // Read the actual text drawn at the crossing, independently of the solver result.
+    const readout = () => page.evaluate(dM => {
+      const ctx = document.querySelector('.sel-profile-canvas').getContext('2d');
+      const original = ctx.fillText;
+      let text = '';
+      try {
+        ctx.fillText = function (row, ...args) {
+          if (row.includes('Test A')) text = row;
+          return original.call(this, row, ...args);
+        };
+        elevationDockStrip.setMapCursor(null);
+        elevationDockStrip.setMapCursor(dM);
+      } finally { ctx.fillText = original; }
+      return text;
+    }, crossing);
+    const before = await readout();
+    expect(before).toMatch(/Test A/);
+    expect(before).not.toContain('⚠');
+    await tap(page, canvas, node);
+    const field = inspector(page).locator('.profile-inspector-value');
+    await field.fill('100');
+    await field.press('Enter');
+    await expect.poll(readout).toContain('⚠');
+    await barButton(page, 'undo').click();
+    await expect.poll(readout).toBe(before);
+  });
+
+  test('automatic profile retries missing roads and subdivides capped responses', async ({ page }) => {
+    let offline = true, truncated = false, retried = 0;
+    await page.route('**/api/roads?*', route => {
+      if (offline) return route.fulfill({ status: 503, body: '' });
+      const capped = !truncated;
+      truncated = true;
+      retried++;
+      return route.fulfill({ json: { features: [], metadata: { truncated: capped } } });
+    });
+    await editHeights(page);
+    const title = page.locator('.elevation-dock-title');
+    await expect(title).toContainText('⚠');
+    await page.waitForFunction(() => !project.tracks[0]._clearanceEvidenceLoad);
+    offline = false;
+    await page.locator('.elevation-dock-reset').click();
+    await expect(title).not.toContainText('⚠');
+    expect(retried).toBeGreaterThanOrEqual(3);
+  });
+
   test('a typed height is set with Enter; Esc drops what was typed', async ({ page }) => {
     const { canvas, handles } = await editHeights(page);
     const end = lastHandle(handles);
