@@ -488,13 +488,6 @@
         );
     }
 
-    function mapLegacyType(rawType) {
-        // Pre-v7 formats stored type: underground (metro) / overground (tram).
-        return rawType === 'underground'
-            ? { gauge: 'g1435', level: -1 }
-            : { gauge: 'g1000', level: 0 };
-    }
-
     // A saved station records its level; v12+ also records the structural form
     // the planner classified it as, which is the thing that prices it (a station
     // in an open cut is level 0 but costs more than one on flat ground).
@@ -509,52 +502,27 @@
     function normalizeProjectData(rawProjectData) {
         const rawStations = Array.isArray(rawProjectData?.stations) ? rawProjectData.stations : [];
         const rawTransferLinks = Array.isArray(rawProjectData?.transferLinks) ? rawProjectData.transferLinks : [];
-        const version = Number(rawProjectData?.version) || 0;
-
-        // v5+ has separate tracks; v4 and below embed geometry in lines
-        const hasExplicitTracks = Array.isArray(rawProjectData?.tracks) && rawProjectData.tracks.length > 0;
-        const rawTrackSource = hasExplicitTracks ? rawProjectData.tracks : (Array.isArray(rawProjectData?.lines) ? rawProjectData.lines : []);
-
+        const rawTrackSource = Array.isArray(rawProjectData?.tracks) ? rawProjectData.tracks : [];
         const tracks = rawTrackSource.map((track, index) => {
             const latlngs = Array.isArray(track?.latlngs)
                 ? track.latlngs.map(normalizeLatLngTuple).filter(Boolean)
                 : [];
-            if (latlngs.length < 2) return null;
+            if (latlngs.length < 2 || !Array.isArray(track.levels) || track.levels.length !== latlngs.length) return null;
             const id = track?.id != null ? track.id : index + 1;
-            if (version >= 7 || track?.gauge) {
-                const levels = Array.isArray(track?.levels) && track.levels.length === latlngs.length
-                    ? track.levels.map(Number)
-                    : latlngs.map(() => 0);
-                return {
-                    id,
-                    gauge: normalizeGauge(track?.gauge),
-                    latlngs,
-                    levels,
-                    // v10+ carries the solved profile, which is what upgrades the
-                    // objects from three kinds to five.
-                    verticalProfile: track?.verticalProfile || null,
-                };
-            }
-            const legacy = mapLegacyType(track?.type);
             return {
                 id,
-                gauge: legacy.gauge,
+                gauge: normalizeGauge(track.gauge),
                 latlngs,
-                levels: latlngs.map(() => legacy.level),
-                verticalProfile: null,
+                levels: track.levels.map(Number),
+                verticalProfile: track.verticalProfile || null,
             };
         }).filter(Boolean);
 
-        let lineToTrackIndex;
-        if (hasExplicitTracks) {
-            const rawLines = Array.isArray(rawProjectData?.lines) ? rawProjectData.lines : [];
-            lineToTrackIndex = rawLines.map(line => {
-                const idx = Number.isInteger(line?.trackIndex) ? line.trackIndex : 0;
-                return idx >= 0 && idx < tracks.length ? idx : 0;
-            });
-        } else {
-            lineToTrackIndex = tracks.map((_, i) => i);
-        }
+        const rawLines = Array.isArray(rawProjectData?.lines) ? rawProjectData.lines : [];
+        const lineToTrackIndex = rawLines.map(line => {
+            const idx = Number.isInteger(line?.trackIndex) ? line.trackIndex : 0;
+            return idx >= 0 && idx < tracks.length ? idx : 0;
+        });
 
         return {
             tracks,

@@ -1,0 +1,11 @@
+.network-thumb svg {
+    display: block;
+    background: white;
+    border-radius: 3px;
+    fill: none;
+    stroke: #333;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.network-thumb .tunnel { stroke-dasharray: 1.5 1.5; }
+.network-thumb .stops { stroke: #e53e3e; stroke-width: 3; }

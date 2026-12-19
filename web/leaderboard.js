@@ -132,105 +132,12 @@
         return `<span class="rank-number">${rank}</span>`;
     }
 
-    // Generate a small SVG thumbnail of the project's transit network.
-    // Black lines for tracks/lines, red dots for stations.
-    function generateNetworkThumbnail(projectData, width = 60, height = 40) {
-        if (!projectData) return '';
-        const pad = 3;
-        const stationRadius = 1.5;
-
-        // Extract polylines and station points from v2 or v6 format
-        const polylines = [];
-        const points = [];
-
-        const tracks = Array.isArray(projectData.tracks) ? projectData.tracks : [];
-        const lines = Array.isArray(projectData.lines) ? projectData.lines : [];
-        const stations = Array.isArray(projectData.stations) ? projectData.stations : [];
-
-        // Split a v7 track (per-vertex levels) into runs so underground stretches
-        // can be drawn dashed while the rest stays solid.
-        function pushTrackRuns(lls, levels) {
-            let runUnderground = null;
-            let runPts = [];
-            const flush = () => {
-                if (runPts.length >= 2) polylines.push({ lls: runPts, underground: runUnderground });
-                runPts = [];
-            };
-            for (let i = 0; i < lls.length - 1; i++) {
-                const segUnderground = (levels[i] < 0) || (levels[i + 1] < 0);
-                if (segUnderground !== runUnderground) {
-                    flush();
-                    runUnderground = segUnderground;
-                    runPts = [lls[i]];
-                }
-                runPts.push(lls[i + 1]);
-            }
-            flush();
-        }
-
-        for (const t of (tracks.length > 0 ? tracks : lines)) {
-            const lls = Array.isArray(t.latlngs) ? t.latlngs : [];
-            if (lls.length < 2) continue;
-            if (t.gauge) {
-                const levels = Array.isArray(t.levels) && t.levels.length === lls.length ? t.levels : lls.map(() => 0);
-                pushTrackRuns(lls, levels);
-            } else {
-                // Legacy v2-v6: whole track is one type
-                polylines.push({ lls, underground: t.type === 'underground' });
-            }
-        }
-
-        for (const s of stations) {
-            const ll = s.latlng || s.latLng;
-            if (Array.isArray(ll) && ll.length >= 2) points.push(ll);
-        }
-
-        if (polylines.length === 0 && points.length === 0) return '';
-
-        // Compute bounding box from all coordinates
-        let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-        const updateBounds = (lat, lng) => {
-            if (lat < minLat) minLat = lat;
-            if (lat > maxLat) maxLat = lat;
-            if (lng < minLng) minLng = lng;
-            if (lng > maxLng) maxLng = lng;
-        };
-        for (const { lls } of polylines) {
-            for (const pt of lls) {
-                if (Array.isArray(pt) && pt.length >= 2) updateBounds(pt[0], pt[1]);
-            }
-        }
-        for (const pt of points) updateBounds(pt[0], pt[1]);
-
-        const dLat = maxLat - minLat || 0.001;
-        const dLng = maxLng - minLng || 0.001;
-        const innerW = width - pad * 2;
-        const innerH = height - pad * 2;
-        const scale = Math.min(innerW / dLng, innerH / dLat);
-        const offsetX = pad + (innerW - dLng * scale) / 2;
-        const offsetY = pad + (innerH - dLat * scale) / 2;
-
-        const toX = lng => offsetX + (lng - minLng) * scale;
-        const toY = lat => offsetY + (maxLat - lat) * scale; // flip Y
-
-        let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="background:white;border-radius:3px">`;
-
-        // Draw track/line polylines — underground stretches are dotted, the rest solid.
-        for (const { lls, underground } of polylines) {
-            const d = lls.filter(pt => Array.isArray(pt) && pt.length >= 2)
-                .map((pt, i) => `${i === 0 ? 'M' : 'L'}${toX(pt[1]).toFixed(1)},${toY(pt[0]).toFixed(1)}`)
-                .join('');
-            const dashAttr = underground ? ' stroke-dasharray="1.5,1.5"' : '';
-            if (d) svg += `<path d="${d}" fill="none" stroke="#333" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>`;
-        }
-
-        // Draw station dots
-        for (const pt of points) {
-            svg += `<circle cx="${toX(pt[1]).toFixed(1)}" cy="${toY(pt[0]).toFixed(1)}" r="${stationRadius}" fill="#e53e3e"/>`;
-        }
-
-        svg += '</svg>';
-        return svg;
+    function generateNetworkThumbnail(projectData) {
+        const d = window.NetworkThumbnail.paths(projectData);
+        if (!d) return '';
+        return `<svg width="60" height="40" viewBox="0 0 60 40" aria-hidden="true">
+            <path d="${d.surface}"/><path class="tunnel" d="${d.tunnel}"/><path class="stops" d="${d.stops}"/>
+        </svg>`;
     }
 
     function networkThumbnailMarkup(project) {

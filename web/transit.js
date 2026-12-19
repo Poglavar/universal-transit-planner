@@ -302,7 +302,6 @@ let trackDisplayMode = 'structure';
 // Grade is a property of a DIRECTION of travel, not of the track — so the view
 // states which way it is being read, and this turns it around.
 let gradeViewFlipped = false;
-const TRACK_MIN_FULL_LEVEL_LENGTH_M = 50;
 const STATION_ORDER_GAP_M = 1;
 const HEATMAP_CONFIG = {
     residents: {
@@ -5943,107 +5942,37 @@ function normalizeStationName(value) {
     return value.trim().slice(0, 120);
 }
 
-// Adapters that convert saved project formats into the current internal format.
-// Current format (v9): separate tracks array with gauge, double-track layout,
-// and continuous per-vertex ramp levels; lines are
-// station lists (stationIndices + depotStationIndex), stations have trackIndex pointing
-// into the tracks array, lineIndex into lines array, a name, and a level.
-
-// Pre-v7 formats stored type underground (metro) / overground (tram); map them onto
-// the closest gauge + level combination.
-function mapLegacyTrackType(rawType, latlngs) {
-    return rawType === 'underground'
-        ? { gauge: 'g1435', levels: latlngs.map(() => -1) }
-        : { gauge: 'g1000', levels: latlngs.map(() => 0) };
-}
-
-function migrateV2ProjectData(rawData) {
-    // v2: "lines" contain track geometry (type + latlngs). One line = one track = one route.
-    // Stations reference lines via lineIndex. No tracks array, no stationIndices on lines.
-    const rawLines = Array.isArray(rawData?.lines) ? rawData.lines : [];
-
-    const tracks = rawLines
-        .map(line => {
-            const latlngs = Array.isArray(line?.latlngs) ? line.latlngs.map(normalizeLatLngTuple).filter(Boolean) : [];
-            if (latlngs.length < 2) return null;
-            return { latlngs, ...mapLegacyTrackType(line?.type, latlngs) };
-        })
-        .filter(Boolean);
-
-    // 1:1 mapping — each original "line" becomes a track and a legacy line referencing it
-    const lines = tracks.map((_, i) => ({ trackIndex: i }));
-
-    const rawStations = Array.isArray(rawData?.stations) ? rawData.stations : [];
-    const stations = rawStations
-        .map(st => {
-            const latlng = normalizeLatLngTuple(st?.latlng);
-            if (!latlng) return null;
-            const lineIndex = Number.isInteger(st?.lineIndex) ? st.lineIndex : -1;
-            if (lineIndex < 0 || lineIndex >= lines.length) return null;
-            // In v2, lineIndex = trackIndex since they're 1:1
-            return {
-                trackIndex: lineIndex,
-                lineIndex,
-                latlng,
-                stationType: st?.stationType === 'depot' ? 'depot' : 'normal',
-                name: normalizeStationName(st?.name),
-            };
-        })
-        .filter(Boolean);
-
-    const transferLinks = parseTransferLinks(rawData?.transferLinks, stations.length);
-    const walkMinutes = parseInt(normalizeWalkTimeValue(rawData?.walkMinutes ?? rawStations[0]?.walkMinutes), 10);
-
-    return {
-        version: 'v2->current',
-        purpose: 'proposal',
-        access: 'editable',
-        referenceKind: null,
-        provenance: null,
-        walkMinutes,
-        tracks,
-        lines,
-        stations,
-        transferLinks,
-    };
-}
-
-function migrateV6ProjectData(rawData) {
-    // v6-v10: tracks array separate, lines are station lists with stationIndices + depotStationIndex,
-    // stations have trackIndex and lineIndex. v7 added gauge + levels; v8 records
-    // the double-track arrangement; v9 preserves fractional ramp levels; v10 adds
-    // the optional auto-solved verticalProfile (parsed defensively — a v10 save
-    // without one, or with a malformed one, is just a track to re-solve).
-    const rawTracks = Array.isArray(rawData?.tracks) ? rawData.tracks : [];
+// Saved geometry is authoritative. Conversions belong in the one-off migration,
+// never on open (inserting vertices would invalidate the saved height profile).
+function normalizeSavedProjectData(rawData) {
+    if (!PROJECT_LIFECYCLE_API.isCurrentProject(rawData)) {
+        throw new Error('Projekt nema valjanih trasa.');
+    }
+    const rawTracks = rawData.tracks;
     const tracks = rawTracks
         .map(track => {
             const latlngs = Array.isArray(track?.latlngs) ? track.latlngs.map(normalizeLatLngTuple).filter(Boolean) : [];
             if (latlngs.length < 2) return null;
-            if (track?.gauge) {
-                const levels = Array.isArray(track?.levels) && track.levels.length === latlngs.length
-                    ? track.levels.map(normalizeTrackElevationLevel)
-                    : latlngs.map(() => 0);
-                return {
-                    gauge: normalizeGauge(track.gauge),
-                    ...TRACK_TOPOLOGY_API.normalize(track),
-                    latlngs,
-                    levels,
-                    ...window.__trackElectrification.normalizeAuthoredFields(track),
-                    electrificationSegments: window.__trackElectrification.normalizeElectrificationSegments(
-                        track.electrificationSegments,
-                        turf.length(turf.lineString(latlngs.map(([lat, lng]) => [lng, lat])), {
-                            units: 'kilometers',
-                        }) * 1000,
-                    ),
-                    reference: track.reference && typeof track.reference === 'object'
-                        ? { ...track.reference }
-                        : undefined,
-                    verticalProfile: window.__verticalProfile
-                        ? window.__verticalProfile.parseVerticalProfile(track.verticalProfile)
-                        : null,
-                };
-            }
-            return { latlngs, ...mapLegacyTrackType(track?.type, latlngs) };
+            const levels = track.levels.map(normalizeTrackElevationLevel);
+            return {
+                gauge: normalizeGauge(track.gauge),
+                ...TRACK_TOPOLOGY_API.normalize(track),
+                latlngs,
+                levels,
+                ...window.__trackElectrification.normalizeAuthoredFields(track),
+                electrificationSegments: window.__trackElectrification.normalizeElectrificationSegments(
+                    track.electrificationSegments,
+                    turf.length(turf.lineString(latlngs.map(([lat, lng]) => [lng, lat])), {
+                        units: 'kilometers',
+                    }) * 1000,
+                ),
+                reference: track.reference && typeof track.reference === 'object'
+                    ? { ...track.reference }
+                    : undefined,
+                verticalProfile: window.__verticalProfile
+                    ? window.__verticalProfile.parseVerticalProfile(track.verticalProfile)
+                    : null,
+            };
         })
         .filter(Boolean);
 
@@ -6084,7 +6013,7 @@ function migrateV6ProjectData(rawData) {
         : null;
 
     return {
-        version: 'v6',
+        version: rawData.version,
         purpose,
         access,
         referenceKind,
@@ -6110,40 +6039,11 @@ function parseTransferLinks(rawLinks, stationCount) {
         .filter(Boolean);
 }
 
-function normalizeSavedProjectData(rawData) {
-    const version = Number(rawData?.version) || 0;
-
-    // v6+: current format with separate tracks and station-list lines
-    if (version >= 6 || (Array.isArray(rawData?.tracks) && rawData.tracks.length > 0)) {
-        return migrateV6ProjectData(rawData);
-    }
-
-    // v2-v4: geometry embedded in lines, stations reference lines via lineIndex
-    if (Array.isArray(rawData?.lines) && rawData.lines.length > 0) {
-        return migrateV2ProjectData(rawData);
-    }
-
-    // Unrecognized — return empty
-    console.error(`[load] Unrecognized project data version: ${version}`);
-    return {
-        version: 'unknown',
-        purpose: 'proposal',
-        access: 'editable',
-        referenceKind: null,
-        provenance: null,
-        walkMinutes: 10,
-        tracks: [],
-        lines: [],
-        stations: [],
-        transferLinks: [],
-    };
-}
-
 function buildCanonicalProjectData() {
     const trackIndexById = new Map(project.tracks.map((track, index) => [track.id, index]));
     const lineIndexById = new Map(project.lines.map((line, index) => [line.id, index]));
 
-    // Build stations — stations must be on a valid track (or line for legacy compat)
+    // A station must be on a valid track or service.
     const validStations = project.stations
         .map(station => {
             const trackIndex = station.trackId != null ? trackIndexById.get(station.trackId) : undefined;
@@ -6190,7 +6090,7 @@ function buildCanonicalProjectData() {
         // fields and optional chainage segments. v14 unifies existing rail as
         // reference templates. v15 records the terrain/interpolation revision
         // explicitly on each solved profile. Every authored save becomes a new proposal.
-        version: 15,
+        version: PROJECT_LIFECYCLE_API.PROJECT_VERSION,
         ...authoredIdentity,
         // Cached planner context for empty/pre-materialized loads. Runtime
         // geometry is authoritative and the 3D renderer uses player position.
@@ -6214,10 +6114,9 @@ function buildCanonicalProjectData() {
                 : undefined,
         })),
         lines: project.lines.map(line => ({
-            // v6: lines store station path and depot
+            // A station path and depot, or the whole track for a track service.
             stationIndices: (line.stationIds || []).map(id => stationIndexById.get(id)).filter(i => Number.isInteger(i)),
             depotStationIndex: stationIndexById.get(line.depotStationId) ?? -1,
-            // v5 compat fallback
             trackIndex: trackIndexById.get(line.trackId),
             trainCount: (line.trains || []).length,
         })),
@@ -6323,15 +6222,7 @@ function getSavedComputedStationData(saved, index) {
         };
     }
 
-    const legacyStation = saved?.project_data?.stations?.[index];
-    if (!legacyStation) return null;
-    if (!legacyStation.catchmentPolygon && !legacyStation.population && !legacyStation.jobs) return null;
-
-    return {
-        catchmentPolygon: legacyStation.catchmentPolygon || null,
-        population: legacyStation.population || 0,
-        jobs: legacyStation.jobs || 0,
-    };
+    return null;
 }
 
 async function computeStationCatchmentData(latlng, walkMinutes, options = {}) {
@@ -10356,93 +10247,6 @@ function setStationMapPosition(station, latlng) {
     }
 }
 
-
-// Pre-node-topology saves can encode a raised/buried section as one isolated
-// ±1 vertex between surface vertices. Expand those triangles during project
-// hydration using the same one-new-endpoint + 50 m platform geometry as a new
-// level edit. The original vertex remains one platform endpoint, so saved
-// station positions and line paths stay stable. Geometry without enough room
-// is left untouched.
-function materializeLegacyIsolatedLevelPoints(latlngs, levels, gauge) {
-    const points = (latlngs || []).map(point => [point[0], point[1]]);
-    const normalizedLevels = Array.isArray(levels) && levels.length === points.length
-        ? levels.map(normalizeTrackElevationLevel)
-        : points.map(() => 0);
-    const pointToward = (fromIndex, toIndex, distanceM) => {
-        const from = points[fromIndex];
-        const to = points[toIndex];
-        const lengthM = distanceMetersLatLng(from[0], from[1], to[0], to[1]);
-        // Leave a small positive span to the existing neighbour; inserting a
-        // duplicate boundary vertex would create a zero-length segment.
-        if (lengthM <= 0 || distanceM >= lengthM - 0.05) return null;
-        const t = distanceM / lengthM;
-        return [
-            from[0] + (to[0] - from[0]) * t,
-            from[1] + (to[1] - from[1]) * t,
-        ];
-    };
-    const rampLengthM = getMinLevelChangeMeters(gauge);
-    const endpointReachM = rampLengthM + TRACK_MIN_FULL_LEVEL_LENGTH_M;
-    let expandedCount = 0;
-
-    for (let index = 0; index < normalizedLevels.length;) {
-        const level = normalizedLevels[index] ?? 0;
-        const previousLevel = index > 0 ? (normalizedLevels[index - 1] ?? 0) : 0;
-        const nextLevel = index < normalizedLevels.length - 1 ? (normalizedLevels[index + 1] ?? 0) : 0;
-        if (level === 0 || previousLevel !== 0 || nextLevel !== 0) {
-            index++;
-            continue;
-        }
-
-        const originalPoint = [points[index][0], points[index][1]];
-        let replacementPoints = null;
-        let replacementLevels = null;
-        if (index === 0 && points.length >= 2) {
-            const platformBoundary = pointToward(0, 1, TRACK_MIN_FULL_LEVEL_LENGTH_M);
-            const neighbourDistanceM = distanceMetersLatLng(...points[0], ...points[1]);
-            if (platformBoundary && neighbourDistanceM + 0.05 >= endpointReachM) {
-                replacementPoints = [originalPoint, platformBoundary];
-                replacementLevels = [level, level];
-            }
-        } else if (index === points.length - 1 && points.length >= 2) {
-            const platformBoundary = pointToward(index, index - 1, TRACK_MIN_FULL_LEVEL_LENGTH_M);
-            const neighbourDistanceM = distanceMetersLatLng(...points[index], ...points[index - 1]);
-            if (platformBoundary && neighbourDistanceM + 0.05 >= endpointReachM) {
-                replacementPoints = [platformBoundary, originalPoint];
-                replacementLevels = [level, level];
-            }
-        } else if (index > 0 && index < points.length - 1) {
-            const leftDistanceM = distanceMetersLatLng(...points[index], ...points[index - 1]);
-            const rightDistanceM = distanceMetersLatLng(...points[index], ...points[index + 1]);
-            const canExtendRight = leftDistanceM + 0.05 >= rampLengthM
-                && rightDistanceM + 0.05 >= endpointReachM;
-            const canExtendLeft = rightDistanceM + 0.05 >= rampLengthM
-                && leftDistanceM + 0.05 >= endpointReachM;
-            if (canExtendRight) {
-                const platformBoundary = pointToward(index, index + 1, TRACK_MIN_FULL_LEVEL_LENGTH_M);
-                if (platformBoundary) {
-                    replacementPoints = [originalPoint, platformBoundary];
-                    replacementLevels = [level, level];
-                }
-            } else if (canExtendLeft) {
-                const platformBoundary = pointToward(index, index - 1, TRACK_MIN_FULL_LEVEL_LENGTH_M);
-                if (platformBoundary) {
-                    replacementPoints = [platformBoundary, originalPoint];
-                    replacementLevels = [level, level];
-                }
-            }
-        }
-        if (!replacementPoints) {
-            index++;
-            continue;
-        }
-        points.splice(index, 1, ...replacementPoints);
-        normalizedLevels.splice(index, 1, ...replacementLevels);
-        expandedCount++;
-        index += replacementPoints.length;
-    }
-    return { latlngs: points, levels: normalizedLevels, expandedCount };
-}
 
 // One post-change pipeline for every committed track-geometry change (vertex
 // drag/insert/removal, level edits, extensions): recomputes length, cost,
@@ -15133,7 +14937,7 @@ function markProjectDirty() {
     projectDirty = true;
     // Every save is a POST that creates a new project/version. Dirtying a
     // loaded project disables sharing its old URL and enables that save path.
-    // Tracks alone are saveable: the API only requires one valid track (v5+),
+    // Tracks alone are saveable: the API only requires one valid track,
     // and requiring a line here silently revoked saving the moment the last
     // line's trasa was deleted — hours of track edits became unpersistable.
     saveBtn.disabled = project.tracks.length === 0;
@@ -16083,18 +15887,10 @@ async function loadSavedProject(projectId) {
         const runtimeTrackIds = [];
         const pendingVerticalProfiles = [];
         for (const trackData of data.tracks) {
-            const levelGeometry = materializeLegacyIsolatedLevelPoints(
-                trackData.latlngs,
-                trackData.levels,
-                trackData.gauge,
-            );
-            if (levelGeometry.expandedCount > 0) {
-                console.info(`[load] Expanded ${levelGeometry.expandedCount} legacy single-point level section(s).`);
-            }
             const track = createRuntimeTrack(
                 trackData.gauge,
-                levelGeometry.latlngs,
-                levelGeometry.levels,
+                trackData.latlngs,
+                trackData.levels,
                 trackData,
                 { deferVerticalProfile: true },
             );
@@ -16118,10 +15914,10 @@ async function loadSavedProject(projectId) {
             project.tracks.push(track);
         }
 
-        // Reconstruct stations first (lines may reference them via stationIndices in v6)
+        // Reconstruct stations first so services can resolve stationIndices.
         const runtimeStationIds = [];
         for (const [index, stData] of data.stations.entries()) {
-            // Adapters resolve trackIndex for all formats; derive from lineIndex → trackIndex as fallback
+            // A station on a whole-track service can refer to its line.
             let trackIndex = stData.trackIndex >= 0 ? stData.trackIndex : -1;
             if (trackIndex < 0 && stData.lineIndex >= 0 && stData.lineIndex < data.lines.length) {
                 const lineTrackIdx = data.lines[stData.lineIndex]?.trackIndex;
@@ -16265,10 +16061,7 @@ async function loadSavedProject(projectId) {
             const runtimeLineId = allocateLineId();
             const lineNumber = allocateLineNumber(index + 1);
             const lineColor = getLineColor(lineNumber);
-            const isV6 = Array.isArray(lineData.stationIndices) && lineData.stationIndices.length >= 2;
-
-            if (isV6) {
-                // v6: line is a list of stations — tracks are derived from stations
+            if (lineData.stationIndices?.length >= 2) {
                 const stationIds = lineData.stationIndices
                     .map(si => runtimeStationIds[si])
                     .filter(id => id != null);
@@ -16303,7 +16096,7 @@ async function loadSavedProject(projectId) {
                 updateLineStationStopsFromIds(line);
                 startLineTrain(line);
             } else {
-                // v5 compat: single trackIndex — trains started after migration below
+                // Whole-track service. Start trains once station membership is known.
                 const trackId = runtimeTrackIds[lineData.trackIndex] ?? runtimeTrackIds[0];
                 const track = project.tracks.find(t => t.id === trackId);
                 const line = {
@@ -16343,14 +16136,9 @@ async function loadSavedProject(projectId) {
             }
         }
 
-        // Migrate legacy lines (v2) to stationIds so they work like v6 lines.
-        // Legacy lines have line.trackId but no stationIds; we derive stationIds from
-        // the stations that belong to the line, ordered by offset along the track.
+        // Whole-track services also occur in saved v15 rail networks.
         for (const line of project.lines) {
-            if (line.stationIds && line.stationIds.length >= 2) {
-                // v6 line already has stationIds and trains started — skip
-                continue;
-            }
+            if (line.stationIds?.length >= 2) continue;
             // Collect all stations belonging to this line, ordered by offset along the track
             const track = getTrackForLine(line);
             if (track) buildTrackMotionProfile(track);
@@ -16376,7 +16164,7 @@ async function loadSavedProject(projectId) {
                     continue;
                 }
             }
-            // Fallback for lines that couldn't be migrated (< 2 stations)
+            // Run along the track itself when there are fewer than two stops.
             updateLineStationStops(line, { initializePause: true });
             startLineTrain(line);
         }

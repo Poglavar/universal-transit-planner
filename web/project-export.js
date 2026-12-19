@@ -80,13 +80,6 @@
         return `line-${index + 1}`;
     }
 
-    function validTrackSource(projectData) {
-        const explicit = Array.isArray(projectData.tracks) ? projectData.tracks : [];
-        if (explicit.length > 0) return { tracks: explicit, explicit: true };
-        const legacyLines = Array.isArray(projectData.lines) ? projectData.lines : [];
-        return { tracks: legacyLines, explicit: false };
-    }
-
     function profileForTrack(track) {
         if (!track?.verticalProfile || !verticalProfileApi?.parseVerticalProfile) return null;
         return verticalProfileApi.parseVerticalProfile(track.verticalProfile);
@@ -200,24 +193,18 @@
         };
     }
 
-    function lineTrackIndex(line, lineIndex, trackCount, hasExplicitTracks) {
-        if (!hasExplicitTracks) return lineIndex < trackCount ? lineIndex : null;
+    function lineTrackIndex(line, trackCount) {
         const requested = integerOrNull(line?.trackIndex);
         if (requested !== null && requested >= 0 && requested < trackCount) return requested;
         return trackCount === 1 ? 0 : null;
     }
 
-    function stationTrackIndex(station, stationIndex, lines, trackCount, hasExplicitTracks) {
+    function stationTrackIndex(station, lines, trackCount) {
         const requested = integerOrNull(station?.trackIndex);
         if (requested !== null && requested >= 0 && requested < trackCount) return requested;
         const stationLineIndex = integerOrNull(station?.lineIndex);
         if (stationLineIndex !== null && stationLineIndex >= 0 && stationLineIndex < lines.length) {
-            return lineTrackIndex(
-                lines[stationLineIndex],
-                stationLineIndex,
-                trackCount,
-                hasExplicitTracks,
-            );
+            return lineTrackIndex(lines[stationLineIndex], trackCount);
         }
         return trackCount === 1 ? 0 : null;
     }
@@ -287,13 +274,7 @@
     function stationFeature(station, index, context) {
         const point = normalizedLatLng(station?.latlng ?? station?.latLng);
         if (!point) return null;
-        const trackIndex = stationTrackIndex(
-            station,
-            index,
-            context.lines,
-            context.tracks.length,
-            context.hasExplicitTracks,
-        );
+        const trackIndex = stationTrackIndex(station, context.lines, context.tracks.length);
         const track = trackIndex === null ? null : context.tracks[trackIndex];
         const profile = profileForTrack(track);
         const chainageM = track
@@ -346,12 +327,7 @@
 
     function buildLinesDocument(projectRecord, projectData, context, generatedAt) {
         const lineDocuments = context.lines.map((line, index) => {
-            const trackIndex = lineTrackIndex(
-                line,
-                index,
-                context.tracks.length,
-                context.hasExplicitTracks,
-            );
+            const trackIndex = lineTrackIndex(line, context.tracks.length);
             const stationIndices = lineStationIndices(line, index, context.stations);
             const depotIndex = integerOrNull(line?.depotStationIndex);
             return {
@@ -435,10 +411,11 @@
         const generatedAt = options.generatedAt instanceof Date
             ? options.generatedAt.toISOString()
             : String(options.generatedAt || new Date().toISOString());
-        const { tracks, explicit: hasExplicitTracks } = validTrackSource(projectData);
+        const tracks = projectData.tracks;
+        if (!Array.isArray(tracks) || !tracks.length) throw new Error('Projekt nema valjanih trasa.');
         const lines = Array.isArray(projectData.lines) ? projectData.lines : [];
         const stations = Array.isArray(projectData.stations) ? projectData.stations : [];
-        const context = { tracks, lines, stations, hasExplicitTracks };
+        const context = { tracks, lines, stations };
 
         const builtTrackFeatures = tracks.map(trackFeature).filter(Boolean);
         const builtStationFeatures = stations.map((station, index) => (
