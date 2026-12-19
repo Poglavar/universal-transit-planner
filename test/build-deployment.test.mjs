@@ -48,6 +48,11 @@ test('Zagreb deployment build emits branded metadata and isolated asset base', a
         assert.match(html, /<html lang="hr">/);
         assert.equal([...html.matchAll(/<h1[\s>]/g)].length, 1);
         const head = html.split('</head>')[0];
+        assert.ok(head.includes('rel="https://zagreb.lol/rels/feedback" type="application/json" href="https://zagreb.lol/api/feedback"'));
+        const help = html.split('id="infoModal"')[1].split('class="info-modal-content"')[0];
+        assert.ok(help.includes('href="https://zagreb.lol/prijavi-gresku/?stranica=/prijevoz/"'));
+        assert.ok(help.includes('Prijavi grešku</a>'));
+        assert.ok(cityConfig.includes('https://zagreb.lol/prijavi-gresku/?stranica=/voznja/'));
         const meta = key => head.match(new RegExp(`<meta[^>]*(?:name|property)="${key}"[^>]*content="([^"]*)"`))?.[1];
         const description = meta('description');
         assert.ok(description.length >= 70 && description.length <= 160, `description length ${description.length}`);

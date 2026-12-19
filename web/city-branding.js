@@ -76,6 +76,14 @@
             : `${cityName} ${i18n?.currentLanguage === 'hr' ? 'planer' : 'planner'}`;
     }
 
+    const feedback = document.getElementById('plannerFeedback');
+    if (feedback) {
+        feedback.textContent = i18n?.currentLanguage === 'hr' ? 'Prijavi grešku' : 'Report an issue';
+        if (branding.feedback?.cabForm && new URLSearchParams(location.search).has('cab')) {
+            feedback.href = branding.feedback.cabForm;
+        }
+    }
+
     const infoContent = document.querySelector('#infoModal .info-modal-content');
     const attributionSection = window.__transitProviderAttribution?.section(
         city.attributions,

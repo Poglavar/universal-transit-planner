@@ -14,6 +14,10 @@ Its stable core is:
 - `dataRevision`;
 - optional Station3D world profile and static compatibility datasets.
 
+An optional `branding.feedback` supplies HTTPS links to the issue form (`form`)
+and its JSON endpoint (`api` with link relation `rel`). The help dialog can
+also link to a separate `cabForm` for direct cab rides.
+
 `station3d.loadingScreen` may provide a product-owned logo and colour palette
 for the engine's shared loading layout. Logo paths resolve from the built page,
 so city-pack assets must ship with the selected deployment.

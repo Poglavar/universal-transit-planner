@@ -17,6 +17,12 @@
   "units": "metric",
   "branding": {
     "productName": "Zagreb transit planner",
+    "feedback": {
+      "form": "https://zagreb.lol/prijavi-gresku/?stranica=/prijevoz/",
+      "cabForm": "https://zagreb.lol/prijavi-gresku/?stranica=/voznja/",
+      "rel": "https://zagreb.lol/rels/feedback",
+      "api": "https://zagreb.lol/api/feedback"
+    },
     "plannerTitle": "Planer javnog prijevoza za Zagreb | zagreb.lol",
     "description": "Planer javnog prijevoza za Zagreb: crtajte tramvajske i željezničke trase po stvarnom terenu, postavljajte stanice i usporedite troškove i doseg prijedloga.",
     "siteName": "zagreb.lol",

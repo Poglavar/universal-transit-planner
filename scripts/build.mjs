@@ -178,6 +178,17 @@ function brandHtml(filename) {
             `<head>\n    <base href="${escapeAttribute(deployment.assetBasePath)}">`);
     }
     if (filename === 'transit.html') {
+        if (branding.feedback) {
+            const { form, cabForm, rel, api } = branding.feedback;
+            for (const url of [form, rel, api, ...(cabForm ? [cabForm] : [])]) {
+                if (new URL(url).protocol !== 'https:') throw new Error('Feedback URLs must use HTTPS');
+            }
+            const endpoint = `<link rel="${escapeAttribute(rel)}" type="application/json" href="${escapeAttribute(api)}">`;
+            const label = city.locale?.startsWith('hr') ? 'Prijavi grešku' : 'Report an issue';
+            const link = `<a id="plannerFeedback" href="${escapeAttribute(form)}" target="_blank" rel="noreferrer">${label}</a>`;
+            html = html.replace('</head>', () => `    ${endpoint}\n</head>`);
+            html = html.replace('<div class="info-modal-content">', match => `${link}\n            ${match}`);
+        }
         const title = branding.plannerTitle || `${city.name} — Universal Transit Planner`;
         const description = branding.description;
         const socialImage = absoluteAssetUrl(branding.socialImage || 'transit-social-preview.svg');

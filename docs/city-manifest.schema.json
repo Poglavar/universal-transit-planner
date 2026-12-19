@@ -60,6 +60,17 @@
       "type": "object",
       "properties": {
         "productName": { "type": "string", "minLength": 1 },
+        "feedback": {
+          "type": "object",
+          "required": ["form", "rel", "api"],
+          "properties": {
+            "form": { "type": "string", "pattern": "^https://" },
+            "cabForm": { "type": "string", "pattern": "^https://" },
+            "rel": { "type": "string", "pattern": "^https://" },
+            "api": { "type": "string", "pattern": "^https://" }
+          },
+          "additionalProperties": false
+        },
         "plannerTitle": { "type": "string", "minLength": 1 },
         "description": { "type": "string", "minLength": 1 },
         "siteName": { "type": "string", "minLength": 1 },
