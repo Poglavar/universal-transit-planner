@@ -46,7 +46,8 @@
     // Only the editable view carries this guard. It prevents moving a solved
     // profile, a calibrated position or an exact curve onto different controls.
     function baseline(osm) {
-        return paths(osm).map(({ id, points, levels }) => ({
+        return paths(osm).map(({ id, points, levels, way }) => ({
+            ...(way.tags?.railway === 'monorail' ? { monorail: true } : {}),
             id, controls: JSON.stringify(points.map((p, i) => [p.lat, p.lon, levels[i], p.tags?.ele ?? null])),
         }));
     }
@@ -66,10 +67,11 @@
         if (previous && !before) assert(old.size === currentPaths.length && currentPaths.every(p => old.has(p.id)), 'unbound alignment');
         assert(old.size === list(previous?.alignments).length, 'duplicate alignment');
         const current = before ? baseline(osm) : [];
+        const originals = new Map(list(before).map(row => [row.id, row.controls]));
         const alignments = currentPaths.map(({ id, way, levels }, index) => {
             const prior = old.get(id);
             old.delete(id);
-            const changed = before && before.find(row => row.id === id)?.controls !== current[index].controls;
+            const changed = before && originals.get(id) !== current[index].controls;
             const rail = railOf(way.tags);
             const item = { ...prior, id };
             if (changed && (prior?.verticalProfile || prior?.horizontal || prior?.attachments || prior?.rail?.electrificationSegments?.length || previous?.network)) {
@@ -84,11 +86,12 @@
                 return item;
             }
             if (!changed && prior?.relativeProfile) {
+                assert(prior.relativeProfile.reference === 'terrain', 'unsupported relative height reference');
                 const offsets = prior.relativeProfile.offsetsM;
                 assert(Array.isArray(offsets) && offsets.length === levels.length && offsets.every(v => v === null || finite(v)), 'invalid terrain offsets');
                 return item;
             }
-            if (!options.migrate && levels.some(v => v !== null)) {
+            if (!options.migrate && (!prior || changed || prior.context) && levels.some(v => v !== null)) {
                 const step = rail && !rail.shared ? 10 : 6;
                 item.relativeProfile = { reference: 'terrain', source: 'estimated', offsetsM: levels.map(v => v === null ? null : step * v) };
                 item.levelSource = 'authored';
@@ -115,6 +118,12 @@
             assert(Array.isArray(pair) && pair.length === 2 && valid(...pair), 'invalid track point');
             return { type: 'node', id: -i - 1, lat: pair[0], lon: pair[1], tags: { 'cb:level': String(levels[i]) } };
         });
+        // Imported point heights remain separate from solved profile samples.
+        const elevations = corridorContext?.elevations;
+        if (Array.isArray(elevations) && elevations.length === nodes.length && corridorContext.controls
+            && JSON.stringify(latlngs) === corridorContext.controls) {
+            nodes.forEach((node, i) => { if (elevations[i] != null) node.tags.ele = elevations[i]; });
+        }
         const way = { type: 'way', id: -1, nodes: nodes.map(n => n.id), tags };
         const osm = { version: 0.6, generator: 'universal-transit-planner', elements: [...nodes, way] };
         const alignment = { id, rail, levelSource: verticalProfile ? 'derived' : 'authored' };
@@ -149,7 +158,10 @@
             if (external) {
                 track.corridorContext = { ...a.context, id, ...(a.relativeProfile ? { relativeProfile: a.relativeProfile, levels } : {}) };
                 const measured = points.map(n => n.tags?.ele);
-                if (measured.some(v => v != null)) track.corridorContext.elevations = measured;
+                if (measured.some(v => v != null)) {
+                    track.corridorContext.elevations = measured.map(value => value ?? null);
+                    track.corridorContext.controls = JSON.stringify(track.latlngs);
+                }
             }
             return [track];
         });
@@ -193,7 +205,9 @@
             }
         }
         assert(tracks.length, 'no rail alignment');
-        const corridorSource = { designCids: memberIds, ...(doc.plan ? { plan: doc.plan } : {}), ...(doc.cid || doc.planCid ? { planCid: doc.cid || doc.planCid } : {}) };
+        const projectId = members.map(m => (m.content || m)?.roadProposal?.definition?.engineering?.projectId
+            ?? m?.['cb:definition']?.engineering?.projectId).find(id => id != null);
+        const corridorSource = { ...(projectId != null && networks.length === 1 ? { projectId } : {}), designCids: memberIds, ...(doc.plan ? { plan: doc.plan } : {}), ...(doc.cid || doc.planCid ? { planCid: doc.cid || doc.planCid } : {}) };
         if (networks.length === 1) {
             const { alignmentIds, ...network } = networks[0];
             const ordered = list(alignmentIds).map(id => tracks.find(t => t.corridorContext.id === id));

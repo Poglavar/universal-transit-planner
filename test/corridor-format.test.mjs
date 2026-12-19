@@ -38,6 +38,16 @@ test('roads, shared streets and separate track sketches retain level context and
         if (!tags.railway && !tags['cb:lanes']) assert.throws(() => importProject(osm), /no rail/);
     }
 });
+test('point measurements survive exchange without becoming heights at relocated controls', () => {
+    const { osm } = encodeProject(data).tracks[0];
+    osm.elements[0].tags.ele = '127.015';
+    const imported = importProject(osm);
+    const read = () => encodeProject(imported).tracks[0].osm.elements[0].tags.ele;
+    assert.equal(read(), '127.015');
+    imported.tracks[0].latlngs[0][1] += 0.001;
+    assert.equal(read(), undefined);
+    assert.equal(imported.tracks[0].corridorContext.elevations[0], '127.015');
+});
 test('unresolved edits, missing nodes, duplicate ids, missing heights and incompatible versions are refused', () => {
     const { osm, engineering } = encodeProject(data).tracks[0];
     const before = baseline(osm);
