@@ -18,6 +18,7 @@
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
     <script src="i18n.js?v=20261218-4"></script>
+    <script src="corridor-format.js?v=20261219-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
     <meta name="description"
@@ -252,6 +253,11 @@
             </div>
         </div>
 
+        <div class="save-actions project-files">
+            <button id="importProject" type="button" class="secondary-btn" data-i18n="importProject">Uvezi projekt</button>
+            <button id="exportProject" type="button" class="secondary-btn" data-i18n="exportProject" disabled>Izvezi projekt</button>
+            <input id="importProjectFile" type="file" accept="application/json,.json" hidden>
+        </div>
         <!-- Save / Share buttons -->
         <div id="saveSection" class="save-section-sticky" data-requires-capability="persistence">
             <div class="save-actions">

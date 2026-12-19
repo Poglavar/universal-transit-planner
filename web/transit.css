@@ -929,6 +929,8 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
     z-index: 10;
 }
 .save-actions { display: flex; gap: 8px; }
+.project-files { flex-wrap: wrap; margin-top: 8px; }
+.project-files button { flex: 1 1 auto; }
 #saveProject { flex: 1; }
 /* Destructive, drawn like "Ukloni": white with red text. */
 .discard-changes-btn {

@@ -47,6 +47,18 @@ The application currently talks to a compatible HTTP API. The API extraction
 will introduce neutral endpoints and shared project/schema packages before the
 Zagreb deployment switches consumers.
 
+## Portable corridor projects
+
+The planner's **Import project** and **Export project** actions use the
+versioned `web/corridor-format.js` boundary. The browser runtime remains the
+normal v15 project view; downloaded JSON is the canonical v16 stored record.
+Imports are validated and converted before the existing saved-project hydration
+path runs, so a malformed file cannot replace an unsaved draft. An imported
+record with no service lines is valid when it contains rail geometry, and
+relative track levels, elevations, monorail gauge and corridor lineage are
+preserved through load and a subsequent save. The API continues to receive the
+v15 view and performs canonical storage encoding server-side.
+
 The first standalone provider slice lives in `server/terrain/`: a reusable
 Copernicus COG reader and HTTP handler. The development server mounts it under
 `/api/terrain`; `npm run terrain:serve` runs the same handler independently.

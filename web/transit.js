@@ -1187,6 +1187,9 @@ function createRuntimeTrack(
         voltage: sourceFields.voltage,
         frequency: sourceFields.frequency,
         electrificationSegments,
+        corridorContext: savedElectrification?.corridorContext
+            && typeof savedElectrification.corridorContext === 'object'
+            ? structuredClone(savedElectrification.corridorContext) : undefined,
         reference: savedElectrification?.reference && typeof savedElectrification.reference === 'object'
             ? { ...savedElectrification.reference }
             : undefined,
@@ -5972,6 +5975,8 @@ function normalizeSavedProjectData(rawData) {
                 verticalProfile: window.__verticalProfile
                     ? window.__verticalProfile.parseVerticalProfile(track.verticalProfile)
                     : null,
+                corridorContext: track.corridorContext && typeof track.corridorContext === 'object'
+                    ? structuredClone(track.corridorContext) : undefined,
             };
         })
         .filter(Boolean);
@@ -6018,6 +6023,8 @@ function normalizeSavedProjectData(rawData) {
         access,
         referenceKind,
         provenance,
+        corridorSource: rawData?.corridorSource && typeof rawData.corridorSource === 'object'
+            ? structuredClone(rawData.corridorSource) : undefined,
         walkMinutes,
         tracks,
         lines,
@@ -6095,6 +6102,8 @@ function buildCanonicalProjectData() {
         // Cached planner context for empty/pre-materialized loads. Runtime
         // geometry is authoritative and the 3D renderer uses player position.
         location: resolveProjectLocationId() || undefined,
+        corridorSource: project.corridorSource && typeof project.corridorSource === 'object'
+            ? structuredClone(project.corridorSource) : undefined,
         walkMinutes: getCurrentWalkMinutes(),
         tracks: project.tracks.map(track => ({
             gauge: track.gauge,
@@ -6106,6 +6115,8 @@ function buildCanonicalProjectData() {
             voltage: track.voltage ?? undefined,
             frequency: track.frequency ?? undefined,
             electrificationSegments: track.electrificationSegments?.length ? track.electrificationSegments : undefined,
+            corridorContext: track.corridorContext && typeof track.corridorContext === 'object'
+                ? structuredClone(track.corridorContext) : undefined,
             // persisting — a stale one would be wrong data with authority.
             // displayRegimes is a runtime display annotation (re-stamped on
             // every load) — keep the saved profile canonical solver output.
@@ -15009,10 +15020,54 @@ const shareLinkInput = document.getElementById('shareLink');
 const copyShareLinkBtn = document.getElementById('copyShareLink');
 const downloadScreenshotBtn = document.getElementById('downloadScreenshot');
 const copyScreenshotBtn = document.getElementById('copyScreenshot');
+const exportProjectBtn = document.getElementById('exportProject');
+const importProjectBtn = document.getElementById('importProject');
+const importProjectFile = document.getElementById('importProjectFile');
 let savedProjectId = null;
 let loadedParentId = null;
 const leaderboardNavLink = document.getElementById('leaderboardNavLink');
 let leaderboardCount = null;
+
+function downloadProjectJson() {
+    if (!project.tracks.length) return;
+    const format = window.__corridorFormat;
+    if (!format) return setStatusMessage(ui('Project export is unavailable.', 'Izvoz projekta nije dostupan.'), true);
+    const data = buildCanonicalProjectData();
+    let stored;
+    try { stored = format.encodeProject(data); }
+    catch (error) { setStatusMessage(error.message, true); return; }
+    if (savedProjectId) stored.corridorSource = { ...stored.corridorSource, projectId: savedProjectId };
+    const blob = new Blob([JSON.stringify(stored, null, 2) + '\n'], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'transit-project.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 0);
+}
+
+exportProjectBtn?.addEventListener('click', downloadProjectJson);
+importProjectBtn?.addEventListener('click', () => importProjectFile?.click());
+importProjectFile?.addEventListener('change', async () => {
+    const file = importProjectFile.files?.[0];
+    importProjectFile.value = '';
+    if (!file) return;
+    try {
+        const documentData = JSON.parse(await file.text());
+        const view = window.__corridorFormat.importProject(documentData);
+        const data = normalizeSavedProjectData(view); // validate before touching the current draft
+        const open = () => loadSavedProject(null, data, { imported: true });
+        if (hasDraftLine() || (projectDirty && project.tracks.length)) {
+            openDiscardDraftModal(open, {
+                title: ui('Open imported project?', 'Otvoriti uvezeni projekt?'),
+                message: ui('Unsaved edits will be discarded.', 'Nespremljene izmjene bit će odbačene.'),
+                cancelLabel: ui('Cancel', 'Odustani'), confirmLabel: ui('Open', 'Otvori'),
+            });
+        } else await open();
+    } catch (error) {
+        console.error(error);
+        setStatusMessage(`${ui('Import failed.', 'Uvoz nije uspio.')} ${error.message}`, true);
+    }
+});
 
 function updateLeaderboardNavLink() {
     if (!leaderboardNavLink) return;
@@ -15060,6 +15115,7 @@ function setShareActionPending(button, pending, pendingText) {
 }
 
 function updateShareActionAvailability() {
+    if (exportProjectBtn) exportProjectBtn.disabled = !project.tracks.length;
     const hasSavedProject = Boolean(savedProjectId);
     discardChangesBtn.classList.toggle('hidden', !projectDirty);
     [downloadScreenshotBtn, copyScreenshotBtn].forEach(button => {
@@ -15837,24 +15893,32 @@ function clearExistingProject() {
     if (projectNameLabel) projectNameLabel.textContent = '';
 }
 
-async function loadSavedProject(projectId) {
-    clearExistingProject();
+async function loadSavedProject(projectId, importedData = null, options = {}) {
     loadingDiv.classList.remove('hidden');
-    setStatusMessage('Učitavam projekt...');
+    setStatusMessage(options.imported ? ui('Importing project...', 'Uvozim projekt...') : 'Učitavam projekt...');
 
     // Set early so the ljestvica nav link is correct before the async load completes.
     savedProjectId = projectId;
     updateLeaderboardNavLink();
 
     try {
-        const resp = await fetch(`${API_BASE_URL}/transit/projects/${projectId}`);
-        if (!resp.ok) throw new Error(`Projekt nije pronaden (${resp.status})`);
-        const saved = await resp.json();
-        const data = normalizeSavedProjectData(saved.project_data);
+        let saved = null;
+        let data = importedData;
+        if (!data) {
+            const resp = await fetch(`${API_BASE_URL}/transit/projects/${projectId}`);
+            if (!resp.ok) throw new Error(`Projekt nije pronaden (${resp.status})`);
+            saved = await resp.json();
+            data = normalizeSavedProjectData(saved.project_data);
+        }
+        // Only clear after fetch and validation succeed, so a failed import or
+        // network request cannot erase the user's unsaved draft.
+        clearExistingProject();
+        if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         project.purpose = data.purpose || 'proposal';
         project.access = data.access || 'editable';
         project.referenceKind = data.referenceKind || null;
         project.provenance = data.provenance || null;
+        project.corridorSource = data.corridorSource || null;
         // Establish internal project context before location-scoped map layers
         // start. Geometry wins over both stored metadata and any legacy URL hint.
         const loadedPoints = [];
@@ -15996,6 +16060,12 @@ async function loadSavedProject(projectId) {
             // another load-time path ever schedules work, its in-flight token
             // still cannot overwrite the saved profile adopted below.
             cancelTrackVerticalProfileWork(track);
+            // A level-only corridor is an authored sketch. An automatic terrain
+            // solve here would replace the imported tunnel or deck on open.
+            if (track.corridorContext && !savedProfile) {
+                rebuildTrackDecor(track);
+                continue;
+            }
             // Station-envelope width is profile-dependent. Validate the saved
             // hash WITH the saved profile provisionally installed; checking
             // while verticalProfile is null falls back to coarse saved levels,
@@ -16222,6 +16292,17 @@ async function loadSavedProject(projectId) {
             map.fitBounds(bounds, { padding: [50, 50] });
         }
 
+        if (options.imported) {
+            savedProjectId = null;
+            loadedParentId = Number(data.corridorSource?.projectId) || null;
+            loadedParentAuthorName = null;
+            markProjectDirty();
+            updateLeaderboardNavLink();
+            history.replaceState(null, '', preserveWorldParams('?new=1'));
+            closeSharePopup();
+            setStatusMessage(ui('Imported as a new draft.', 'Uvezeno kao nova skica.'));
+            return;
+        }
         savedProjectId = projectId;
         await refreshLoadedRailJunctions(projectId);
         updateLeaderboardNavLink();
