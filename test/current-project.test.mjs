@@ -45,3 +45,19 @@ test('the preview fits tracks and stops together and splits off tunnels at the s
     assert.equal(paths({ stations: [{ latlng: [2, 1] }] }).stops, 'M30.0,20.0h0');
     assert.equal(paths({ tracks: [{ latlngs: [[null, 1], [NaN, 2]] }] }), null);
 });
+
+test('the route editor warns about a short saved level run without changing its vertices', async () => {
+    const editor = vm.createContext({
+        window: { __routeEditHistory: { createHistory() { return {}; } } },
+        document: { addEventListener() {} },
+        isFullTrackLevel: Number.isInteger,
+        distanceMetersLatLng: () => 40,
+    });
+    vm.runInContext(await readFile(new URL('../web/route-edit.js', import.meta.url), 'utf8'), editor);
+    const saved = { latlngs: [[1, 0], [1, 1], [1, 2]], levels: [0, -1, -1] };
+    const before = structuredClone(saved);
+    const [warning] = editor.getShortFullLevelRunDetails(saved);
+    assert.equal(warning.requiredM, 50);
+    assert.equal(warning.shortfallM, 10);
+    assert.deepEqual(saved, before);
+});

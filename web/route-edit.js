@@ -1223,6 +1223,8 @@ function getSteepSegmentDetails(track, segmentIndices = null) {
     return details;
 }
 
+const TRACK_MIN_FULL_LEVEL_LENGTH_M = 50;
+
 // Contiguous ±1 vertices form the flat platform between their boundary ramps.
 // Old/saved projects may already contain shorter runs, so drag validation uses
 // these details comparatively and rejects only a newly-created or worsened
