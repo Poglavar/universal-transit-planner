@@ -15910,8 +15910,9 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             saved = await resp.json();
             data = normalizeSavedProjectData(saved.project_data);
         }
-        // Only clear after fetch and validation succeed, so a failed import or
-        // network request cannot erase the user's unsaved draft.
+        // Leaderboard and imported projects can arrive before the planning module.
+        // Wait before replacing the draft or classifying any of its stations.
+        await window.__stationContractReady;
         clearExistingProject();
         if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         project.purpose = data.purpose || 'proposal';
