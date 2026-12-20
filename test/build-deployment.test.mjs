@@ -46,6 +46,9 @@ test('Zagreb deployment build emits branded metadata and isolated asset base', a
         assert.match(html, /rel="canonical" href="https:\/\/zagreb\.lol\/prijevoz\/"/);
         assert.match(html, /property="og:url" content="https:\/\/zagreb\.lol\/prijevoz\/"/);
         assert.match(html, /<html lang="hr">/);
+        assert.doesNotMatch(html, /objectBrowserNavLink|objekti\.html/);
+        assert.match(html, /id="openUgt"/);
+        assert.ok(cityConfig.includes('"ugtUrl": "https://urbangametheory.xyz/"'));
         assert.equal([...html.matchAll(/<h1[\s>]/g)].length, 1);
         const head = html.split('</head>')[0];
         assert.ok(head.includes('rel="https://zagreb.lol/rels/feedback" type="application/json" href="https://zagreb.lol/api/feedback"'));

@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261218-4"></script>
+    <script src="i18n.js?v=20261220-1"></script>
     <script src="corridor-format.js?v=20261219-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
@@ -38,7 +38,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261217-9">
+    <link rel="stylesheet" href="transit.css?v=20261220-1">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261217-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
          a 3D deep link shows the loading curtain below as soon as transit.js runs, long
@@ -54,7 +54,6 @@
         <div class="nav-row">
             <a href="leaderboard.html" id="leaderboardNavLink" class="nav-pill"
                 data-requires-capability="persistence">Ljestvica</a>
-            <a id="objectBrowserNavLink" class="nav-pill" hidden></a>
             <div class="language-switch" role="group" aria-label="Language">
                 <button type="button" data-language="en" aria-label="Use English">EN</button>
                 <button type="button" data-language="hr" aria-label="Koristi hrvatski">HR</button>
@@ -74,6 +73,8 @@
             <button id="openChainage" class="sidebar-secondary-btn hidden" type="button"
                 data-requires-capability="terrain">Kilometraža</button>
         </div>
+
+        <button id="openUgt" class="control-group sidebar-secondary-btn" type="button" data-i18n="openUgt" hidden disabled>Otvori u UGT-u ↗</button>
 
         <div class="control-group heatmap-buttons">
             <button id="togglePopulationHeatmap" class="heatmap-btn" type="button"
@@ -254,9 +255,9 @@
         </div>
 
         <div class="save-actions project-files">
-            <button id="importProject" type="button" class="secondary-btn" data-i18n="importProject">Uvezi projekt</button>
+            <button id="importProject" type="button" class="secondary-btn" data-i18n="importProject">Učitaj iz datoteke</button>
             <button id="exportProject" type="button" class="secondary-btn" data-i18n="exportProject" disabled>Izvezi projekt</button>
-            <input id="importProjectFile" type="file" accept="application/json,.json" hidden>
+            <input id="importProjectFile" type="file" accept=".ugt.json,.json,application/json" hidden>
         </div>
         <!-- Save / Share buttons -->
         <div id="saveSection" class="save-section-sticky" data-requires-capability="persistence">
@@ -598,7 +599,7 @@
     <script src="runtime-config.js"></script>
     <script src="city-pack-loader.js"></script>
     <script>window.__transitI18n.boot();</script>
-    <script src="city-branding.js"></script>
+    <script src="city-branding.js?v=20261220-1"></script>
     <!-- Which 3D world the URL asks for. Classic, and loaded before transit.js
          and the station-3d module graph, because both read it synchronously. -->
     <script src="world-mode.js"></script>
@@ -678,7 +679,8 @@
     <!-- window.LineServices: which tracks a line runs over. After saved-lines.js, which it
          reads saved lines with, and before transit.js, which reads its figures while it loads. -->
     <script src="line-services.js?v=20261217-1"></script>
-    <script src="transit.js?v=20261220-1"></script>
+    <script src="ugt-link.js?v=20261220-1"></script>
+    <script src="transit.js?v=20261220-2"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->

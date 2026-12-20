@@ -1197,6 +1197,72 @@ test.describe('popups and removal', () => {
   });
 });
 
+// File exchange with Urban Game Theory.
+test('Open in UGT sends the unsaved route to the new tab', async ({ page }) => {
+  await drawRoute(page);
+  const points = await page.evaluate(() => project.tracks[0].latlngs);
+  if (await page.locator('#controls').evaluate(el => el.classList.contains('collapsed'))) {
+    await page.locator('#toggleControls').click();
+  }
+  // Serve an empty receiver at the actual configured origin. No project leaves the browser.
+  const destination = await page.evaluate(() => CITY_CONFIG.providers.ugtUrl);
+  await page.context().route(new URL(destination).origin + '/**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<title>UGT</title>' }));
+  const popup = page.waitForEvent('popup');
+  await page.locator('#openUgt').press('Enter');
+  const tab = await popup;
+  await tab.waitForURL(new URL(destination).origin + '/**');
+  const url = new URL(tab.url());
+  expect(url.searchParams.get('transit')).toBe('1');
+  const received = await tab.evaluate(origin => new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = async ({ data }) => resolve(JSON.parse(await data.text()));
+    window.opener.postMessage({ type: 'ugt:transit-ready' }, origin, [port2]);
+  }), new URL(page.url()).origin);
+  await tab.close();
+  expect(received.version).toBe(16);
+  const nodes = received.tracks[0].osm.elements.filter(e => e.type === 'node');
+  expect(nodes.map(n => [n.lat, n.lon])).toEqual(points);
+  expect(await page.evaluate(() => projectDirty)).toBe(true);
+});
+
+test('UGT plan files open as rail drafts and a plan without tracks leaves edits alone', async ({ page }) => {
+  const button = page.locator('#openUgt');
+  await expect(button).toBeDisabled();
+  await expect(page.locator('.nav-row a')).toHaveCount(1);
+  const rail = { cid: 'rail', content: { roadProposal: { definition: {
+    osm: { version: 0.6, elements: [
+      { type: 'node', id: -1, lat: 45.805, lon: 15.977 },
+      { type: 'node', id: -2, lat: 45.805, lon: 15.979 },
+      { type: 'way', id: -1, nodes: [-1, -2], tags: { railway: 'rail', gauge: '1000', 'cb:segment': 'g1' } },
+    ] },
+    engineering: { schema: 'corridor/v1', alignments: [{ id: 'g1' }] },
+  } } } };
+  const park = { cid: 'park', content: { structureProposal: { kind: 'park' } } };
+  async function load(designs) {
+    const picker = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Učitaj iz datoteke' }).click();
+    const plan = { schema: 'plan/v1', title: 'Test', designCids: designs.map(d => d.cid) };
+    const json = JSON.stringify({ schema: 'ugt-plan-file/v1', plan, designs, designSources: {} });
+    await (await picker).setFiles({ name: 'plan.ugt.json', mimeType: 'application/json', buffer: Buffer.from(json) });
+  }
+  await load([park, rail]);
+  await expect(button).toBeEnabled();
+  const draft = () => page.evaluate(() => ({
+    gauge: project.tracks[0].gauge, points: project.tracks[0].latlngs, members: project.corridorSource.designCids,
+    savedProjectId, projectDirty,
+  }));
+  const imported = await draft();
+  expect(imported).toEqual({ gauge: 'g1000', points: [[45.805, 15.977], [45.805, 15.979]],
+    members: ['park', 'rail'], savedProjectId: null, projectDirty: true });
+  await load([park]);
+  await expect(page.locator('.toast-error')).toContainText('nema željezničkih');
+  await expect(page.locator('#discardDraftModal')).toBeHidden();
+  await load([rail]);
+  await page.locator('#discardDraftCancel').click();
+  expect(await draft()).toEqual(imported);
+});
+
 // ─── Odbaci izmjene ─────────────────────────────────────────────────────────
 
 test.describe('discarding changes', () => {

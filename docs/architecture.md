@@ -49,7 +49,7 @@ Zagreb deployment switches consumers.
 
 ## Portable corridor projects
 
-The planner's **Import project** and **Export project** actions use the
+The planner's **Load from file** and **Export project** actions use the
 versioned `web/corridor-format.js` boundary. The browser runtime remains the
 normal v15 project view; downloaded JSON is the canonical v16 stored record.
 Imports are validated and converted before the existing saved-project hydration
@@ -58,6 +58,12 @@ record with no service lines is valid when it contains rail geometry, and
 relative track levels, elevations, monorail gauge and corridor lineage are
 preserved through load and a subsequent save. The API continues to receive the
 v15 view and performs canonical storage encoding server-side.
+
+**Load from file** also reads the rail and tram tracks of an editable UGT
+plan (`.ugt.json`). Other designs stay in UGT. **Open in UGT** passes the
+current project file, including unsaved edits, to the new tab over a one-use
+message port. UGT imports the tracks as local designs. The two tabs then
+work independently.
 
 The first standalone provider slice lives in `server/terrain/`: a reusable
 Copernicus COG reader and HTTP handler. The development server mounts it under

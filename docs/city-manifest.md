@@ -84,6 +84,11 @@ whatever the country. The build resolves the choice into the generated city
 config's `proposalViewers`. Zagreb lists its 3D city map, then the relief
 viewer, which is also the default for every other city in Croatia.
 
+`providers.ugtUrl` enables **Open in UGT** and names the HTTPS site that
+can receive the current project. For a local pair of servers, set
+`TRANSIT_UGT_URL` at build time to the local UGT address and serve the
+planner at the origin UGT configures for it.
+
 Deployment builds can set `TRANSIT_ASSET_BASE_PATH`, `TRANSIT_PUBLIC_URL`,
 `TRANSIT_API_BASE_URL`, `TRANSIT_VALHALLA_ISOCHRONE_URL` and
 `TRANSIT_EXTERNAL_EXPLORER_URL`. The generated deployment config keeps an

@@ -15020,6 +15020,7 @@ const shareLinkInput = document.getElementById('shareLink');
 const copyShareLinkBtn = document.getElementById('copyShareLink');
 const downloadScreenshotBtn = document.getElementById('downloadScreenshot');
 const copyScreenshotBtn = document.getElementById('copyScreenshot');
+const openUgtBtn = document.getElementById('openUgt');
 const exportProjectBtn = document.getElementById('exportProject');
 const importProjectBtn = document.getElementById('importProject');
 const importProjectFile = document.getElementById('importProjectFile');
@@ -15028,23 +15029,41 @@ let loadedParentId = null;
 const leaderboardNavLink = document.getElementById('leaderboardNavLink');
 let leaderboardCount = null;
 
-function downloadProjectJson() {
+function currentProjectFile() {
     if (!project.tracks.length) return;
     const format = window.__corridorFormat;
     if (!format) return setStatusMessage(ui('Project export is unavailable.', 'Izvoz projekta nije dostupan.'), true);
-    const data = buildCanonicalProjectData();
-    let stored;
-    try { stored = format.encodeProject(data); }
-    catch (error) { setStatusMessage(error.message, true); return; }
-    if (savedProjectId) stored.corridorSource = { ...stored.corridorSource, projectId: savedProjectId };
-    const blob = new Blob([JSON.stringify(stored, null, 2) + '\n'], { type: 'application/json' });
+    try {
+        const stored = format.encodeProject(buildCanonicalProjectData());
+        if (savedProjectId) stored.corridorSource = { ...stored.corridorSource, projectId: savedProjectId };
+        return new File([JSON.stringify(stored, null, 2) + '\n'], 'transit-project.json', { type: 'application/json' });
+    } catch (error) {
+        setStatusMessage(escapeHtml(error.message), true);
+    }
+}
+
+function downloadProjectJson() {
+    const file = currentProjectFile();
+    if (!file) return;
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'transit-project.json';
+    link.href = URL.createObjectURL(file);
+    link.download = file.name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 0);
 }
 
+if (openUgtBtn && CITY_CONFIG.providers?.ugtUrl) {
+    openUgtBtn.hidden = false;
+    openUgtBtn.title = I18N.t('openUgtHint');
+    openUgtBtn.addEventListener('click', async () => {
+        if (hasDraftLine()) return setStatusMessage(I18N.t('finishTrackHint'));
+        const file = currentProjectFile();
+        if (!file) return;
+        const error = await window.UgtLink.openProposal(window, CITY_CONFIG.providers.ugtUrl, project.tracks[0].latlngs[0], file);
+        if (error) setStatusMessage(I18N.t(error), true);
+    });
+}
+if (importProjectBtn) importProjectBtn.title = I18N.t('importProjectHint');
 exportProjectBtn?.addEventListener('click', downloadProjectJson);
 importProjectBtn?.addEventListener('click', () => importProjectFile?.click());
 importProjectFile?.addEventListener('change', async () => {
@@ -15064,8 +15083,12 @@ importProjectFile?.addEventListener('change', async () => {
             });
         } else await open();
     } catch (error) {
+        if (error.message === 'Corridor: no rail alignment') {
+            setStatusMessage(I18N.t('noRailInPlan'), true);
+            return;
+        }
         console.error(error);
-        setStatusMessage(`${ui('Import failed.', 'Uvoz nije uspio.')} ${error.message}`, true);
+        setStatusMessage(`${ui('Import failed.', 'Uvoz nije uspio.')} ${escapeHtml(error.message)}`, true);
     }
 });
 
@@ -15116,6 +15139,7 @@ function setShareActionPending(button, pending, pendingText) {
 
 function updateShareActionAvailability() {
     if (exportProjectBtn) exportProjectBtn.disabled = !project.tracks.length;
+    if (openUgtBtn) openUgtBtn.disabled = !project.tracks.length;
     const hasSavedProject = Boolean(savedProjectId);
     discardChangesBtn.classList.toggle('hidden', !projectDirty);
     [downloadScreenshotBtn, copyScreenshotBtn].forEach(button => {

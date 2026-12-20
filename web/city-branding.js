@@ -53,14 +53,6 @@
             ? 'npr. Gradski metro'
             : 'e.g. Central metro';
     }
-    const objectBrowserLink = document.getElementById('objectBrowserNavLink');
-    if (objectBrowserLink && city.objectBrowser) {
-        objectBrowserLink.hidden = false;
-        objectBrowserLink.href = city.objectBrowser.path;
-        objectBrowserLink.textContent = i18n?.currentLanguage === 'hr'
-            ? 'Željeznički objekti'
-            : 'Railway objects';
-    }
     const terrainDatum = document.querySelector('[data-terrain-datum]');
     if (terrainDatum) {
         terrainDatum.textContent = city.providerLabels?.terrainDatum

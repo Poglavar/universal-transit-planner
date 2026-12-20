@@ -117,6 +117,12 @@ test('city-pack public assets stay inside the pack and output roots', () => {
     assert.ok(validateCityManifest(invalid).some(error => error.includes('safe source and target')));
 });
 
+test('the optional UGT destination must use HTTPS', () => {
+    const invalid = structuredClone(example);
+    invalid.providers.ugtUrl = 'http://map.test/';
+    assert.ok(validateCityManifest(invalid).some(error => error.includes('providers.ugtUrl')));
+});
+
 test('optional companion tool paths cannot escape the selected build', () => {
     const invalid = structuredClone(zagreb);
     invalid.objectBrowser.path = '../objekti.html';

@@ -43,6 +43,7 @@
     }
   },
   "providers": {
+    "ugtUrl": "https://urbangametheory.xyz/",
     "proposalViewers": ["zagreb-city-map", "hr-reljef"],
     "apiBaseUrl": null,
     "valhallaIsochroneUrl": null,

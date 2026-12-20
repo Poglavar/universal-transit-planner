@@ -149,6 +149,9 @@ export function validateCityManifest(city, expectedId = null) {
     if (city.country !== undefined && !/^[A-Z]{2}$/.test(city.country)) {
         add('country must be a two-letter ISO 3166-1 code such as HR');
     }
+    if (city.providers?.ugtUrl !== undefined && URL.parse(city.providers.ugtUrl)?.protocol !== 'https:') {
+        add('providers.ugtUrl must be an HTTPS URL');
+    }
     // 3D viewers by id from config/proposal-viewers.json, best first; whether each id exists
     // is checked against that catalog when the build resolves the list (proposal-viewers.mjs).
     if (city.providers?.proposalViewers !== undefined) {
