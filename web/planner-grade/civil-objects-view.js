@@ -157,14 +157,14 @@
     }
 
     // The cost cell. Editable rows carry the object key and the model price, so
-    // resetting never has to re-derive anything and the ✕ can only appear where
+    // resetting never has to re-derive anything and the reset can only appear where
     // a hand-typed price actually exists.
     function costCell(object, costEur, manual, editable) {
         const text = escapeHtml(costCell.formatCost(costEur));
         if (!editable || !object.key) return `<td class="civil-objects-num">${text}</td>`;
         const reset = manual
             ? `<button type="button" class="civil-objects-cost-reset" data-key="${escapeHtml(object.key)}"
-                   title="Vrati na cijenu iz modela" aria-label="Vrati na cijenu iz modela">&times;</button>`
+                   title="Vrati na cijenu iz modela" aria-label="Vrati na cijenu iz modela">↺</button>`
             : '';
         return `<td class="civil-objects-num">
             <button type="button" class="civil-objects-cost${manual ? ' is-manual' : ''}"
@@ -316,8 +316,9 @@
             </section>`;
         }).join('');
 
-        const manualNote = editable
-            ? `<p class="civil-objects-note civil-objects-disclaimer">
+        const manualNote = editable && opts.priceNote
+            ? `<p class="civil-objects-note civil-objects-disclaimer">${escapeHtml(opts.priceNote)}</p>`
+            : editable ? `<p class="civil-objects-note civil-objects-disclaimer">
                    Cijenu svakog objekta možete kliknuti i upisati ručno — ne košta svaki
                    vijadukt jednako. Ručno upisane cijene spremaju se <strong>samo u ovaj
                    preglednik</strong> i ne šalju se na poslužitelj.

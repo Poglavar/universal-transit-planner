@@ -601,7 +601,7 @@
         return scene?.displayPviHandles || scene?.pviHandles || [];
     }
 
-    // The × delete chip for the selected node: a small circle offset from the
+    // The delete chip for the selected node: a small circle offset from the
     // handle (flipped to stay inside the plot), or null when nothing is
     // selected or the selection is a route endpoint (endpoints can't be
     // deleted, so they get no chip). Same geometry for drawing and hit-testing.
@@ -609,7 +609,7 @@
     function deleteChipFor(scene, selectedDM, plot, state) {
         if (selectedDM == null || !scene || !Array.isArray(scene.pviHandles)) return null;
         // A node inside a station span holds that station's level platform. The
-        // solver re-creates it immediately, so the × was a button that appeared
+        // solver re-creates it immediately, so the chip was a button that appeared
         // to do nothing; the station is deleted from the map, not from here.
         if (stationSpanAt(state, selectedDM)) return null;
         const handles = scene.pviHandles;
@@ -628,6 +628,27 @@
         let cy = sel.y - 14;
         if (plot && cy - r < plot.y0) cy = sel.y + 14;
         return { cx, cy, r, handle: sel };
+    }
+
+    // Give the selected platform first choice of space. The remaining labels
+    // are laid out in screen order, including when chainage runs right to left.
+    function stationLabels(candidates, plot, measure) {
+        if (plot.w < 12) return [];
+        const labels = [];
+        const sorted = candidates.slice().sort((a, b) => Number(b.selected) - Number(a.selected) || a.x - b.x);
+        let right = -Infinity;
+        for (const { name, x, selected } of sorted) {
+            if (!name) continue;
+            const width = Math.min(plot.w, selected ? 190 : 126, Math.ceil(measure(name, selected)) + 8);
+            const left = Math.max(plot.x0, Math.min(x - width / 2, plot.x0 + plot.w - width));
+            if (left < right + 3) continue;
+            const priority = labels[0];
+            if (priority?.selected && left < priority.left + priority.width + 3
+                && left + width + 3 > priority.left) continue;
+            labels.push({ name, left, width, selected });
+            if (!selected) right = left + width;
+        }
+        return labels;
     }
 
     // `pinned`: the selected node's or platform's chainage (and the platform's
@@ -1020,6 +1041,8 @@
                 (dM) => terrainAtDM(state.terrainPoints, dM))
             : [];
         const stationGhost = dragGhost && dragGhost.station ? dragGhost : null;
+        const focus = stationGhost?.station.span || (Number.isFinite(pinned?.dM0) ? pinned : null);
+        const names = [];
         for (const st of (state.stationMarks || [])) {
             if (!Number.isFinite(st.dM)) continue;
             const sx = layout.toX(st.dM);
@@ -1033,14 +1056,7 @@
                 ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
                 ctx.fillRect(xa - (bw - (xb - xa)) / 2, plot.y0, bw, plot.h);
             }
-            // The blue span already identifies the station. Put its name at the
-            // top instead of repeating that information with an icon and arrow.
-            ctx.fillStyle = '#1d4ed8';
-            ctx.font = '10px system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            const stationName = String(st.name || '').trim();
-            if (stationName) ctx.fillText(stationName, sx, plot.y0 + 2, 120);
+            names.push({ name: String(st.name || '').trim(), x: sx, selected: focus?.dM === st.dM });
         }
         for (const bar of stationBars) {
             const dragged = stationGhost && stationGhost.station.span === bar.span;
@@ -1228,7 +1244,27 @@
             ctx.restore();
         }
 
-        // Selected node: a blue highlight ring, plus a red × delete chip above
+        // Draw above the selected platform's guide, keeping every station band.
+        ctx.save();
+        const labelFont = active => (active ? 'bold 12px' : '10px') + ' system-ui, sans-serif';
+        const labels = stationLabels(names, plot, (name, active) => {
+            ctx.font = labelFont(active);
+            return ctx.measureText(name).width;
+        });
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const { name, left, width, selected: active } of labels) {
+            ctx.font = labelFont(active);
+            if (active) {
+                ctx.fillStyle = '#1d4ed8';
+                ctx.fillRect(left, plot.y0, width, 18);
+            }
+            ctx.fillStyle = active ? '#fff' : '#1d4ed8';
+            ctx.fillText(name, left + width / 2, plot.y0 + 9, width - 8);
+        }
+        ctx.restore();
+
+        // Selected node: a blue highlight ring, plus a red delete chip above
         // it (tap to remove). Route endpoints highlight but get no chip.
         if (vis.foto && selected != null) {
             const chip = deleteChipFor(scene, selected, plot, state);
@@ -1249,13 +1285,17 @@
                 ctx.strokeStyle = '#fff';
                 ctx.lineWidth = 1.5;
                 ctx.stroke();
-                const d = chip.r * 0.42;
-                ctx.strokeStyle = '#fff';
-                ctx.lineWidth = 1.7;
+                ctx.save();
+                ctx.translate(chip.cx, chip.cy);
+                ctx.lineWidth = 1.25;
+                ctx.lineJoin = 'round';
                 ctx.beginPath();
-                ctx.moveTo(chip.cx - d, chip.cy - d); ctx.lineTo(chip.cx + d, chip.cy + d);
-                ctx.moveTo(chip.cx + d, chip.cy - d); ctx.lineTo(chip.cx - d, chip.cy + d);
+                ctx.moveTo(-5, -3); ctx.lineTo(5, -3);
+                ctx.moveTo(-2, -3); ctx.lineTo(-2, -5); ctx.lineTo(2, -5); ctx.lineTo(2, -3);
+                ctx.moveTo(-3.5, -3); ctx.lineTo(-3, 4.5); ctx.lineTo(3, 4.5); ctx.lineTo(3.5, -3);
+                ctx.moveTo(0, -1.5); ctx.lineTo(0, 3);
                 ctx.stroke();
+                ctx.restore();
             }
         }
 
@@ -1539,7 +1579,7 @@
         let pan = null;         // pan gesture: { startX, startD0, startD1 }
         let hoverDM = null;     // pointer over the strip
         let mapCursorDM = null; // external (map hover)
-        let selected = null;    // dM of the tapped node showing its × delete chip
+        let selected = null;    // dM of the tapped node showing its delete chip
         let selectedStation = null;   // centre chainage of the tapped platform
         // Per-series visibility, toggled from the legend. Carried across a
         // re-attach (via state.initialSeries) so a node drop doesn't reset it.
@@ -1577,7 +1617,7 @@
         };
         let view = render(canvas, state, null, null, viewWindow, series, selected, pinnedSelection());
         // What is selected, for the caller's inspector: the node (and whether
-        // it can be removed, by the × chip's rule) or the platform, with the
+        // it can be removed, by the chip's rule) or the platform, with the
         // chainage as the strip's axis shows it.
         // Its height is the node's own, or the platform's one level; the ground
         // is the terrain line under it.
@@ -1682,7 +1722,7 @@
                 event.preventDefault();
                 return;
             }
-            // The selected node's × delete chip takes priority over the node
+            // The selected node's delete chip takes priority over the node
             // beneath it: tapping it removes the node (the strip then rebuilds).
             if (selected != null && editable()) {
                 const chip = deleteChipFor(view.scene, selected, view.layout.plot, state);
@@ -1836,7 +1876,7 @@
                     notifySelection();
                 } else if (committed.station) {
                     // A tap on a platform selects the station; tapping it again
-                    // lets go. It has no × chip: a station is removed from the
+                    // lets go. It has no chip: a station is removed from the
                     // map, not from the strip.
                     const centre = committed.station.span.dM;
                     selectedStation = (selectedStation != null && Math.abs(selectedStation - centre) < 1e-6)
@@ -1845,7 +1885,7 @@
                     redraw();
                     notifySelection();
                 } else {
-                    // A tap on a node (no drag) → select it so its × delete chip
+                    // A tap on a node (no drag) → select it so its delete chip
                     // shows; tapping the same node again deselects.
                     selected = (selected != null && Math.abs(selected - committed.dM) < 1e-6)
                         ? null : committed.dM;
@@ -1986,7 +2026,7 @@
     // test can also inject __profileRender the same way the browser provides it.
     return {
         attach, setSnapClearances, getSnapClearances,
-        stationSpanAt, stationLevelErrorM, buildStationBars, hitTestStationBar,
+        stationLabels, stationSpanAt, stationLevelErrorM, buildStationBars, hitTestStationBar,
         stationBoxProfile, stationTerrainSamples, terrainAtDM,
         STATION_LEVEL_TOLERANCE_M,
         earthworksKindAt, bridgeEarthworksGaps, buildEarthworksBands,

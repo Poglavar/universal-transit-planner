@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261221-1"></script>
+    <script src="i18n.js?v=20261221-2"></script>
     <script src="corridor-format.js?v=20261219-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
@@ -38,8 +38,8 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261221-1">
-    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261221-1">
+    <link rel="stylesheet" href="transit.css?v=20261221-2">
+    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261221-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
          a 3D deep link shows the loading curtain below as soon as transit.js runs, long
          before the loader at the end of <body> would add them, and the unstyled curtain
@@ -433,6 +433,10 @@
     <div id="map"></div>
     <!-- Leaflet moves this control into the lower left of the map. -->
     <div id="trackLevelLegend" class="track-level-legend">
+        <div id="trackLevelKey">
+            <button type="button" class="track-level-legend-flip" data-flip title="Promijeni smjer čitanja" hidden></button>
+            <div class="track-level-legend-rows"></div>
+        </div>
         <div class="track-level-legend-header">
             <div class="track-level-legend-modes" role="group" aria-label="Prikaz trase">
                 <button type="button" data-mode="structure" aria-label="Građevine" title="Građevine">
@@ -445,10 +449,6 @@
             <button type="button" class="track-level-legend-toggle" aria-controls="trackLevelKey" aria-expanded="true">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-        </div>
-        <div id="trackLevelKey">
-            <button type="button" class="track-level-legend-flip" data-flip title="Promijeni smjer čitanja" hidden></button>
-            <div class="track-level-legend-rows"></div>
         </div>
     </div>
     <div id="terrainMapLegend" class="terrain-map-legend hidden" aria-hidden="true"
@@ -540,7 +540,12 @@
     <div id="mapActionToolbar" class="map-action-toolbar" role="toolbar" aria-label="Alati za uređivanje mreže">
         <button id="toggleMapActions" class="map-action-toggle" type="button"
             aria-expanded="false" aria-controls="mapActionPanel"
-            aria-label="Alati za uređivanje mreže" title="Alati za uređivanje mreže">📝</button>
+            aria-label="Alati za uređivanje mreže" title="Alati za uređivanje mreže">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 6 17 3a2 2 0 0 1 3 3L10 16l-4 1 1-4 7-7Zm0 0 3 3M4 21h16"/>
+            </svg>
+        </button>
         <div id="mapActionPanel" class="map-action-panel hidden">
         <div class="map-action-row">
             <div class="map-action-group map-action-group-create" role="group" aria-label="Dodavanje">
@@ -652,7 +657,8 @@
     <script src="route-edit.js?v=20261219-1"></script>
     <script src="work-bar-state.js?v=20261217-4"></script>
     <script src="delete-confirmation.js?v=20261217-1"></script>
-    <script src="station-parcels.js?v=20261221-1"></script>
+    <script src="structure-link.js?v=20261221-1"></script>
+    <script src="station-parcels.js?v=20261221-2"></script>
     <!-- window.__domPatch: re-render a panel by replacing only what changed -->
     <script src="dom-patch.js?v=20261217-1"></script>
     <script src="work-bar.js?v=20261217-4"></script>
@@ -676,13 +682,13 @@
     <script src="planner-grade/vertical-profile.js?v=20261217-1"></script>
     <script src="planner-grade/terrain-profile-fetch.js?v=20260802-1"></script>
     <script src="planner-grade/profile-render.js?v=20260730-2"></script>
-    <script src="planner-grade/profile-strip.js?v=20261218-1"></script>
+    <script src="planner-grade/profile-strip.js?v=20261221-2"></script>
     <!-- window.__profileInspector: texts and ± steps for the node or station selected in the strip -->
     <script src="planner-grade/profile-inspector.js?v=20261217-1"></script>
     <!-- window.__civilObjects: discrete structures (viaducts/cuts/tunnels/…) detected from a solved profile -->
     <script src="planner-grade/civil-objects.js?v=20260731-1"></script>
     <!-- window.__civilObjectsView: the shared "Objekti na mreži" table (also used by leaderboard.html) -->
-    <script src="planner-grade/civil-objects-view.js?v=20261221-1"></script>
+    <script src="planner-grade/civil-objects-view.js?v=20261221-2"></script>
     <script>
         // Start this dependency before transit.js. Module scripts are deferred,
         // so assigning the contract in a later <script type="module"> raced a
@@ -709,7 +715,7 @@
          reads saved lines with, and before transit.js, which reads its figures while it loads. -->
     <script src="line-services.js?v=20261217-1"></script>
     <script src="ugt-link.js?v=20261220-1"></script>
-    <script src="transit.js?v=20261221-1"></script>
+    <script src="transit.js?v=20261221-2"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->

@@ -70,20 +70,10 @@
             const total = data[key];
             return row(label, area ? format(total.areaM2) + ' m²' : format(total.count));
         }).join('');
-        const note = data ? ui('Ownership recorded for ', 'Poznato vlasništvo za ') +
-            format(data.covered) + ' / ' + format(data.all.count) + ui(' parcels.', ' parcela.') +
-            (data.estimated ? ui(' ≈ Names used where IDs are missing.', ' ≈ Bez OIB-a vlasnike razlikujemo po imenu.') : '')
-            : ui('Loading parcel data…', 'Učitavanje podataka o parcelama…');
-
         return row(ui('Distinct owners', 'Suvlasnika'), owners) +
             '<div class="sel-parcel-header"><strong>' + heading + '</strong>' +
             '<div role="group" aria-label="' + heading + '">' + toggle('count', ui('Count', 'Broj')) +
-            toggle('area', ui('Area', 'Površina')) + '</div></div>' + measures +
-            '<div class="sel-parcel-note">' + note + '</div>' +
-            '<details class="sel-parcel-note"><summary>' + ui('How parcels are counted', 'Kako se računaju parcele') + '</summary>' +
-            ui('Each parcel counts once, even if only part is in walking range. Only the area inside counts. Owner types exclude mixed ownership. Source: cadastre and land register.',
-                'Broji se svaka parcela koja je barem dijelom u dosegu hodanja. Površina obuhvaća samo dio u dosegu. Mješovito vlasništvo ne ulazi u zadnje tri skupine. Izvori su katastar i zemljišne knjige.') +
-            '</details>';
+            toggle('area', ui('Area', 'Površina')) + '</div></div>' + measures;
     }
 
     root.__stationParcels = { createInspector, markup };

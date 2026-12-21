@@ -5,6 +5,12 @@ const I18N = window.__transitI18n;
 const UI_LANGUAGE = I18N?.currentLanguage || 'en';
 const UI_LOCALE = I18N?.locale || 'en';
 const ui = (english, croatian) => UI_LANGUAGE === 'hr' ? croatian : english;
+const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/>
+</svg>`;
+document.getElementById('simSpeedDown').setAttribute('aria-label', ui('Slow down simulation', 'Uspori simulaciju'));
+document.getElementById('simSpeedUp').setAttribute('aria-label', ui('Speed up simulation', 'Ubrzaj simulaciju'));
 const DEFAULT_MAP_CENTER = Array.isArray(CITY_CONFIG.center) ? CITY_CONFIG.center : [0, 0];
 const DEFAULT_MAP_ZOOM = Number.isFinite(Number(CITY_CONFIG.zoom)) ? Number(CITY_CONFIG.zoom) : 12;
 
@@ -617,12 +623,30 @@ const stationParcels = CAPABILITIES.stationParcels && window.__stationParcels.cr
     update: updateStationParcelRows,
 });
 let parcelMode = 'count';
+let catchmentOpen = true;
+
+function updateParcelHelp() {
+    const section = document.getElementById('parcelHelp');
+    if (!section) return;
+    section.hidden = !stationParcels;
+    if (!stationParcels) return;
+    const station = selectedObject?.type === 'station' && selectedObject.ref;
+    const data = station && stationParcels.read(station.catchmentPolygon);
+    const coverage = section.querySelector('[data-coverage]');
+    coverage.hidden = !data;
+    if (data) {
+        const name = getStationDisplayName(station);
+        const ratio = formatNumber(data.covered) + ' / ' + formatNumber(data.all.count);
+        coverage.textContent = name + ' · ' + ui(`Ownership recorded for ${ratio} parcels.`, `Poznato vlasništvo za ${ratio} parcela.`);
+    }
+}
 
 function stationParcelMarkup(station) {
     return window.__stationParcels.markup(stationParcels.read(station.catchmentPolygon), parcelMode, ui, formatNumber);
 }
 
 function updateStationParcelRows() {
+    if (!infoModal.classList.contains('hidden')) updateParcelHelp();
     const host = selectionSheet.querySelector('.sel-station-parcels');
     if (!host || selectedObject?.type !== 'station' || selectionSheetCollapsed) return;
     window.__domPatch.patchChildren(host, stationParcelMarkup(selectedObject.ref));
@@ -1497,7 +1521,7 @@ function trackProfileStationMarks(track) {
         };
         const dM0 = nearbyPviDM(lo, Math.max(0, Math.floor(lo / profileStepM) * profileStepM), -1);
         const dM1 = nearbyPviDM(hi, Math.min(routeLengthM, Math.ceil(hi / profileStepM) * profileStepM), 1);
-        return { ...input, dM0, dM1 };
+        return { ...input, dM0, dM1, unsnappedDM0: input.dM0 };
     };
     return (trackProfileStationInputs(track) || [])
         .map(snapSpanToSolvedGrid)
@@ -1532,6 +1556,8 @@ function trackProfileStationMarks(track) {
                 fits,
                 requiredLengthM: Number.isFinite(requiredHalfSpanM) ? requiredHalfSpanM * 2 : null,
                 routeLengthM,
+                stationId: owner?.station.id,
+                unsnappedDM0: input.unsnappedDM0,
                 name: owner ? getStationDisplayName(owner.station) : '',
                 kind,
                 // A depot is priced off its own base, so the object list has to
@@ -2062,11 +2088,9 @@ async function computeTrackVerticalProfile(track) {
                 invalidateLineElevationCaches(track);
                 rebuildTrackDecor(track);
                 track.cost = computeTrackConstructionCost(track);
-                if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
-                if (elevationDockTrack === track) {
-                    elevationDockProfile = null;   // defeat same-profile guard → band redraw
-                    updateElevationDock();
-                }
+                refreshTrackStationLevels(track);
+                if (elevationDockTrack === track) elevationDockProfile = null;
+                refreshTrackViews(track);
             } catch (err) {
                 console.warn(`[grade] terrain for adopted profile of track ${track.id} failed:`, err?.message || err);
             }
@@ -2591,6 +2615,7 @@ let editProfileVisible = true;
 // panel refreshes the strip too), else the strip if it shows that route, as it
 // does for the route being edited, which is not a selection.
 function refreshTrackViews(track) {
+    updateProjectSummary({ pricesOnly: true });
     if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
     else if (elevationDockTargetTrack() === track) updateElevationDock();
     // A linked bill can open before terrain arrives. Replace coarse rows when
@@ -3609,6 +3634,24 @@ function pricingTrackView(track) {
 // proposal's structures cannot inherit another's numbers. Cached because the
 // cost model asks for them once per track on every edit.
 let objectCostOverrides = null;
+let sharedPrices = null;
+
+function structurePriceHash() {
+    return window.__structureLink.encode(civilObjectsRendered.map(row => row.entry),
+        project.tracks, project.transferLinks, activePricing, PRICING_API.DEFAULT_PRICING);
+}
+
+// Opening a different snapshot of the same view can be a fragment-only
+// navigation. No load event fires, including when going back to local prices.
+window.addEventListener('hashchange', event => {
+    if (!isCivilObjectsPanelOpen() || !savedProjectId || projectDirty) return;
+    if (!location.hash.startsWith('#prices=') && !new URL(event.oldURL).hash.startsWith('#prices=')) return;
+    sharedPrices = window.__structureLink.decode(location.hash, PRICING_API.DEFAULT_PRICING);
+    activePricing = sharedPrices?.rates || PRICING_API.loadPricing();
+    invalidateObjectCostOverrides();
+    applyPricingOverrides();
+    renderCivilObjectsPanel();
+});
 
 function currentObjectCostScope() {
     // Read the URL here rather than via the shared `urlParams` const further
@@ -3619,12 +3662,34 @@ function currentObjectCostScope() {
 }
 
 function currentObjectCostOverrides() {
+    if (sharedPrices) return sharedPrices.overrides;
     if (!objectCostOverrides) objectCostOverrides = PRICING_API.getObjectCosts(currentObjectCostScope());
     return objectCostOverrides;
 }
 
 function invalidateObjectCostOverrides() {
     objectCostOverrides = null;
+}
+
+// A price can be entered before the terrain request returns. The solver
+// snaps platform ends out to the grid. Keep an existing price entered at
+// the original start, without attaching it to a different nearby station.
+function stationPriceKey(track, mark, overrides) {
+    const keyAt = dM0 => window.__civilObjects.objectKey({ kind: 'station', dM0 }, track.id);
+    const solved = keyAt(mark.dM0);
+    if (!Number.isFinite(mark.unsnappedDM0) || Object.hasOwn(overrides, solved)) return solved;
+    const original = keyAt(mark.unsnappedDM0);
+    return Object.hasOwn(overrides, original) ? original : solved;
+}
+
+function trackBillObjects(track, overrides) {
+    const stationMarks = trackProfileStationMarks(track);
+    const objects = PRICING_API.detectTrackObjects(pricingTrackView(track), { stationMarks });
+    const keys = new Map(stationMarks.map(mark => [mark.dM0, stationPriceKey(track, mark, overrides)]));
+    for (const object of objects) {
+        if (object.kind === 'station' && keys.has(object.dM0)) object.key = keys.get(object.dM0);
+    }
+    return objects;
 }
 
 // Every track in the project with its detected objects — the SAME detection the
@@ -3642,9 +3707,7 @@ function collectProjectCivilObjects() {
         // A track still waiting for terrain is detected from its levels, so it
         // is coarse (no cuts or embankments) rather than absent.
         coarse: !trackHasFreshAslProfile(track) || !track.verticalProfile,
-        objects: PRICING_API.detectTrackObjects(pricingTrackView(track), {
-            stationMarks: trackProfileStationMarks(track),
-        }),
+        objects: trackBillObjects(track, overrides),
     }));
 }
 
@@ -3708,6 +3771,11 @@ function renderCivilObjectsPanel() {
     content.innerHTML = window.__civilObjectsView.render(entries, {
         editable: true,
         locatable: true,
+        priceNote: sharedPrices
+            ? ui('These prices came from a link. Copy a new link to keep your changes. Your saved prices and the ranking stay unchanged.',
+                'Cijene su preuzete iz poveznice. Za zadržavanje izmjena kopirajte novu poveznicu. Vaše spremljene cijene i poredak ostaju isti.')
+            : ui('Select a price to edit it. Changes are saved in this browser and included in the copied link. They do not affect the ranking.',
+                'Odaberite cijenu za uređivanje. Izmjene se spremaju u ovom pregledniku i ulaze u kopiranu poveznicu. Ne utječu na poredak.'),
         // The panel is a third of the screen: the icon says "viaduct" perfectly
         // well, and the word was spending the width that the numbers need.
         compactNames: true,
@@ -3719,12 +3787,19 @@ function renderCivilObjectsPanel() {
         onSort: toggleCivilObjectsSort,
         onLocate: showCivilObjectOnMap,
         onCommit: (key, costEur) => {
-            const scope = currentObjectCostScope();
-            if (key && costEur === null) PRICING_API.clearObjectCost(scope, key);
-            else if (key && Number.isFinite(costEur)) PRICING_API.setObjectCost(scope, key, costEur);
-            invalidateObjectCostOverrides();
-            applyPricingOverrides();
+            if (key) {
+                if (sharedPrices) {
+                    if (costEur === null) delete sharedPrices.overrides[key];
+                    else sharedPrices.overrides[key] = costEur;
+                } else {
+                    if (costEur === null) PRICING_API.clearObjectCost(currentObjectCostScope(), key);
+                    else PRICING_API.setObjectCost(currentObjectCostScope(), key, costEur);
+                    invalidateObjectCostOverrides();
+                }
+                applyPricingOverrides();
+            }
             renderCivilObjectsPanel();
+            syncCivilObjectsLink();
         },
     });
 }
@@ -3806,7 +3881,7 @@ function openCivilObjectsPanel() {
     if (!panel) return;
     // The panel takes the right third, so everything that would end up fighting
     // it for that space steps out of the way: the sidebar collapses, the map
-    // tools fold back behind their 📝 button, and the selection sheet minimises
+    // tools fold back behind their drawing button, and the selection sheet minimises
     // to its ⓘ chip. All three are the app's own existing "get small" gestures
     // rather than a fourth kind of hiding, so one click brings any of them back
     // with the panel still open.
@@ -4228,8 +4303,6 @@ function addTrackLevelLegend() {
     legend.addTo(map);
 }
 
-addTrackLevelLegend();
-
 // A map that shows a 58 km reconstruction and a 200 m platform at different
 // zooms needs to say which one you are looking at. Leaflet's own control does
 // the maths; metric only, because every number in this planner is.
@@ -4239,6 +4312,9 @@ L.control.scale({
     maxWidth: 160,
     updateWhenIdle: false,
 }).addTo(map);
+
+// Leaflet prepends bottom controls, so the legend opens above the scale.
+addTrackLevelLegend();
 
 // Restore the user's snap clearances (dock ⚙) before any strip drag happens.
 // v2 key: the tunnel magnet moved from 6 m (a road-underpass clearance that
@@ -5115,7 +5191,7 @@ if (toggleReferenceConnectionBtn) {
     });
 }
 
-// The map tools stay collapsed behind the 📝 button until asked for, so the
+// The map tools stay collapsed behind the drawing button until asked for, so the
 // map is unobstructed by default. Collapsing them no longer ends drawing,
 // editing or station placement: those have their own way out in the work bar,
 // and an unfinished route must never be lost to a tidy-up of the screen.
@@ -5241,7 +5317,7 @@ function buildDepotPopupHTML(station, side) {
             <span class="depot-line-label">L${line.number}</span>
             <span class="depot-line-info">${stationCount} st. / ${trainCount} vl.</span>
             <button class="depot-popup-add-train" data-line-id="${line.id}" title="Dodaj vlak">+🚆</button>
-            <button class="depot-popup-delete-line" data-line-id="${line.id}" title="Ukloni liniju">✕</button>
+            <button class="depot-popup-delete-line" data-line-id="${line.id}" title="${I18N.t('deleteLineConfirm')}" aria-label="${I18N.t('deleteLineConfirm')}">${TRASH_ICON}</button>
         </div>`;
     }
 
@@ -5799,6 +5875,18 @@ function trackForStation(station) {
     return null;
 }
 
+// Use the very same snapped platform starts as the editable bill. Building
+// station marks is expensive, so skip it entirely for ordinary prices.
+function applyManualStationPrices(track) {
+    const prices = currentObjectCostOverrides();
+    if (!Object.keys(prices).some(key => key.startsWith(`${track.id}|station|`))) return;
+    for (const mark of trackProfileStationMarks(track)) {
+        const key = stationPriceKey(track, mark, prices);
+        const station = _stationById.get(mark.stationId);
+        if (station && Object.hasOwn(prices, key)) station.cost = prices[key];
+    }
+}
+
 function recomputeProjectCostsFromPricing() {
     project.tracks.forEach(track => {
         track.cost = computeTrackConstructionCost(track);
@@ -5809,6 +5897,7 @@ function recomputeProjectCostsFromPricing() {
             station.stationType, track?.gauge, getStationStructureKind(track, station),
         );
     });
+    project.tracks.forEach(applyManualStationPrices);
     recomputeTransferLinkCosts();
 }
 
@@ -5821,7 +5910,7 @@ function applyPricingOverrides() {
     recomputeProjectCostsFromPricing();
     syncPricingLabels();
     updateTracksListUI();
-    updateProjectSummary();
+    updateProjectSummary({ pricesOnly: true });
     refreshSelectedObjectDetails();
 }
 
@@ -5862,7 +5951,7 @@ syncPricingLabels();
 
 if (PRICING_API) {
     window.addEventListener('storage', event => {
-        if (event.key && event.key !== PRICING_API.STORAGE_KEY) return;
+        if (sharedPrices || (event.key && event.key !== PRICING_API.STORAGE_KEY)) return;
         activePricing = PRICING_API.loadPricing();
         applyPricingOverrides();
     });
@@ -8383,6 +8472,12 @@ function handleTrainArrival(train, line, stationId) {
             alighted = alightingCount;
         }
 
+        // Alighting can end this stop even when there is no queue to board.
+        if (selectedObject?.ref === station) {
+            const served = selectionSheet.querySelector('.sel-served');
+            if (served) served.textContent = formatNumber(station.servedCount || 0);
+        }
+
         // Clear finalDests map when train is empty to avoid stale entries
         if (train.totalPassengers === 0) train.passengerFinalDests.clear();
     }
@@ -8958,13 +9053,33 @@ function setStatusMessage(message, isError = false, action = null) {
     showToast(message, isError, action);
 }
 
+// Native disabled buttons suppress click. Pointer-up still reaches the
+// document on a tap, while scrolling the drawer cancels the gesture.
+document.addEventListener('pointerup', event => {
+    if (event.pointerType !== 'touch' && !mobileSidebarMedia.matches) return;
+    const button = event.target.closest('button:disabled, input:disabled');
+    if (!button) return;
+    let reason = button.title;
+    if (button.dataset.workAction === 'undo') reason = ui('No changes to undo.', 'Nema promjena za poništavanje.');
+    if (button.dataset.workAction === 'redo') reason = ui('No changes to redo.', 'Nema promjena za ponavljanje.');
+    if (button.matches('#exportProject, #openUgt, #saveProject')) {
+        reason = !project.tracks.length ? ui('Draw a track first.', 'Najprije nacrtajte trasu.')
+            : projectDirty ? ui('Saving the project…', 'Projekt se sprema…')
+            : ui('All changes have been saved.', 'Sve su promjene spremljene.');
+    }
+    if (button.matches('#downloadScreenshot, #copyScreenshot') && !savedProjectId) {
+        reason = ui('Save the project first.', 'Najprije spremite projekt.');
+    }
+    showToast(escapeHtml(reason || ui('Please wait for loading to finish.', 'Pričekajte da se učitavanje dovrši.')));
+}, true);
+
 // Ephemeral top-centre banner after a project opens on the map: how to get
 // into the cab. The wording (and the no-train silence) is planner-cab-hint.js;
 // the timing is CSS — the element removes itself when its fade has finished,
 // and openPlannerTrainCab drops it at once, since by then it has been obeyed.
 const plannerCabHintEl = document.getElementById('plannerCabHint');
 function showPlannerCabHint() {
-    if (!plannerCabHintEl || !window.__plannerCabHint || isStation3DMapSuspended()) return;
+    if (!plannerCabHintEl || !window.__plannerCabHint || isStation3DMapSuspended() || selectedObject?.type === 'station') return;
     const hint = window.__plannerCabHint.plannerCabHint({
         hasTrain: Boolean(window.__plannerCabTarget.pickCabTarget(project, null)),
         coarsePointer: window.matchMedia('(pointer: coarse)').matches,
@@ -10389,6 +10504,7 @@ function refreshTrackStationLevels(track) {
             updateStationLinkIndicator(station);
         }
     }
+    applyManualStationPrices(track);
     recomputeTransferLinkCosts();
     if (currentMode === 'edit') syncExclusiveEditInteractivity();
 }
@@ -10776,6 +10892,7 @@ function startTrackElectrificationEditor(track) {
 // Builds the inner HTML for the shared selection bottom sheet.
 function buildSelectionHTML(type, ref) {
     let titleText, isEditable, detailsHTML, showDelete, extraActionsHTML = '', trailingActionsHTML = '';
+    let catchmentHTML = '';
     let gridActions = false;   // a route's 2×2: [Uredi][Ukloni] / [Nastavi od početka][Nastavi od kraja]
 
     if (type === 'track') {
@@ -10943,17 +11060,21 @@ function buildSelectionHTML(type, ref) {
             ${alignmentWarningHTML}
             <div class="sel-row"><span class="sel-label">Linije:</span><span class="sel-value">${linesLabel}</span></div>
             <div class="sel-row"><span class="sel-label">Cijena:</span><span class="sel-value">${formatCost(station.cost)}</span></div>
-            <div class="sel-catchment-group" data-station-id="${station.id}">
+            <div class="sel-row"><span class="sel-label">Čeka:</span><span class="sel-value sel-waiting">${formatNumber(waitingCount)}</span></div>
+            <div class="sel-row"><span class="sel-label">Opslužen:</span><span class="sel-value sel-served">${formatNumber(servedCount)}</span></div>
+            <div class="sel-row"><span class="sel-label">${ui('Network revenue', 'Prihod mreže')}</span><span class="sel-value">💰 <span class="sel-revenue">${formatNumber(Math.floor(project.totalRevenue || 0))}</span> EUR</span></div>
+            ${depotLinesHTML}
+        `;
+        catchmentHTML = `
+            <details class="sel-catchment-group sel-popup-details" ${catchmentOpen ? 'open' : ''}>
+                <summary>${ui('Catchment stats', 'Statistika pješačkog dosega')}</summary>
                 <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><span class="sel-value sel-walk-value" role="button" tabindex="0">${station.walkMinutes} min ▾</span></div>
                 <div class="sel-walk-picker hidden">${walkPickerHTML}</div>
                 <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${formatNumber(station.catchmentPopulation)}</span></div>
-                <div class="sel-row"><span class="sel-label">Radnih mjesta:</span><span class="sel-value sel-jobs-value">${formatNumber(station.catchmentJobs)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${formatNumber(station.catchmentJobs)}</span></div>
                 ${stationParcels && station.walkMinutes > 0
                     ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(station)}</div>` : ''}
-            </div>
-            <div class="sel-row"><span class="sel-label">Čeka:</span><span class="sel-value">${formatNumber(waitingCount)}</span></div>
-            <div class="sel-row"><span class="sel-label">Opslužen:</span><span class="sel-value">${formatNumber(servedCount)}</span></div>
-            ${depotLinesHTML}
+            </details>
         `;
         // "Vidi" (3D view) goes after Zatvori (rendered via trailingActionsHTML below).
         trailingActionsHTML = '<button class="sel-popup-btn sel-popup-btn-3d" type="button">Vidi</button>';
@@ -11014,6 +11135,7 @@ function buildSelectionHTML(type, ref) {
             ${trailingActionsHTML}
             ${showDelete ? selectionDeleteButtonHTML() : ''}
         </div>
+        ${catchmentHTML}
     </div>`;
 }
 
@@ -11222,6 +11344,16 @@ function attachSelectionHandlers(root) {
         inputEl.addEventListener('focus', () => { if (mobileSidebarMedia.matches) syncViewportChrome(); }, listenerOptions);
     }
 
+    const catchment = root.querySelector('.sel-catchment-group');
+    catchment?.addEventListener('toggle', () => {
+        if (!catchment.isConnected || selectedObject?.type !== 'station' || selectionSheetCollapsed) return;
+        catchmentOpen = catchment.open;
+        if (!stationParcels) return;
+        const station = selectedObject.ref;
+        stationParcels.select(catchmentOpen && station.walkMinutes > 0 ? station.catchmentPolygon : null);
+        if (catchmentOpen) updateStationParcelRows();
+    }, listenerOptions);
+
     // Walk-time toggle and picker for station catchment
     const walkToggle = root.querySelector('.sel-walk-value');
     const walkPicker = root.querySelector('.sel-walk-picker');
@@ -11300,9 +11432,10 @@ function renderSelectionSheet() {
     if (selectionKey !== lastSelectionSheetKey) {
         lastSelectionSheetKey = selectionKey;
         selectionSheetCollapsed = false;
+        catchmentOpen = true;
     }
     if (stationParcels) {
-        const station = !selectionSheetCollapsed && selectedObject.type === 'station' ? selectedObject.ref : null;
+        const station = catchmentOpen && !selectionSheetCollapsed && selectedObject.type === 'station' ? selectedObject.ref : null;
         stationParcels.select(station?.walkMinutes > 0 ? station.catchmentPolygon : null);
     }
     // Only what changed is replaced: the panel is drawn again whenever the
@@ -11337,6 +11470,7 @@ function deselectObject({ keepMode = false } = {}) {
     stopStationTitleEdit(true);
     removeDepotPopup();
     stopTrackElectrificationEditor({ rerender: false });
+    lastSelectionSheetKey = null;
     if (!selectedObject) {
         if (currentMode === 'edit' && !keepMode) setMode('explore');
         closeSelectionDisplay();
@@ -11397,6 +11531,7 @@ function selectObject(type, id, ref, clickLatLng) {
     deselectObject();
     setRouteGaugePickerOpen(false);
     selectedObject = { type, id, ref };
+    if (type === 'station') hidePlannerCabHint();
 
     if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
     clearPreviewCatchment();
@@ -14863,7 +14998,7 @@ function updateTracksListUI() {
                 <span class="line-item-type"><span class="line-item-swatch" style="background:#6b7280"></span>${trackLabel} · ${typeName}</span>
                 <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}</span>
             </div>
-            <button class="delete-btn" data-del-track-id="${track.id}">&#10005;</button>
+            <button class="delete-btn" data-del-track-id="${track.id}" title="${I18N.t('deleteTrackConfirm')}" aria-label="${I18N.t('deleteTrackConfirm')}">${TRASH_ICON}</button>
         </div>`;
     }).join('');
 
@@ -14926,7 +15061,7 @@ function updateRoutesListUI() {
                 <span class="line-item-type"><span class="line-item-swatch" style="background:${color}"></span>${ui('Line', 'Linija')} ${line.number}</span>
                 <span class="line-item-meta">${stationCount} ${ui('stations', 'stanica')} &middot; ${trainCount} ${ui('vehicles', 'vlak.')} ${depotName ? '&middot; ' + escapeHtml(depotName) : ''}</span>
             </div>
-            <button class="delete-btn" data-del-line-id="${line.id}">&#10005;</button>
+            <button class="delete-btn" data-del-line-id="${line.id}" title="${I18N.t('deleteLineConfirm')}" aria-label="${I18N.t('deleteLineConfirm')}">${TRASH_ICON}</button>
         </div>`;
     }).join('');
 
@@ -14990,6 +15125,8 @@ const sumMultiJobsEl = document.getElementById('sumMultiJobs');
 const sumCostPerPersonEl = document.getElementById('sumCostPerPerson');
 const sumCostPerJobEl = document.getElementById('sumCostPerJob');
 let coverageDebounceTimer = null;
+let lastCoverage = null;
+let summaryCost = 0;
 const COVERAGE_DEBOUNCE_MS = 800;
 
 function markProjectDirty() {
@@ -15019,25 +15156,27 @@ function applyCoverageStats(coverageStats, totalCost) {
     sumCostPerJobEl.textContent = coverageStats.uniqueJobs > 0 ? formatCost(totalCost / coverageStats.uniqueJobs) : '\u2014';
 }
 
-function updateProjectSummary() {
+function updateProjectSummary({ pricesOnly = false } = {}) {
     const hasData = project.tracks.length > 0 || project.stations.length > 0;
     projectSummaryDiv.classList.toggle('hidden', !hasData);
-    // A project needs at least one LINE to be a rankable proposal. Saving tracks
-    // with no line produced a project that reloads without a line and — because
-    // the dedup hash ignored the grouping — could not be re-saved once a line was
-    // added ("Identičan projekt već postoji"). Require a line up front.
-    markProjectDirty();
+    // A price scenario does not change the saved network or walking areas.
+    if (!pricesOnly) markProjectDirty();
 
     const totalLength = project.tracks.reduce((sum, t) => sum + t.lengthKm, 0);
     const trackCost = project.tracks.reduce((sum, t) => sum + (t.cost || 0), 0);
     const stationCost = project.stations.reduce((sum, s) => sum + (s.cost || 0), 0);
     const transferLinkCost = project.transferLinks.reduce((sum, l) => sum + (l.cost || 0), 0);
-    const totalCost = trackCost + stationCost + transferLinkCost;
+    summaryCost = trackCost + stationCost + transferLinkCost;
 
     document.getElementById('sumLength').textContent = `${I18N.formatDecimal(totalLength, 1)} km`;
-    document.getElementById('sumCost').textContent = formatCost(totalCost);
+    document.getElementById('sumCost').textContent = formatCost(summaryCost);
     document.getElementById('sumStations').textContent = String(project.stations.length);
 
+    if (pricesOnly) {
+        if (lastCoverage) applyCoverageStats(lastCoverage, summaryCost);
+        return;
+    }
+    lastCoverage = null;
     // Show loading indicators and debounce the expensive coverage stats API call
     if (project.stations.length > 0) {
         sumPopulationEl.textContent = '...';
@@ -15052,7 +15191,8 @@ function updateProjectSummary() {
     coverageDebounceTimer = setTimeout(() => {
         computeProjectCoverageStats().then(coverageStats => {
             if (requestToken !== projectSummaryRequestToken) return;
-            applyCoverageStats(coverageStats, totalCost);
+            lastCoverage = coverageStats;
+            applyCoverageStats(coverageStats, summaryCost);
         });
     }, COVERAGE_DEBOUNCE_MS);
 }
@@ -15392,8 +15532,10 @@ function syncCivilObjectsLink() {
         const number = project.tracks.indexOf(elevationDockTargetTrack()) + 1;
         // The bill stays open when the profile is hidden. Keep its last track.
         url.searchParams.set('structures', number || url.searchParams.get('structures') || 1);
+        if (sharedPrices) url.hash = window.__structureLink.snapshot(sharedPrices, PRICING_API.DEFAULT_PRICING);
     } else {
         url.searchParams.delete('structures');
+        if (url.hash.startsWith('#prices=')) url.hash = '';
     }
     if (url.href !== window.location.href) history.replaceState(history.state, '', url);
 }
@@ -15511,6 +15653,7 @@ function shouldGuardNavigationLink(anchor) {
 }
 
 function openInfoModal() {
+    updateParcelHelp();
     closeSharePopup();
     closeSidebarOnMobile();
     infoModal.classList.remove('hidden');
@@ -15911,6 +16054,7 @@ document.getElementById('copyCivilObjectsLink').onclick = () => {
     const url = new URL(getShareProjectUrl());
     syncCivilObjectsLink();
     url.searchParams.set('structures', new URLSearchParams(location.search).get('structures') || '1');
+    url.hash = structurePriceHash();
     return copyProjectLink(url.href);
 };
 
@@ -16034,6 +16178,14 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Wait before replacing the draft or classifying any of its stations.
         await window.__stationContractReady;
         clearExistingProject();
+        invalidateObjectCostOverrides();
+        const incoming = new URL(location.href);
+        const position = incoming.searchParams.get('structures');
+        sharedPrices = projectId && incoming.searchParams.get('project') === String(projectId)
+            && /^[1-9]\d*$/.test(position) && data.tracks[Number(position) - 1]
+            ? window.__structureLink.decode(incoming.hash, PRICING_API.DEFAULT_PRICING) : null;
+        activePricing = sharedPrices?.rates || PRICING_API.loadPricing();
+        syncPricingLabels();
         if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         project.purpose = data.purpose || 'proposal';
         project.access = data.access || 'editable';
@@ -16686,7 +16838,9 @@ const revenueHud = document.getElementById('revenueHud');
 function updateRevenueDisplay() {
     if (isStation3DMapSuspended()) return;
     const revenue = Math.floor(project.totalRevenue || 0);
-    if (revenueDisplay) revenueDisplay.textContent = revenue.toLocaleString();
+    if (revenueDisplay) revenueDisplay.textContent = formatNumber(revenue);
+    const stationRevenue = selectionSheet.querySelector('.sel-revenue');
+    if (stationRevenue) stationRevenue.textContent = formatNumber(revenue);
     if (revenueHud) revenueHud.classList.toggle('hidden', revenue === 0);
 }
 let simHour = window.simClock ? window.simClock.getSimHour() : 6;
@@ -16829,6 +16983,10 @@ function recomputeWaitingCount(station) {
         }
     }
     station.waitingCount = total;
+    if (selectedObject?.ref === station) {
+        const waiting = selectionSheet.querySelector('.sel-waiting');
+        if (waiting) waiting.textContent = formatNumber(total);
+    }
 }
 
 // Remove batches that have exceeded the maximum wait time.

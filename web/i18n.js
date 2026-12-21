@@ -666,6 +666,15 @@
             <p>The map is a 2D editing surface backed by 3D terrain and vertical alignment data. The profile editor shows chainage, ground elevation, designed grade, tunnels, cuttings, embankments and viaducts.</p>
             <p>Terrain quality depends on the selected city provider. Global DEM results are preliminary; local LiDAR or bare-earth DTM sources can provide engineering-grade detail where available.</p>
         </section>
+        <section id="parcelHelp" hidden>
+            <h4>Walking catchment and parcels</h4>
+            <p>Residents include registered voters and estimated children. Jobs are estimated from building use and floor area.</p>
+            <p data-coverage hidden></p>
+            <p>Each owner is counted once across the walking area. ≈ means that records without a tax ID were matched by name. When names coincide the count can be approximate.</p>
+            <h5>How parcels are counted</h5>
+            <p>Count includes every parcel with any area inside the boundary. Area includes only the part inside. The owner-count bands overlap. Only parcels owned entirely by individuals, companies or public bodies count in the corresponding ownership category.</p>
+            <p>Parcels with missing ownership records still count in the total. Sources include the cadastre and land register.</p>
+        </section>
         <section>
             <h4>Simulation and 3D</h4>
             <p>Service begins automatically when a line has vehicles. Passenger demand follows the time of day and the population and jobs reached by each station.</p>
@@ -707,6 +716,15 @@
             <h4>Teren i građevinski objekti</h4>
             <p>Karta je 2D radna površina oslonjena na 3D teren i podatke o visinskom vođenju. Uređivač profila prikazuje stacionažu, visinu terena, projektirani nagib, tunele, usjeke, nasipe i vijadukte.</p>
             <p>Kvaliteta terena ovisi o pružatelju odabranog grada. Rezultati globalnog DEM-a preliminarni su; lokalni LiDAR ili DTM mogu dati detaljnije rezultate gdje su dostupni.</p>
+        </section>
+        <section id="parcelHelp" hidden>
+            <h4>Pješački doseg i parcele</h4>
+            <p>Broj stanovnika obuhvaća birače i procijenjeni broj djece. Broj radnih mjesta procjenjuje se prema namjeni i površini prostora u zgradama.</p>
+            <p data-coverage hidden></p>
+            <p>Svakog vlasnika brojimo jednom na cijelom području dosega. Znak ≈ označava procjenu. Bez OIB-a vlasnike razlikujemo po imenu pa su moguća odstupanja.</p>
+            <h5>Kako se računaju parcele</h5>
+            <p>Broji se svaka parcela koja je barem dijelom u dosegu hodanja. Površina obuhvaća samo dio u dosegu. Skupine prema broju vlasnika preklapaju se. U skupine prema vrsti vlasnika ulaze samo parcele koje su u cijelosti u vlasništvu fizičkih osoba, tvrtki ili javnih tijela.</p>
+            <p>Parcele bez podataka o vlasništvu ulaze u ukupan broj i površinu. Izvori su katastar i zemljišne knjige.</p>
         </section>
         <section>
             <h4>Simulacija i 3D</h4>

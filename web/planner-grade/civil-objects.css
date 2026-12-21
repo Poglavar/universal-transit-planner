@@ -100,7 +100,7 @@
    The leaderboard keeps its own modal — it has no map to point at. */
 .civil-objects-panel {
     position: fixed;
-    top: 0;
+    top: var(--visual-viewport-top, 0px);
     right: 0;
     bottom: 0;
     width: var(--objects-panel-width, clamp(320px, 32vw, 460px));
@@ -111,12 +111,13 @@
     flex-direction: column;
     background: #fff;
     box-shadow: -4px 0 18px rgba(15, 23, 42, 0.18);
-    padding: 12px 14px 0;
+    padding: 10px 14px 0;
     box-sizing: border-box;
 }
 .civil-objects-panel.hidden { display: none; }
 /* Laid out by the shared .popup-header (transit.css). */
 .civil-objects-panel-header { flex: 0 0 auto; }
+.civil-objects-panel-header .popup-icon-btn { width: 40px; min-width: 40px; height: 40px; }
 .civil-objects-panel-header h3 { margin: 0; font-size: 1rem; }
 .civil-objects-hint {
     margin: 4px 0 8px;
@@ -146,6 +147,8 @@
         bottom: min(60dvh, calc(var(--elevation-dock-height, 0px) + var(--work-bar-height) + 24px + env(safe-area-inset-bottom, 0px)));
     }
     .civil-objects-panel-header h3 { font-size: 0.9rem; }
+    .civil-objects-panel-header .popup-controls { align-self: flex-start; }
+    .civil-objects-panel-header .popup-icon-btn { width: 48px; min-width: 48px; height: 48px; }
     .civil-objects-panel .civil-objects-content { overscroll-behavior: contain; }
 }
 

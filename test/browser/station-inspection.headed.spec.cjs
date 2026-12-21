@@ -39,6 +39,13 @@ for (const width of [1280, 390]) {
     await expect.poll(async () => (await menu.boundingBox()).x + (await menu.boundingBox()).width)
       .toBeLessThan((await panel.boundingBox()).x);
     expect((await copy.boundingBox()).x).toBeLessThan((await close.boundingBox()).x);
+    const mid = async button => button.evaluate(el => {
+      const { top, height } = el.getBoundingClientRect();
+      return top + height / 2;
+    });
+    expect(await mid(copy)).toBe(await mid(menu));
+    expect(await mid(close)).toBe(await mid(menu));
+    if (width > 768) expect(await mid(page.locator('#toggleMapActions'))).toBe(await mid(menu));
     await copy.click();
     const url = new URL(await page.evaluate(() => window.copiedUrl));
     expect(Object.fromEntries(url.searchParams)).toEqual({ project: '88', lang: 'hr', structures: '2' });
@@ -57,6 +64,7 @@ for (const width of [1280, 390]) {
       await menu.click();
       const sidebar = page.locator('#controls');
       await expect(sidebar).not.toHaveClass(/collapsed/);
+      expect(await mid(sidebar.locator('#toggleControls'))).toBe(await mid(close));
       await expect.poll(async () => {
         const bar = await page.locator('.work-bar').boundingBox();
         return bar.x + bar.width - (await sidebar.boundingBox()).x;
@@ -72,8 +80,14 @@ test('legend starts open and switching modes respects a collapsed key', async ({
   const toggle = legend.locator('.track-level-legend-toggle');
   await expect(key).toBeVisible();
   await expect(legend.locator('[data-mode=structure]')).toHaveAttribute('aria-pressed', 'true');
+  const scale = page.locator('.leaflet-control-scale');
+  const top = (await toggle.boundingBox()).y;
+  const rows = await key.boundingBox();
+  expect(rows.y + rows.height).toBeLessThanOrEqual(top);
+  expect(top + (await toggle.boundingBox()).height).toBeLessThan((await scale.boundingBox()).y);
   await toggle.click();
   await expect(key).toBeHidden();
+  expect((await toggle.boundingBox()).y).toBe(top);
   await legend.locator('[data-mode=grade]').click();
   await expect(legend.locator('[data-mode=grade]')).toHaveAttribute('aria-pressed', 'true');
   await expect(key).toBeHidden();
@@ -100,7 +114,11 @@ test('Croatian station details fetch parcels on inspection and change units loca
   });
   await expect(page.locator('#civilObjectsPanel')).toBeHidden();
   expect(calls).toBe(0);
-  await page.evaluate(() => project.stations[0].markerLayer.getElement().click());
+  await page.evaluate(() => {
+    document.getElementById('plannerCabHint').classList.remove('hidden');
+    project.stations[0].markerLayer.getElement().click();
+  });
+  await expect(page.locator('#plannerCabHint')).toBeHidden();
   const sheet = page.locator('#selectionSheet');
   await expect(sheet).toContainText('Trasa 1 (1000 mm, površina)');
   await expect(sheet).toContainText('5,0 mil. EUR');
@@ -113,5 +131,91 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await expect(parcels).toContainText('Suvlasnika12');
   await parcels.getByRole('button', { name: 'Broj' }).click();
   await expect(parcels).not.toContainText('m²');
+  const stats = sheet.locator('details.sel-catchment-group:last-child');
+  await expect(stats).toHaveJSProperty('open', true);
+  expect((await sheet.locator('.sel-revenue').boundingBox()).y).toBeLessThan((await stats.boundingBox()).y);
+  expect(await parcels.locator('[aria-pressed=true]').evaluate(button => {
+    const center = el => el.getBoundingClientRect().y + el.getBoundingClientRect().height / 2;
+    return center(button) - center(button.parentElement);
+  })).toBe(0);
+  await expect(sheet).not.toContainText('Poznato vlasništvo');
+  await stats.locator('summary').click();
+  await expect(parcels).toBeHidden();
+  await stats.locator('summary').click();
+  await expect(parcels).toBeVisible();
   expect(calls).toBe(1);
+  await page.locator('#openInfoModal').click();
+  await expect(page.locator('#parcelHelp')).toContainText('Poznato vlasništvo za 15 / 15 parcela.');
+  await expect(page.locator('#parcelHelp')).toContainText('Kako se računaju parcele');
+});
+
+test('shared prices reopen without changing the saved project or local prices', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async url => { window.copiedUrl = url; } },
+  }));
+  await openSaved(page, '&structures=1');
+  const station = page.locator('.civil-objects-cost[data-key*="|station|"]').first();
+  const surface = page.locator('.civil-objects-cost[data-key="1|at-grade"]');
+  const edit = async (target, price) => {
+    await target.click();
+    const input = page.locator('.civil-objects-cost-input');
+    await input.fill(price);
+    await input.press('Enter');
+  };
+  await edit(station, '7.5');
+  await edit(surface, '12');
+  await expect(page.locator('#copyCivilObjectsLink')).toHaveAttribute('aria-disabled', 'false');
+  await page.locator('#copyCivilObjectsLink').click();
+  const url = await page.evaluate(() => window.copiedUrl);
+  expect(url).toContain('%7Cstation%7C');
+  expect(url).toContain('1%7Cat-grade=12000000');
+  const expected = await page.locator('#sumCost').innerText();
+  await edit(station, '9');
+  await page.goto(url);
+  await expect(station).toHaveAttribute('data-cost', '7500000');
+  await expect(surface).toHaveAttribute('data-cost', '12000000');
+  const key = await station.getAttribute('data-key');
+  expect(new URLSearchParams(new URL(url).hash.slice(1)).get(key)).toBe('7500000');
+  await page.reload();
+  await expect(station).toBeVisible();
+  expect(await page.evaluate(() => sharedPrices.overrides)).toEqual({ [key]: 7500000, '1|at-grade': 12000000 });
+  await expect(station).toHaveAttribute('data-key', key);
+  await expect(station).toHaveAttribute('data-cost', '7500000');
+  await expect(page.locator('#elevationDock.is-editable')).toBeVisible();
+  expect(await page.evaluate(() => project.stations[0].cost)).toBe(7500000);
+  await expect(page.locator('#sumCost')).toHaveText(expected);
+  await edit(station, '8');
+  expect(page.url()).toContain('=8000000');
+  await page.locator('#closeCivilObjects').click();
+  expect(new URL(page.url()).hash).toBe('');
+  await page.goto('/transit.html?project=88&lang=hr&structures=1');
+  await expect(station).toHaveAttribute('data-cost', '9000000');
+});
+
+test.describe('phone controls', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('phone controls have touch targets and explain disabled tools on tap', async ({ page }) => {
+    await openPlanner(page);
+    const menu = page.locator('#toggleControls');
+    if (await menu.getAttribute('aria-expanded') === 'true') await menu.click();
+    for (const selector of ['#simSpeedDown', '#simSpeedUp', '#toggleMapActions', '.track-level-legend-toggle']) {
+      const box = await page.locator(selector).boundingBox();
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await page.locator('#toggleMapActions').tap();
+    const station = page.locator('#toggleStationPlacement');
+    await expect(station).toBeDisabled();
+    const box = await station.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator('.toast').last()).toContainText('Nacrtajte prvo trasu.');
+    await openSaved(page, '');
+    if (await menu.getAttribute('aria-expanded') === 'false') await menu.tap();
+    await expect(page.locator('.sidebar-tab').first()).toBeVisible();
+    await page.locator('.sidebar-tab').first().scrollIntoViewIfNeeded();
+    expect((await menu.boundingBox()).y).toBe(10);
+    await expect(page.locator('[data-del-track-id]').first().locator('svg')).toBeVisible();
+    for (const tab of await page.locator('.sidebar-tab').all()) {
+      expect((await tab.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
+  });
 });

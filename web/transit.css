@@ -48,7 +48,7 @@ button *,
 
 /* --- Sidebar --- */
 #controls {
-    position: absolute; top: 10px; right: 10px; z-index: 1200;
+    position: absolute; top: var(--visual-viewport-top); right: 10px; z-index: 1200;
     background: rgba(255, 255, 255, 0.55); padding: 10px 15px 15px; border-radius: 5px;
     backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     box-shadow: 0 0 15px rgba(0,0,0,0.2); width: 280px;
@@ -65,6 +65,7 @@ button *,
 /* --- Toggle button --- */
 /* Inline flex item inside .nav-row when open; moves to document.body when closed */
 #toggleControls {
+    display: inline-flex; align-items: center; justify-content: center; line-height: 1;
     flex: 0 0 40px; width: 40px; height: 40px; padding: 0; margin: 0; margin-top: 0;
     background: #333; color: white; border: none; border-radius: 5px;
     font-size: 1.3rem; cursor: pointer; touch-action: manipulation;
@@ -148,15 +149,17 @@ button:hover:not(:disabled) { background-color: #0056b3; }
 body.sidebar-open .map-action-toolbar {
     right: calc(var(--visual-viewport-right) + 300px);
 }
-/* The editing tools live behind one 📝 button and stay out of the way until
+/* The editing tools live behind one drawing button and stay out of the way until
    they are wanted. */
 .map-action-toggle {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
+    margin: 0;
     padding: 0;
+    color: #1e3a8a;
     border: 1px solid rgba(148, 163, 184, 0.72);
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.92);
@@ -167,8 +170,9 @@ body.sidebar-open .map-action-toolbar {
     line-height: 1;
     cursor: pointer;
 }
-.map-action-toggle:hover { background: #fff; }
-.map-action-toggle.active {
+.map-action-toggle:hover:not(:disabled) { background: #eff6ff; }
+.map-action-toggle.active, .map-action-toggle.active:hover:not(:disabled) {
+    color: #fff;
     background: #2563eb;
     border-color: #1d4ed8;
     box-shadow: 0 2px 12px rgba(37, 99, 235, 0.45);
@@ -567,7 +571,7 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
 }
 
 /* --- Nav row --- */
-.nav-row { display: flex; gap: 6px; margin-bottom: 10px; }
+.nav-row { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 .nav-pill {
     flex: 1; text-align: center; padding: 0 8px; font-size: 0.82rem;
     height: 40px; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
@@ -904,10 +908,12 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
 }
 .line-item-meta { font-size: 0.8em; color: #666; }
 .line-item .delete-btn {
-    width: auto; padding: 2px 8px; margin: 0; font-size: 0.8em;
-    background: #dc3545; border-radius: 3px;
+    width: 32px; height: 32px; flex-shrink: 0; padding: 0; margin: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    color: #b91c1c; background: transparent; border-radius: 6px;
 }
-.line-item .delete-btn:hover { background: #c82333; }
+.line-item .delete-btn:hover:not(:disabled),
+.depot-popup-delete-line:hover:not(:disabled) { background: #fee2e2; }
 
 /* --- Project summary --- */
 #projectSummary { margin-top: 15px; padding-top: 10px; border-top: 1px solid #eee; }
@@ -1660,8 +1666,8 @@ body.is-exporting #saveModal {
     .elevation-dock .elevation-dock-actions { gap: 4px; }
     .elevation-dock .elevation-dock-actions button:not([hidden]) {
         flex: 1;
-        min-width: 36px;
-        min-height: 40px;
+        min-width: 44px;
+        min-height: 44px;
         padding: 4px;
         font-size: 1rem;
     }
@@ -1910,8 +1916,15 @@ body.is-exporting #saveModal {
     font-size: 0.9em;
 }
 /* Station catchment group — bordered cluster for walk/pop/jobs */
+body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { display: none; }
+.sel-catchment-group > summary {
+    cursor: pointer;
+    padding: 8px 0;
+    font-weight: 650;
+    color: #1e3a8a;
+}
 .sel-catchment-group {
-    border: 2px solid #1e293b;
+    border: 1px solid #94a3b8;
     border-radius: 6px;
     padding: 4px 8px;
     margin: 4px 0;
@@ -1929,6 +1942,11 @@ body.is-exporting #saveModal {
 }
 .sel-parcel-header [role="group"] { display: flex; padding: 2px; background: #e2e8f0; border-radius: 8px; }
 .sel-parcel-header button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    width: auto;
     background: transparent;
     border: 0;
     border-radius: 6px;
@@ -1940,9 +1958,12 @@ body.is-exporting #saveModal {
 }
 .sel-parcel-header button[aria-pressed="true"] { color: white; background: #1d4ed8; }
 .sel-parcel-note { font-size: 0.8rem; color: #475569; line-height: 1.35; margin: 4px 0; }
-.sel-parcel-note summary { color: #1d4ed8; cursor: pointer; }
-@media (pointer: coarse) {
-    .sel-parcel-header button { min-height: 40px; }
+@media (max-width: 768px), (pointer: coarse) {
+    .sel-parcel-header button, .sidebar-tab, .language-switch button,
+    .line-item .delete-btn, .depot-popup-add-train, .depot-popup-delete-line {
+        min-width: 44px; min-height: 44px;
+    }
+    .sel-catchment-group > summary { line-height: 28px; }
 }
 .sel-walk-value {
     cursor: pointer;
@@ -2766,7 +2787,8 @@ body.is-exporting #saveModal {
         max-width: var(--visual-viewport-width);
         height: var(--visual-viewport-height);
         max-height: var(--visual-viewport-height);
-        padding: calc(10px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
+        z-index: 1251;
+        padding: 0 16px calc(20px + env(safe-area-inset-bottom));
         border-radius: 0;
         background: rgba(255, 255, 255, 0.82);
         backdrop-filter: blur(18px);
@@ -2782,10 +2804,12 @@ body.is-exporting #saveModal {
         background: rgba(255, 255, 255, 0.85);
         backdrop-filter: blur(12px);
         -webkit-backdrop-filter: blur(12px);
-        margin: calc(-10px - env(safe-area-inset-top)) -16px 10px;
+        margin: 0 -16px 10px;
         padding: calc(10px + env(safe-area-inset-top)) 16px 8px;
     }
     .nav-pill { height: 48px; }
+    .language-switch { padding: 1px; }
+    .map-action-toggle { width: 48px; height: 48px; }
     #toggleControls {
         flex: 0 0 48px; width: 48px; height: 48px;
         border-radius: 14px;
@@ -2811,6 +2835,7 @@ body.is-exporting #saveModal {
     /* The drawer owns the screen on a phone: the map tools must not show
        through beside it. */
     body.sidebar-open .map-action-toolbar { display: none; }
+    body.sidebar-open .toast-container { bottom: calc(16px + env(safe-area-inset-bottom)); }
     /* Keep the collapsed edit toggle in the top-right row with the clock. The
        expanded tools dock below that row instead of pushing the clock down. */
     .map-action-panel {
@@ -2864,7 +2889,7 @@ body.is-exporting #saveModal {
     }
     .sim-panel-row { padding: 6px 10px; gap: 6px; position: relative; z-index: 1; }
     .sim-panel .sky-strip .time-clock-display { font-size: 1rem; }
-    .sim-clock-btn { width: 36px; height: 36px; border-radius: 6px; font-size: 16px; min-width: 36px; }
+    .sim-clock-btn { width: 44px; height: 44px; border-radius: 6px; font-size: 18px; min-width: 44px; }
     /* A phone's menu and the structures sheet cover the map controls. */
     body.sidebar-open .track-level-legend,
     body.objects-panel-open .track-level-legend { display: none; }
@@ -2875,7 +2900,10 @@ body.is-exporting #saveModal {
     /* Touch targets */
     .walk-time-option { padding: 8px 4px; margin: -8px -4px; }
     .walk-time-option input { width: 22px; height: 22px; }
-    #selectionSheet .sel-popup-btn { padding: 11px 14px; }
+    #selectionSheet .sel-popup-btn { padding: 11px 14px; min-height: 44px; }
+    #selectionSheet .popup-icon-btn { width: 44px; height: 44px; }
+    .sel-popup-details .sel-row { gap: 6px; }
+    .sel-catchment-group .sel-value { text-align: right; }
     .toast-container { bottom: calc(16px + var(--elevation-dock-height, 0px) + env(safe-area-inset-bottom)); }
 }
 
@@ -3126,8 +3154,8 @@ body.objects-panel-open.sidebar-open .elevation-dock {
 }
 .track-level-legend-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
 @media (pointer: coarse), (max-width: 768px) {
-    .track-level-legend-header button { width: 42px; height: 42px; }
-    .track-level-legend-flip { min-height: 40px; }
+    .track-level-legend-header button { width: 44px; height: 44px; }
+    .track-level-legend-flip { min-height: 44px; }
 }
 /* A grade only means "climb" relative to a direction, so the direction is
    stated on the legend and is itself the control that reverses it. */
@@ -3389,6 +3417,7 @@ body.work-bar-open .time-clock-revenue-hud { display: none; }
         gap: 8px;
         padding: 8px 10px;
     }
+    body.sidebar-open.work-bar-open .toast-container { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .work-bar-actions { justify-content: stretch; }
     .work-bar-btn { flex: 1 1 auto; min-height: 44px; }
 }
