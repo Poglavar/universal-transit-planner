@@ -75,9 +75,10 @@ migration checklist.
 
 ## Quick start
 
-Requirements: Node.js 22+. API-backed features additionally require providers
-compatible with the selected city manifest. Station3D is installed from its
-exact public release tag and needs no sibling checkout.
+Use Node.js 22 or newer and make pnpm 10.32.1 available for Station3D's
+Git installation step. npm installs Station3D from its exact public release
+tag without a sibling checkout. API-backed features additionally require
+providers compatible with the selected city manifest.
 
 ```sh
 git clone https://github.com/Poglavar/universal-transit-planner.git
