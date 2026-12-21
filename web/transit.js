@@ -16178,6 +16178,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Wait before replacing the draft or classifying any of its stations.
         await window.__stationContractReady;
         clearExistingProject();
+        if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         invalidateObjectCostOverrides();
         const incoming = new URL(location.href);
         const position = incoming.searchParams.get('structures');
@@ -16186,7 +16187,6 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             ? window.__structureLink.decode(incoming.hash, PRICING_API.DEFAULT_PRICING) : null;
         activePricing = sharedPrices?.rates || PRICING_API.loadPricing();
         syncPricingLabels();
-        if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         project.purpose = data.purpose || 'proposal';
         project.access = data.access || 'editable';
         project.referenceKind = data.referenceKind || null;
