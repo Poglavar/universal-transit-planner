@@ -8,9 +8,10 @@
 (function (root) {
     'use strict';
 
-    const KM = metres => (metres / 1000).toFixed(2);
-    const MIN = seconds => (seconds / 60).toFixed(1);
-    const NUM = (value, digits = 0) => (Number.isFinite(value) ? value.toFixed(digits) : '–');
+    const NUM = (value, digits = 0) => Number.isFinite(value)
+        ? value.toFixed(digits).replace('.', ui('.', ',')) : '–';
+    const KM = metres => NUM(metres / 1000, 2);
+    const MIN = seconds => NUM(seconds / 60, 1);
 
     // Escapes quotes as well as angle brackets so the output is safe inside
     // title="..." attributes, not only in text nodes.
@@ -38,20 +39,24 @@
     function structureSummary(structures) {
         const parts = [];
         if (structures.tunnels) {
-            parts.push(`${structures.tunnels} tunel${structures.tunnels === 1 ? '' : 'a'}`
+            parts.push(`${structures.tunnels} ${ui(structures.tunnels === 1 ? 'tunnel' : 'tunnels', structures.tunnels === 1 ? 'tunel' : 'tunela')}`
                 + ` (${Math.round(structures.tunnelLengthM)} m)`);
         }
         if (structures.bridges) {
-            parts.push(`${structures.bridges} most${structures.bridges === 1 ? '' : 'ova'}`
+            const viaduct = structures.viaducts === structures.bridges;
+            const label = viaduct
+                ? ui(structures.bridges === 1 ? 'viaduct' : 'viaducts', structures.bridges === 1 ? 'vijadukt' : 'vijadukata')
+                : ui(structures.bridges === 1 ? 'bridge' : 'bridges', structures.bridges === 1 ? 'most' : 'mostova');
+            parts.push(`${structures.bridges} ${label}`
                 + ` (${Math.round(structures.bridgeLengthM)} m)`);
         }
         if (Number.isFinite(structures.deepestCutM) && structures.deepestCutM < -1) {
-            parts.push(`usjek ${Math.abs(structures.deepestCutM).toFixed(1)} m`);
+            parts.push(`${ui('cut', 'usjek')} ${NUM(Math.abs(structures.deepestCutM), 1)} m`);
         }
         if (Number.isFinite(structures.highestFillM) && structures.highestFillM > 1) {
-            parts.push(`nasip ${structures.highestFillM.toFixed(1)} m`);
+            parts.push(`${ui('fill', 'nasip')} ${NUM(structures.highestFillM, 1)} m`);
         }
-        return parts.length ? parts.join(' · ') : 'na terenu';
+        return parts.length ? parts.join(' · ') : ui('At grade', 'Na terenu');
     }
 
     function crossingSummary(levelCrossings) {
@@ -73,7 +78,7 @@
 
     function electrificationSummary(electrification) {
         if (!electrification || electrification.status === 'unknown') return '–';
-        if (electrification.status === 'none') return 'nije';
+        if (electrification.status === 'none') return ui('No', 'Ne');
         const systems = [];
         for (const voltage of electrification.voltages || []) {
             systems.push(electricalValue(voltage, 'V'));
@@ -86,7 +91,7 @@
             return KM(electrification.electrifiedLengthM) + ' / '
                 + KM(electrification.lengthM) + ' km' + (system ? ' · ' + system : '');
         }
-        return system || 'da';
+        return system || ui('Yes', 'Da');
     }
 
     function electrificationHeader(electrification) {
@@ -142,7 +147,7 @@
         return `
         <tr class="lcd-row" data-section="${index}">
             <td class="lcd-name">${escapeHtml(section.from)} – ${escapeHtml(section.to)}</td>
-            <td class="lcd-num">${KM(section.fromM)}</td>
+            <td class="lcd-num" style="white-space:nowrap">${interval(section)}</td>
             <td class="lcd-num">${KM(section.lengthM)}</td>
             <td class="lcd-num">${NUM(section.averageGradePermille, 1)}</td>
             <td class="lcd-num">${NUM(section.maxGradePermille, 1)}</td>
@@ -159,7 +164,47 @@
         </tr>`;
     }
 
-    function tableHtml(line) {
+    const ui = (en, hr) => root.__transitI18n?.currentLanguage === 'en' ? en : hr;
+    const chainage = dM => root.__profileInspector.formatChainage(dM);
+    const interval = row => chainage(row.fromM) + ' – ' + chainage(row.toM);
+
+    // Proposed alignments have no published railway speed limits or crossings.
+    // The railway timing model is for conventional trains, not proposed trams.
+    function proposalHtml(line) {
+        const name = line.segments[0].name;
+        const decimal = value => NUM(value, 1);
+        const rows = line.sections.map(section => `
+            <tr class="lcd-row">
+                <td class="lcd-name">${escapeHtml(section.from)} – ${escapeHtml(section.to)}</td>
+                <td class="lcd-num" style="white-space:nowrap">${interval(section)}</td>
+                <td class="lcd-num">${Math.round(section.lengthM)}</td>
+                <td class="lcd-num">${decimal(section.averageGradePermille)}</td>
+                <td class="lcd-num">${decimal(section.maxGradePermille)}</td>
+                ${electrificationCell(section.electrification)}
+                <td class="lcd-structures">${escapeHtml(structureSummary(section.structures))}</td>
+            </tr>`).join('');
+        return `<div class="lcd-head"><div class="lcd-title">
+            <strong>${ui('Chainage', 'Stacionaža')} · ${escapeHtml(name)}</strong>
+            <span>${ui('Track length', 'Duljina trase')} · ${Math.round(line.lengthM)} m</span>
+        </div></div>
+        <div class="lcd-scroll"><table class="lcd-table">
+            <thead><tr>
+                <th class="lcd-name">${ui('Section', 'Dionica')}</th>
+                <th>${ui('Chainage', 'Stacionaža')}</th>
+                <th>${ui('Length', 'Duljina')} (m)</th>
+                <th>${ui('Mean grade', 'Prosječni nagib')} (‰)</th>
+                <th>${ui('Max. grade', 'Najveći nagib')} (‰)</th>
+                <th>${ui('Electrification', 'Elektrifikacija')}</th>
+                <th class="lcd-name">${ui('Structures', 'Objekti')}</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+        </table></div>
+        <p class="lcd-note">${ui('Chainage starts at 0+000. A position of 1+250 is 1,250 m from the start of the track.',
+            'Stacionaža počinje na 0+000. Oznaka 1+250 znači 1 250 m od početka trase.')}</p>`;
+    }
+
+    function tableHtml(line, options = {}) {
+        if (options.proposal) return proposalHtml(line);
         const seamNote = (line.seams || []).some(seam => seam.seamM > 5)
             ? `<p class="lcd-note lcd-warn">Spoj segmenata nije točan: `
                 + `${line.seams.filter(s => s.seamM > 5).map(s => `${s.seamM.toFixed(0)} m`).join(', ')}</p>`
@@ -178,7 +223,7 @@
         return `
         <div class="lcd-head">
             <div class="lcd-title">
-                <strong>${escapeHtml((line.refs || []).join(' + ') || 'pruga')}</strong>
+                <strong>${escapeHtml((line.refs || []).join(' + ') || ui('Railway', 'Pruga'))}</strong>
                 <span>${KM(line.lengthM)} km · ${MIN(line.totals.seconds)} min u prolazu (${timingBasis})
                     · ${line.sections.length} dionica
                     · ${electrificationHeader(line.electrification)}
@@ -194,7 +239,7 @@
             <thead>
                 <tr>
                     <th rowspan="2">Dionica</th>
-                    <th rowspan="2">km</th>
+                    <th rowspan="2">${ui("Chainage", "Stacionaža")}</th>
                     <th rowspan="2">Duljina<br>km</th>
                     <th colspan="2">Nagib ‰</th>
                     <th colspan="2" class="lcd-official-group">Službeno</th>
@@ -223,7 +268,7 @@
             raspon poput 80–90 znači da prilog unutar te dionice objavljuje više ograničenja.
             „Teh. maks.“ je iz rekonstruirane geometrije (zavoji i nagibi), bez signalizacije i stanja
             pruge. „Prosjek“ i vrijeme poštuju službenu brzinu gdje je objavljena; dok službene
-            kilometarske poddionice ne registriramo na rekonstruiranu kilometražu, za cijeli prikazani
+            kilometarske poddionice ne registriramo na stacionažu rekonstruirane pruge, za cijeli prikazani
             red konzervativno se primjenjuje niža vrijednost objavljenog raspona.
         </p>`;
     }
@@ -235,11 +280,11 @@
         overlay.className = 'lcd-overlay';
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-modal', 'true');
-        overlay.setAttribute('aria-label', options.title || 'Kilometraža pruge');
+        overlay.setAttribute('aria-label', options.title || ui('Chainage', 'Stacionaža pruge'));
         overlay.innerHTML = `
             <div class="lcd-modal">
-                <button class="lcd-close" type="button" aria-label="Zatvori">×</button>
-                ${tableHtml(line)}
+                <button class="lcd-close" type="button" aria-label="${ui('Close', 'Zatvori')}">×</button>
+                ${tableHtml(line, options)}
             </div>`;
         overlay.addEventListener('click', (event) => {
             if (event.target === overlay || event.target.closest('.lcd-close')) close();

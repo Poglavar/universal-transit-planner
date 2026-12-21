@@ -15,10 +15,11 @@
 (function (root, factory) {
     const api = factory(
         typeof require === 'function' ? require('./line-speed.js') : root.__lineSpeed,
+        typeof require === 'function' ? require('./vertical-profile.js') : root.__verticalProfile,
     );
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.__lineChainage = api;
-}(typeof self !== 'undefined' ? self : this, function (lineSpeed) {
+}(typeof self !== 'undefined' ? self : this, function (lineSpeed, verticalProfile) {
     'use strict';
 
     const EARTH_RADIUS_M = 6371000;
@@ -599,12 +600,13 @@
             .reduce((sum, run) => sum + (run.toM - run.fromM), 0);
         const countOf = type => runs.filter(run => run.type === type && run.toM > run.fromM).length;
         const relative = nodes
-            .filter(node => typeof node.terrainZ === 'number' && Number.isFinite(node.terrainZ))
+            .filter(node => ['cut', 'fill'].includes(node.structure) && Number.isFinite(node.terrainZ))
             .map(node => node.z - node.terrainZ);
         return {
             tunnels: countOf('tunnel'),
             tunnelLengthM: lengthOf('tunnel'),
             bridges: countOf('bridge') + countOf('viaduct'),
+            viaducts: countOf('viaduct'),
             bridgeLengthM: lengthOf('bridge') + lengthOf('viaduct'),
             deepestCutM: relative.length ? Math.min(...relative) : null,
             highestFillM: relative.length ? Math.max(...relative) : null,
@@ -612,92 +614,103 @@
     }
 
     function gradeStats(nodes) {
-        const grades = nodes.map(node => Number(node.gradePermille)).filter(Number.isFinite);
-        if (!grades.length) return { averageGradePermille: null, maxGradePermille: null };
+        const grades = nodes.map(node => Number(node.gradePermille));
+        if (!grades.length || !grades.every(Number.isFinite)) return { averageGradePermille: null, maxGradePermille: null };
         // Average of the ABSOLUTE grade: a section that falls 5‰ then rises 5‰ is
         // not a level section, and averaging the signed values would say it was.
+        // Weight by distance so a cluster of extra vertices or station marks
+        // does not give a short stretch disproportionate influence.
         const absolute = grades.map(Math.abs);
+        const lengthM = nodes.at(-1).dM - nodes[0].dM;
+        let integral = 0;
+        for (let i = 1; i < nodes.length; i++) {
+            integral += (absolute[i - 1] + absolute[i]) / 2 * (nodes[i].dM - nodes[i - 1].dM);
+        }
         return {
-            averageGradePermille: absolute.reduce((sum, value) => sum + value, 0) / absolute.length,
+            averageGradePermille: lengthM > 0 ? integral / lengthM : null,
             maxGradePermille: Math.max(...absolute),
         };
     }
 
-    // ── From a saved project ──────────────────────────────────────────────────
-    // The dialog runs in the browser against what the API serves, NOT against the
-    // profile JSONs: those are build inputs and are deliberately excluded from the
-    // deploy. A saved legacy-rail track carries everything needed — latlngs, and a
-    // verticalProfile with elevAslM, terrainAslM and regimes.
-    //
-    // gradePermille is derived here rather than read, because the project does not
-    // store it. It is measured over a BASELINE for the same reason the audit is:
-    // adjacent nodes can be half a metre apart and elevations are quantised to the
-    // centimetre, so node-to-node slope is quantisation noise (±20‰), not gradient.
+    // The profile is sampled by distance, independently of the plan vertices.
+    // Keep bends, changes in grade and the exact positions of station centres.
     const GRADE_BASELINE_M = 20;
 
     function segmentFromProject(project, options = {}) {
         const data = project?.project_data || project || {};
-        const track = (data.tracks || [])[options.trackIndex ?? 0];
+        const track = data.tracks?.[options.trackIndex ?? 0];
         const latlngs = track?.latlngs || [];
-        const profile = track?.verticalProfile || {};
-        const elevations = profile.elevAslM || [];
-        const terrain = profile.terrainAslM || [];
-        const regimes = profile.regimes || [];
-        if (latlngs.length < 2 || elevations.length !== latlngs.length) return null;
+        const profile = track?.verticalProfile;
+        const elevations = profile?.elevAslM;
+        if (latlngs.length < 2 || !Array.isArray(elevations) || elevations.length < 2
+            || !elevations.every(Number.isFinite) || !(profile.stepM > 0)
+            || !(profile.pvis?.at(-1)?.dM > 0)) return null;
 
-        const chainage = [0];
-        for (let index = 1; index < latlngs.length; index += 1) {
-            chainage.push(chainage[index - 1] + metresBetween(
-                Number(latlngs[index - 1][1]), Number(latlngs[index - 1][0]),
-                Number(latlngs[index][1]), Number(latlngs[index][0]),
-            ));
+        const vertices = verticalProfile.vertexChainagesMeters(latlngs);
+        const lengthM = vertices.at(-1);
+        if (!Number.isFinite(lengthM) || lengthM <= 0) return null;
+        const positions = new Set(vertices);
+        for (let i = 1; i < elevations.length - 1; i++) {
+            const dM = i * profile.stepM;
+            if (dM < lengthM) positions.add(dM);
         }
-        const lengthM = chainage[chainage.length - 1];
-        const electrificationSegments = normalizeElectrificationSegments(
-            track?.electrificationSegments,
-            lengthM,
-            track && Object.prototype.hasOwnProperty.call(track, 'electrified')
-                ? {
-                    electrified: track.electrified,
-                    voltage: track.voltage,
-                    frequency: track.frequency,
-                    source: 'project',
-                }
-                : null,
-        );
-        const [fromName = null, toName = null] = routeNameEndpoints(track?.legacy?.name);
+        const stations = new Map();
+        for (const mark of options.stationMarks || []) {
+            if (!Number.isFinite(mark.dM) || !mark.name) continue;
+            const dM = Math.max(0, Math.min(mark.dM, lengthM));
+            positions.add(dM);
+            stations.set(dM, mark.name);
+        }
+        let edge = 0;
+        const nodes = [...positions].sort((a, b) => a - b).map(dM => {
+            while (edge < vertices.length - 2 && vertices[edge + 1] <= dM) edge++;
+            const span = vertices[edge + 1] - vertices[edge];
+            const t = span > 0 ? (dM - vertices[edge]) / span : 0;
+            const [lat, lon] = latlngs[edge];
+            const [nextLat, nextLon] = latlngs[edge + 1];
+            const sample = dM === lengthM ? elevations.length - 1 : dM / profile.stepM;
+            const index = Math.round(sample);
+            const exact = Math.abs(sample - index) < 1e-8 && index < elevations.length;
+            const terrain = exact ? profile.terrainAslM?.[index] : verticalProfile.terrainAtChainage(profile, dM);
+            return {
+                dM,
+                x: lon + (nextLon - lon) * t,
+                y: lat + (nextLat - lat) * t,
+                z: exact ? elevations[index] : verticalProfile.elevAtChainage(profile, dM),
+                terrainZ: Number.isFinite(terrain) ? terrain : null,
+                structure: (exact ? profile.regimes?.[index] : verticalProfile.regimeAtChainage(profile, dM)) || 'at-grade',
+                stationName: stations.get(dM),
+            };
+        });
+        // Use the same gradient baseline around every node. Very close plan
+        // vertices otherwise turn centimetre rounding into extreme grades.
         const baseline = Number(options.gradeBaselineM ?? GRADE_BASELINE_M);
-        const gradeAt = (index) => {
+        for (const [index, node] of nodes.entries()) {
             let back = index;
-            while (back > 0 && chainage[index] - chainage[back] < baseline / 2) back -= 1;
+            while (back > 0 && node.dM - nodes[back].dM < baseline / 2) back--;
             let forward = index;
-            while (forward < latlngs.length - 1 && chainage[forward] - chainage[index] < baseline / 2) forward += 1;
-            const run = chainage[forward] - chainage[back];
-            if (run <= 0) return 0;
-            const rise = Number(elevations[forward]) - Number(elevations[back]);
-            return Number.isFinite(rise) ? (rise / run) * 1000 : 0;
-        };
+            while (forward < nodes.length - 1 && nodes[forward].dM - node.dM < baseline / 2) forward++;
+            const run = nodes[forward].dM - nodes[back].dM;
+            node.gradePermille = run > 0 ? 1000 * (nodes[forward].z - nodes[back].z) / run : 0;
+        }
+        const reference = track.reference;
+        const [fromName = null, toName = null] = routeNameEndpoints(reference?.name);
         return {
-            id: track?.legacy?.profileId || `project-${project?.id ?? 'unsaved'}`,
-            name: track?.legacy?.name || project?.author_name || 'line',
+            id: reference?.profileId || `project-${project?.id ?? 'unsaved'}`,
+            name: reference?.name || options.trackName || project?.author_name || 'line',
             fromName,
             toName,
-            refs: [track?.legacy?.ref].filter(Boolean),
+            refs: [reference?.ref].filter(Boolean),
             projectId: project?.id ?? null,
             lengthM,
-            electrificationSegments,
-            nodes: latlngs.map((latlng, index) => ({
-                dM: chainage[index],
-                x: Number(latlng[1]),
-                y: Number(latlng[0]),
-                z: Number(elevations[index]),
-                // Missing terrain stays null: it must never become 0 via Number().
-                terrainZ: typeof terrain[index] === 'number' && Number.isFinite(terrain[index])
-                    ? terrain[index]
-                    : null,
-                gradePermille: gradeAt(index),
-                structure: regimes[index] || 'at-grade',
-            })),
+            electrificationSegments: normalizeElectrificationSegments(
+                track.electrificationSegments, lengthM,
+                track.electrified != null ? {
+                    electrified: track.electrified, voltage: track.voltage,
+                    frequency: track.frequency, source: 'project',
+                } : null,
+            ),
+            nodes,
         };
     }
 
@@ -831,10 +844,12 @@
     function buildLineChainage(input, options = {}) {
         const joined = joinSegments(input.segments, options);
         if (joined.nodes.length < 2) return null;
-        const stations = addSegmentEndpointStations(
-            stationsOnLine(joined.nodes, input.stations, options),
-            joined,
-        );
+        // Project station centres were inserted at their exact profile positions.
+        // Nearby reference stops are only a source for reconstructed railways.
+        const marked = joined.nodes.filter(node => node.stationName);
+        const stations = marked.length
+            ? marked.map(node => ({ name: node.stationName, dM: node.dM }))
+            : addSegmentEndpointStations(stationsOnLine(joined.nodes, input.stations, options), joined);
         const gradientIndex = officialIndex(input.officialGradients);
         const speedIndex = officialIndex(input.officialSpeeds);
         const speedGraph = officialSpeedGraph(input.officialSpeeds);

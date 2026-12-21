@@ -1466,6 +1466,7 @@ function invalidateTrackHashMemo(track = null) {
 function setTrackVerticalProfile(track, profile) {
     track.verticalProfile = profile;
     invalidateTrackHashMemo(track);
+    refreshChainageButton();
 }
 
 function currentTrackGeomHash(track) {
@@ -4237,7 +4238,7 @@ function renderTrackLevelLegend() {
     direction.hidden = !gradeMode;
     direction.textContent = '⇄ ' + (gradeViewFlipped
         ? ui('Towards km 0+000', 'Prema km 0+000')
-        : ui('Increasing chainage', 'U smjeru rasta kilometraže'));
+        : ui('Increasing chainage', 'U smjeru rasta stacionaže'));
 
     // Sample the same colour ramp and ruling grade as the map.
     const rows = gradeMode ? [
@@ -12373,69 +12374,77 @@ async function fetchJsonOrNull(url) {
     }
 }
 
+// Use the very same working profile as the elevation dock. A saved snapshot
+// can lack a freshly solved profile or still describe an earlier alignment.
+function chainageTrack() {
+    const selected = elevationDockTargetTrack()
+        || (sidebarSelectedId?.type === 'track' && project.tracks.find(track => track.id === sidebarSelectedId.id));
+    if (selected && project.tracks.includes(selected)) return selected;
+    const solved = project.tracks.filter(track => track.verticalProfile?.elevAslM?.length >= 2);
+    return solved.find(trackHasFreshAslProfile) || solved[0];
+}
+
 async function openChainageDialog() {
     const api = window.__lineChainage;
     const dialog = window.__lineChainageDialog;
-    if (!api || !dialog) return;
-    setPopupButtonBusy(openChainageBtn, 'Računam…');
+    const track = chainageTrack();
+    if (!api || !dialog || !track) return;
+    if (!trackHasFreshAslProfile(track)) {
+        setStatusMessage(ui('Wait for the selected track’s profile to update.', 'Pričekajte da se ažurira visinski profil odabrane trase.'), true);
+        return;
+    }
+    setPopupButtonBusy(openChainageBtn, ui('Calculating…', 'Računam…'));
     try {
-        // The seed comes from the API, not from the in-memory project: loading
-        // normalises a project down to geometry and the solved profile, dropping
-        // origin, version and the per-track legacy metadata (ref, name). Built
-        // from memory the line had no ref and was labelled "line".
-        const savedRow = await fetchJsonOrNull(
-            `${API_BASE_URL}/transit/projects/${Number(savedProjectId)}`);
-        const seed = savedRow && api.segmentFromProject({ ...savedRow, id: Number(savedProjectId) });
-        if (!seed) {
-            setStatusMessage('Ova pruga nema riješeni visinski profil.', true);
-            return;
+        const reference = projectIsReference() && !!track.reference;
+        const lengthM = trackVertexChainages(track).at(-1);
+        const stationMarks = reference ? [] : trackProfileStationMarks(track);
+        if (!reference) {
+            // Include the ends beyond the outermost stops, also on tracks
+            // with zero or one station. Avoid a spurious sub-metre section.
+            for (const [dM, name] of [[0, ui('Start', 'Početak')], [lengthM, ui('End', 'Kraj')]]) {
+                const end = stationMarks.find(mark => Math.abs(mark.dM - dM) < 0.5);
+                if (end) end.dM = dM;
+                else stationMarks.push({ dM, name });
+            }
         }
-        const bbox = chainageAreaBbox([seed]);
-        const area = bbox ? `?bbox=${encodeURIComponent(bbox)}` : '';
-        const [stations, levelCrossings, officialSections] = await Promise.all([
-            fetchJsonOrNull(`${RAIL_STATIONS_URL}${area}`),
-            fetchJsonOrNull(`${LEVEL_CROSSINGS_URL}${area}`),
-            fetchJsonOrNull(LINE_SECTIONS_URL),
-        ]);
-        const line = api.buildLineChainage({
-            segments: [seed],
-            stations: Array.isArray(stations) ? stations : [],
-            levelCrossings: Array.isArray(levelCrossings) ? levelCrossings : [],
-            // One table now, carrying both annexes: a row has a ruling gradient,
-            // a permitted speed, or both, and the matcher reads whichever is set.
-            officialGradients: Array.isArray(officialSections) ? officialSections : [],
-            officialSpeeds: Array.isArray(officialSections) ? officialSections : [],
-        }, {
-            // Chainage runs from the end nearest the first node of the OPEN
-            // project, so the table reads in the direction the user is looking at.
-            startNear: [seed.nodes[0].x, seed.nodes[0].y],
+        const seed = api.segmentFromProject(project, {
+            trackIndex: project.tracks.indexOf(track),
+            trackName: ui('Track', 'Trasa') + ' ' + track.id, stationMarks,
         });
-        if (!line?.sections?.length) {
-            setStatusMessage('Nema dovoljno stanica na ovoj pruzi za kilometražu.', true);
+        if (!seed) {
+            setStatusMessage(ui('Check the selected track’s geometry and elevation samples.',
+                'Provjerite geometriju i visinske podatke odabrane trase.'), true);
             return;
         }
-        console.info(`[chainage] ${line.refs.join(' + ')}: ${line.sections.length} section(s) `
-            + `over ${(line.lengthM / 1000).toFixed(1)} km from ${line.segments.length} segment(s)`);
-        dialog.open(line, { title: 'Kilometraža projekta' });
+        const input = { segments: [seed] };
+        if (reference) {
+            const bbox = chainageAreaBbox([seed]);
+            const area = bbox ? `?bbox=${encodeURIComponent(bbox)}` : '';
+            const [stations, crossings, sections] = await Promise.all([
+                fetchJsonOrNull(`${RAIL_STATIONS_URL}${area}`),
+                fetchJsonOrNull(`${LEVEL_CROSSINGS_URL}${area}`),
+                fetchJsonOrNull(LINE_SECTIONS_URL),
+            ]);
+            input.stations = Array.isArray(stations) ? stations : [];
+            input.levelCrossings = Array.isArray(crossings) ? crossings : [];
+            input.officialGradients = input.officialSpeeds = Array.isArray(sections) ? sections : [];
+        }
+        const line = api.buildLineChainage(input);
+        if (!line?.sections?.length) {
+            setStatusMessage(ui('No station pairs found on this track.', 'Na ovoj trasi nema dovoljno stanica za prikaz dionica.'), true);
+            return;
+        }
+        dialog.open(line, { title: ui('Chainage', 'Stacionaža'), proposal: !reference });
     } catch (error) {
         console.error('[chainage] failed:', error);
-        setStatusMessage('Izračun kilometraže nije uspio.', true);
+        setStatusMessage(ui('Chainage calculation failed.', 'Izračun stacionaže nije uspio.'), true);
     } finally {
         clearPopupButtonBusy(openChainageBtn);
     }
 }
 
-// Only a reconstructed existing line has the solved profile this needs.
 function refreshChainageButton() {
-    if (!openChainageBtn) return;
-    // NOT tested on project.origin: loading normalises that away, so the button
-    // never appeared. The real precondition is what the dialog needs — a SAVED
-    // project (it re-fetches the row for its metadata) carrying a solved absolute
-    // profile. That is exactly the set of reconstructions.
-    const hasSolvedProfile = (project?.tracks || []).some(track => (
-        track?.verticalProfile?.elevAslM?.length >= 2
-    ));
-    openChainageBtn.classList.toggle('hidden', !(savedProjectId && hasSolvedProfile));
+    openChainageBtn?.classList.toggle('hidden', !project.tracks.some(track => track.verticalProfile?.elevAslM?.length >= 2));
 }
 
 // The 3D viewer for the proposal as it stands: the first of the city's viewers
@@ -14973,6 +14982,7 @@ function flyToLine(line) {
 }
 
 function updateTracksListUI() {
+    refreshChainageButton();
     // Station placement and network editing need a route to work on.
     syncMapActionButtons();
     // Rebuilding the list DOM destroys any hovered row before its mouseleave
