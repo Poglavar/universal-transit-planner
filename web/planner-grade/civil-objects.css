@@ -118,9 +118,6 @@
 /* Laid out by the shared .popup-header (transit.css). */
 .civil-objects-panel-header { flex: 0 0 auto; }
 .civil-objects-panel-header h3 { margin: 0; font-size: 1rem; }
-/* With the sidebar closed its ☰ floats over the top-right corner: keep the
-   panel's × clear of it. */
-body:not(.sidebar-open) .civil-objects-panel-header { padding-right: 48px; }
 .civil-objects-hint {
     margin: 4px 0 8px;
     color: #6b7280;
@@ -128,10 +125,28 @@ body:not(.sidebar-open) .civil-objects-panel-header { padding-right: 48px; }
     line-height: 1.35;
     flex: 0 0 auto;
 }
-.civil-objects-panel .civil-objects-content { padding-bottom: 14px; }
-/* A phone has no room for a third of the screen: take it all. */
-@media (max-width: 700px) {
-    .civil-objects-panel { width: 100%; }
+.civil-objects-panel .civil-objects-content { padding-bottom: 14px; container-type: inline-size; }
+/* Keep the summary still if an unusually long price needs horizontal scrolling. */
+.civil-objects-panel .civil-objects-track { overflow-x: auto; }
+@container (max-width: 375px) {
+    .civil-objects-panel .civil-objects-sort { padding-inline: 2px; }
+    .civil-objects-panel .civil-objects-cost { padding-inline: 0; }
+    .civil-objects-panel .civil-objects-table-objects tbody td:nth-child(4) { white-space: normal; }
+    .civil-objects-panel .civil-objects-table-objects th { padding-inline: 0; }
+}
+/* A phone keeps a narrow strip of map to the left for the menu button.
+   The table scrolls above the profile, so both remain available. */
+@media (max-width: 768px) {
+    .civil-objects-panel {
+        top: var(--visual-viewport-top);
+        padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 0;
+        bottom: min(60dvh, calc(var(--elevation-dock-height, 0px) + 48px));
+    }
+    body.work-bar-open .civil-objects-panel {
+        bottom: min(60dvh, calc(var(--elevation-dock-height, 0px) + var(--work-bar-height) + 24px + env(safe-area-inset-bottom, 0px)));
+    }
+    .civil-objects-panel-header h3 { font-size: 0.9rem; }
+    .civil-objects-panel .civil-objects-content { overscroll-behavior: contain; }
 }
 
 /* ── Sortable column headers ─────────────────────────────────────────────── */

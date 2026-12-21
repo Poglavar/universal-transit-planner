@@ -46,6 +46,13 @@ test('English compatibility translations preserve surrounding whitespace and var
     assert.equal(i18n.interpolate('Project “{name}” loaded.', { name: 'North line' }), 'Project “North line” loaded.');
 });
 
+test('station labels and decimal separators follow the active language', () => {
+    assert.equal(i18n.formatDecimal(5, 1, 'hr'), '5,0');
+    assert.equal(i18n.formatDecimal(5.15, 2, 'en'), '5.15');
+    assert.equal(i18n.translateText('Stanica na terenu · 60 m', 'en'), 'At-grade station · 60 m');
+    assert.equal(i18n.translateText('Trasa 1 (1000 mm, površina)', 'hr'), 'Trasa 1 (1000 mm, površina)');
+});
+
 test('language URLs preserve existing parameters and fragments', () => {
     assert.equal(
         i18n.withLanguage('/transit.html?project=7#station', 'hr', 'https://example.test/app/'),

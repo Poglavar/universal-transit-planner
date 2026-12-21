@@ -9,6 +9,7 @@
         'terrainTiles',
         'population',
         'jobs',
+        'stationParcels',
         'referenceTransit',
         'referenceRail',
         'station3d',

@@ -60,6 +60,14 @@ test('portable example city enables the implemented Copernicus profile provider'
     assert.doesNotMatch(JSON.stringify(example), /zagreb|dgu/i);
 });
 
+test('station parcel statistics require an explicit provider', () => {
+    assert.equal(example.features.stationParcels, false);
+    assert.equal(zagreb.features.stationParcels, true);
+    const invalid = structuredClone(zagreb);
+    delete invalid.providers.stationParcels;
+    assert.match(validateCityManifest(invalid).join('\n'), /features.stationParcels requires/);
+});
+
 test('enabled capabilities require a backing provider or dataset', () => {
     const invalid = structuredClone(example);
     invalid.features.terrain = true;

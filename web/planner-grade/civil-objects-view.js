@@ -63,10 +63,14 @@
         return `${Math.round(eur).toLocaleString('en')} EUR`;
     }
 
+    function decimal(value, digits) {
+        return root.__transitI18n?.formatDecimal(value, digits) ?? value.toFixed(digits);
+    }
+
     function defaultFormatDistance(meters) {
         if (meters >= 1000) {
             const km = meters / 1000;
-            return `${km.toFixed(km >= 10 ? 0 : 1)} km`;
+            return `${decimal(km, km >= 10 ? 0 : 1)} km`;
         }
         return `${Math.round(meters).toLocaleString('en')} m`;
     }
@@ -117,7 +121,7 @@
     function heightText(object, api) {
         const labels = api.OBJECT_HEIGHT_LABELS;
         if (!Number.isFinite(object.heightM) || !labels[object.kind]) return '—';
-        return `${labels[object.kind]} ${object.heightM.toFixed(1)} m`;
+        return `<span>${labels[object.kind]}</span> ${decimal(object.heightM, 1)}&nbsp;m`;
     }
 
     function nameText(object, api) {
@@ -305,8 +309,9 @@
                 <table class="civil-objects-table civil-objects-table-objects">
                     ${objectTableHead(sort, compactNames)}
                     <tbody>${rows || '<tr><td colspan="5" class="civil-objects-empty">Nema objekata.</td></tr>'}</tbody>
-                    <tfoot>${objectRow('', '<strong>Ukupno</strong>', '', '', '', plainCost(formatCost(entryCostEur)), null)
-                        .replace('civil-objects-row', 'civil-objects-total')}</tfoot>
+                    <tfoot><tr class="civil-objects-total">
+                        <td colspan="4"><strong>Ukupno</strong></td>${plainCost(formatCost(entryCostEur))}
+                    </tr></tfoot>
                 </table>
             </section>`;
         }).join('');
@@ -315,7 +320,7 @@
             ? `<p class="civil-objects-note civil-objects-disclaimer">
                    Cijenu svakog objekta možete kliknuti i upisati ručno — ne košta svaki
                    vijadukt jednako. Ručno upisane cijene spremaju se <strong>samo u ovaj
-                   preglednik</strong> (localStorage) i ne šalju se na server.
+                   preglednik</strong> i ne šalju se na poslužitelj.
                </p>`
             : '';
 

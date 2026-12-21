@@ -105,8 +105,8 @@
     }
 
     function formatCost(eur) {
-        if (eur >= 1e9) return `${(eur / 1e9).toFixed(2)} ${ui('B', 'mlrd')}`;
-        if (eur >= 1e6) return `${(eur / 1e6).toFixed(1)} ${ui('M', 'mil.')}`;
+        if (eur >= 1e9) return `${i18n.formatDecimal(eur / 1e9, 2)} ${ui('B', 'mlrd')}`;
+        if (eur >= 1e6) return `${i18n.formatDecimal(eur / 1e6, 1)} ${ui('M', 'mil.')}`;
         return formatNumber(eur);
     }
 
@@ -444,9 +444,9 @@
     let objectsProjectId = null;
 
     const GAUGE_LABELS = {
-        monorail: '🚝 Monorail',
-        g1000: '🚊 Uskotračna (1000 mm)',
-        g1435: '🚇 Normalna (1435 mm)',
+        monorail: ui('🚝 Monorail', '🚝 Jednotračna željeznica'),
+        g1000: '🚊 1000 mm',
+        g1435: '🚇 1435 mm',
     };
 
     // Sits next to the cost, because it is what the cost is made of.
@@ -811,7 +811,7 @@
                 <td class="author-cell">${projectNameMarkup(project)}</td>
                 <td class="existing-ref">${escapeHtml(refs.join(', '))}</td>
                 <td>${escapeHtml(project.location || '')}</td>
-                <td>${Number(project.total_length_km).toFixed(1)} km</td>
+                <td>${i18n.formatDecimal(project.total_length_km, 1)} km</td>
                 <td>${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
                 <td class="created-cell">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
                 <td>${exportButtonMarkup(project)}</td>
@@ -858,7 +858,7 @@
             html += `<tr class="project-row" data-project-id="${project.id}">
                 <td class="network-thumb" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
                 <td class="author-cell">${projectNameMarkup(project)}</td>
-                <td>${Number(project.total_length_km).toFixed(1)} km</td>
+                <td>${i18n.formatDecimal(project.total_length_km, 1)} km</td>
                 <td>${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
                 <td>${project.station_count}</td>
                 <td class="unranked-status">${isRanking
@@ -968,7 +968,7 @@
                 <td class="rank">${getRankMarkup(rank)}</td>
                 <td class="network-thumb" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
                 <td class="author-cell">${projectNameMarkup(project)}</td>
-                <td>${Number(project.total_length_km).toFixed(1)} km</td>
+                <td>${i18n.formatDecimal(project.total_length_km, 1)} km</td>
                 <td>${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
                 <td>${project.station_count}</td>
                 <td>${Number(project.transfer_link_count) || 0}</td>

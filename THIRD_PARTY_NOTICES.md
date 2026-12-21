@@ -74,6 +74,11 @@ every other use or deployment must obtain its own approval from DGU. The
 planner, terrain-provider interfaces and integration code are project-authored
 MIT code and may be reused independently of the DGU data.
 
+Station details in the Zagreb deployment use parcel outlines and land-register
+ownership records from [Uređena zemlja](https://oss.uredjenazemlja.hr/). The
+planner receives only totals for the walking area. It does not redistribute
+parcel records or owner identities.
+
 Zagreb's planned buildings (`station3d.worldProfile.plannedBuildings`, shown by
 a `?future=1` walk) are requested at run time from the maintainer's deployment
 and are not redistributed by this repository. Their outlines are the building

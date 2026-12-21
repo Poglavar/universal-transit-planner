@@ -728,6 +728,7 @@ test.describe('height profile', () => {
     const panel = page.locator('#civilObjectsPanel');
     await expect(panel).toBeVisible();
     await expect(panel.locator('#civilObjectsContent')).not.toBeEmpty();
+    await expect(panel.locator('#copyCivilObjectsLink')).toHaveAttribute('aria-disabled', 'true');
   });
 
   // The 3D view opens only when asked for; the strip appears on every edit.
@@ -1163,7 +1164,7 @@ test.describe('popups and removal', () => {
     await page.locator('.elevation-dock-objects').click();
     const objects = page.locator('#civilObjectsPanel');
     await expect(objects).toBeVisible();
-    await expectCloseTopRight(objects, 80);   // left of the ☰, which floats in the corner
+    await expectCloseTopRight(objects);
     await objects.locator('.popup-close').click();
     await expect(objects).toBeHidden();
     // Leaving a drawing: the question's × closes it and drawing stays paused, as with Esc.

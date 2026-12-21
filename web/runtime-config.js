@@ -46,7 +46,7 @@
     const fallbackApiBaseUrl = isLocal
         ? `http://localhost:${apiPortOverride || 3001}/api`
         : `${window.location.origin}${appBasePath}/api`;
-    const needsPlannerApi = ['terrain', 'population', 'jobs', 'referenceTransit', 'referenceRail', 'persistence']
+    const needsPlannerApi = ['terrain', 'population', 'jobs', 'stationParcels', 'referenceTransit', 'referenceRail', 'persistence']
         .some(capability => capabilities[capability] === true);
     const externalExplorerBaseUrl = override.externalExplorerBaseUrl
         ? stripTrailingSlash(override.externalExplorerBaseUrl)

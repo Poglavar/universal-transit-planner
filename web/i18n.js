@@ -399,6 +399,7 @@
         'Vrijeme hodanja:': 'Walking time:',
         'isklj.': 'off',
         'Širina kolosijeka:': 'Track gauge:',
+        '🚝 Jednotračna željeznica': '🚝 Monorail',
         '🚊 Uskotračna (1000 mm)': '🚊 Metre gauge (1000 mm)',
         '🚇 Normalna (1435 mm)': '🚇 Standard gauge (1435 mm)',
         'Cijena za površinu; visinu trase uređujete u visinskom profilu odabrane trase.': 'Surface alignment price; edit the track\'s height in the selected track\'s elevation profile.',
@@ -442,13 +443,35 @@
         'Potvrdi': 'Confirm',
         'Očisti': 'Clear',
         'Objekti na mreži': 'Structures on the network',
+        'Prikaz trase': 'Track display',
+        'Promijeni smjer čitanja': 'Reverse grade direction',
+        'Kopiraj poveznicu na objekte i visinski profil': 'Copy link to structures and elevation profile',
+        'Vrsta:': 'Type:',
+        'Trasa:': 'Track:',
+        'Građevina:': 'Structure:',
+        'Linije:': 'Lines:',
+        'Cijena:': 'Cost:',
+        'Duljina:': 'Length:',
+        'Visinski profil:': 'Elevation profile:',
+        'Elektrifikacija:': 'Electrification:',
+        'Hodanje:': 'Walking time:',
+        'Stanovnika:': 'Residents:',
+        'Radnih mjesta:': 'Jobs:',
+        'Čeka:': 'Waiting:',
+        'Opslužen:': 'Served:',
+        'Vidi': 'View',
+        'Dodaj liniju': 'Add line',
+        'Stanica na terenu': 'At-grade station',
+        'Podzemna stanica': 'Underground station',
+        'Kompaktna natkrivena stanica': 'Compact covered station',
+        'Stanica u otvorenom usjeku': 'Open-cut station',
+        'Nadzemna stanica na vijaduktu': 'Elevated station on a viaduct',
         'Potvrda': 'Confirmation',
         'Reljef · m n. m.': 'Terrain · m above sea level',
-        '↻ Izravnaj između čvorova': '↻ Recalculate between nodes',
-        '⟲ Vrati automatski profil': '⟲ Restore the automatic profile',
-        '✎ Uredi visine': '✎ Edit heights',
-        '📋 Objekti': '📋 Structures',
-        '⛰ 3D pregled': '⛰ 3D view',
+        'Izravnaj između čvorova': 'Recalculate between nodes',
+        'Vrati automatski profil': 'Restore the automatic profile',
+        'Uredi visine': 'Edit heights',
+        'Objekti': 'Structures',
         '3D pregled': '3D view',
         '3D pregled trase': '3D view of the route',
         'Povećaj': 'Enlarge',
@@ -752,6 +775,11 @@
         return interpolate(template, variables);
     }
 
+    function formatDecimal(value, digits, language = currentLanguage) {
+        const fixed = Number(value).toFixed(digits);
+        return language === 'hr' ? fixed.replace('.', ',') : fixed;
+    }
+
     function translateText(value, language = currentLanguage) {
         if (language !== 'en') return String(value ?? '');
         const input = String(value ?? '');
@@ -764,6 +792,7 @@
             translated = text
                 .replace(/^← Planer$/, '← Planner')
                 .replace(/^Ljestvica \((\d+)\)$/, 'Leaderboard ($1)')
+                .replace(/^(Stanica na terenu|Podzemna stanica|Kompaktna natkrivena stanica|Stanica u otvorenom usjeku|Nadzemna stanica na vijaduktu)(?= · )/, label => ENGLISH_TEXT[label])
                 .replace(/^Trasa (\d+)/, 'Track $1')
                 .replace(/^Linija (\d+)/, 'Line $1')
                 .replace(/^Stanica (\d+)/, 'Station $1')
@@ -939,6 +968,7 @@
         locale: currentLanguage === 'hr' ? 'hr-HR' : 'en',
         boot,
         detectLanguage,
+        formatDecimal,
         interpolate,
         normalizeLanguage,
         t,

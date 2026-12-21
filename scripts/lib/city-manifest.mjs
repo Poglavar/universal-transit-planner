@@ -4,6 +4,7 @@ const CAPABILITY_PROVIDER_PATHS = Object.freeze({
     terrainTiles: ['providers.terrain'],
     population: ['providers.population'],
     jobs: ['providers.jobs'],
+    stationParcels: ['providers.stationParcels'],
     referenceTransit: ['providers.referenceTransit', 'staticData.tramStops'],
     referenceRail: ['providers.referenceRail', 'staticData.railTracks'],
     station3d: ['station3d.worldProfile'],

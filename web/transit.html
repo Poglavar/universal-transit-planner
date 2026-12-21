@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261220-1"></script>
+    <script src="i18n.js?v=20261221-1"></script>
     <script src="corridor-format.js?v=20261219-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
@@ -38,8 +38,8 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261220-1">
-    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261217-2">
+    <link rel="stylesheet" href="transit.css?v=20261221-1">
+    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261221-1">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
          a 3D deep link shows the loading curtain below as soon as transit.js runs, long
          before the loader at the end of <body> would add them, and the unstyled curtain
@@ -185,11 +185,11 @@
                      existing monorail proposals still load and price). -->
                 <label class="radio-label">
                     <input type="radio" name="trackGauge" value="g1000">
-                    🚊 Uskotračna (1000 mm) — <span id="gaugePriceG1000">15 mil. EUR/km</span>
+                    🚊 1000 mm — <span id="gaugePriceG1000">15 mil. EUR/km</span>
                 </label>
                 <label class="radio-label">
                     <input type="radio" name="trackGauge" value="g1435" checked>
-                    🚇 Normalna (1435 mm) — <span id="gaugePriceG1435">20 mil. EUR/km</span>
+                    🚇 1435 mm — <span id="gaugePriceG1435">20 mil. EUR/km</span>
                 </label>
             </div>
             <div class="line-controls-hint">Cijena za površinu; visinu trase uređujete u visinskom profilu odabrane trase.</div>
@@ -383,7 +383,15 @@
     <aside id="civilObjectsPanel" class="civil-objects-panel hidden" aria-labelledby="civilObjectsTitle">
         <div class="civil-objects-panel-header popup-header">
             <h3 id="civilObjectsTitle">Objekti na mreži</h3>
-            <div class="popup-controls"><button id="closeCivilObjects" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori popis objekata" title="Zatvori">&times;</button></div>
+            <div class="popup-controls">
+                <button id="copyCivilObjectsLink" class="popup-icon-btn" type="button" data-requires-capability="persistence"
+                    aria-label="Kopiraj poveznicu na objekte i visinski profil" title="Kopiraj poveznicu na objekte i visinski profil">
+                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19"/>
+                    </svg>
+                </button>
+                <button id="closeCivilObjects" class="popup-icon-btn popup-close" type="button" aria-label="Zatvori popis objekata" title="Zatvori">&times;</button>
+            </div>
         </div>
         <p class="civil-objects-hint">Kliknite zaglavlje stupca za sortiranje, a redak da ga
             pokažete na karti.</p>
@@ -423,6 +431,26 @@
     </div>
 
     <div id="map"></div>
+    <!-- Leaflet moves this control into the lower left of the map. -->
+    <div id="trackLevelLegend" class="track-level-legend">
+        <div class="track-level-legend-header">
+            <div class="track-level-legend-modes" role="group" aria-label="Prikaz trase">
+                <button type="button" data-mode="structure" aria-label="Građevine" title="Građevine">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h20M4 4v3m4-3v3m4-3v3m4-3v3m4-3v3M3 19V10h18v9M6 19a6 7 0 0 1 12 0"/></svg>
+                </button>
+                <button type="button" data-mode="grade" aria-label="Nagib" title="Nagib">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18V7L3 19Zm0-6 13-9m-5 0h5v5"/></svg>
+                </button>
+            </div>
+            <button type="button" class="track-level-legend-toggle" aria-controls="trackLevelKey" aria-expanded="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+        </div>
+        <div id="trackLevelKey">
+            <button type="button" class="track-level-legend-flip" data-flip title="Promijeni smjer čitanja" hidden></button>
+            <div class="track-level-legend-rows"></div>
+        </div>
+    </div>
     <div id="terrainMapLegend" class="terrain-map-legend hidden" aria-hidden="true"
         data-requires-capability="terrain">
         <strong>Reljef · m n. m.</strong>
@@ -438,19 +466,19 @@
             <span class="elevation-dock-title"></span>
             <div class="elevation-dock-actions">
                 <button class="elevation-dock-recompute" type="button" hidden
-                    title="Zadržava pričvršćene (narančaste) čvorove na njihovoj visini i povezuje ih ravnim dionicama, brišući automatske čvorove između njih. Bez pričvršćenih čvorova radi puni automatski preračun.">↻ Izravnaj između čvorova</button>
+                    title="Zadržava pričvršćene (narančaste) čvorove na njihovoj visini i povezuje ih ravnim dionicama, brišući automatske čvorove između njih. Bez pričvršćenih čvorova radi puni automatski preračun.">↻ <span>Izravnaj između čvorova</span></button>
                 <button class="elevation-dock-edit" type="button" hidden
-                    title="Uredi visine ove trase: povlačenje čvorova i stanica u profilu">✎ Uredi visine</button>
+                    title="Uredi visine ove trase: povlačenje čvorova i stanica u profilu">✎ <span>Uredi visine</span></button>
                 <button class="elevation-dock-reset" type="button" hidden
-                    title="Ukloni sve ručno postavljene visine; korak se može poništiti">⟲ Vrati automatski profil</button>
-                <button class="elevation-dock-objects" type="button"
+                    title="Ukloni sve ručno postavljene visine; korak se može poništiti">⟲ <span>Vrati automatski profil</span></button>
+                <button class="elevation-dock-objects" type="button" aria-controls="civilObjectsPanel" aria-expanded="false"
                     title="Popis građevina na cijeloj mreži: svaki vijadukt, usjek, tunel, nasip i stanica kao zaseban objekt, s duljinom, visinom i cijenom"
-                    aria-label="Popis objekata na mreži">📋 Objekti</button>
+                    aria-label="Popis objekata na mreži">📋 <span>Objekti</span></button>
                 <!-- The live 3D preview follows the stripe: opens with the
                      dock, closes with its ×, reopens from here. Wired in
                      relief-preview.js. -->
                 <button id="openReliefPreview" class="elevation-dock-3d" type="button"
-                    title="Živi 3D pregled trase — prati čvor koji uređujete">⛰ 3D pregled</button>
+                    title="Živi 3D pregled trase — prati čvor koji uređujete">⛰ <span>3D pregled</span></button>
                 <button class="elevation-dock-settings-btn" type="button"
                     title="Postavke lijepljenja visina" aria-label="Postavke lijepljenja visina">⚙</button>
                 <button class="elevation-dock-expand" type="button" aria-pressed="false"
@@ -525,9 +553,9 @@
                     <!-- Monorail option removed for now (kept in pricing/gauge code so
                          existing monorail proposals still load and price). -->
                     <button class="map-gauge-btn" type="button" data-gauge="g1000"
-                        aria-label="Nova uskotračna trasa, 1000 milimetara">🚊 Uskotračna · 1000 mm</button>
+                        aria-label="Nova uskotračna trasa, 1000 milimetara">🚊 1000 mm</button>
                     <button class="map-gauge-btn" type="button" data-gauge="g1435"
-                        aria-label="Nova trasa normalne širine, 1435 milimetara">🚇 Normalna · 1435 mm</button>
+                        aria-label="Nova trasa normalne širine, 1435 milimetara">🚇 1435 mm</button>
                 </div>
                 <button id="toggleStationPlacement" class="map-action-btn" type="button"
                     aria-pressed="false">＋ Nova stanica</button>
@@ -591,12 +619,12 @@
     <script src="vendor/leaflet-heat/leaflet-heat.js"></script>
     <script src="vendor/turf/turf.min.js"></script>
     <script src="vendor/html2canvas/html2canvas.min.js"></script>
-    <script src="transit-pricing.js?v=20261219-1"></script>
+    <script src="transit-pricing.js?v=20261221-1"></script>
     <script src="passenger-demand.js"></script>
     <script src="city-config.generated.js"></script>
-    <script src="city-capabilities.js"></script>
+    <script src="city-capabilities.js?v=20261221-1"></script>
     <script src="provider-attribution.js"></script>
-    <script src="runtime-config.js"></script>
+    <script src="runtime-config.js?v=20261221-1"></script>
     <script src="city-pack-loader.js"></script>
     <script>window.__transitI18n.boot();</script>
     <script src="city-branding.js?v=20261220-1"></script>
@@ -624,6 +652,7 @@
     <script src="route-edit.js?v=20261219-1"></script>
     <script src="work-bar-state.js?v=20261217-4"></script>
     <script src="delete-confirmation.js?v=20261217-1"></script>
+    <script src="station-parcels.js?v=20261221-1"></script>
     <!-- window.__domPatch: re-render a panel by replacing only what changed -->
     <script src="dom-patch.js?v=20261217-1"></script>
     <script src="work-bar.js?v=20261217-4"></script>
@@ -653,7 +682,7 @@
     <!-- window.__civilObjects: discrete structures (viaducts/cuts/tunnels/…) detected from a solved profile -->
     <script src="planner-grade/civil-objects.js?v=20260731-1"></script>
     <!-- window.__civilObjectsView: the shared "Objekti na mreži" table (also used by leaderboard.html) -->
-    <script src="planner-grade/civil-objects-view.js?v=20260731-1"></script>
+    <script src="planner-grade/civil-objects-view.js?v=20261221-1"></script>
     <script>
         // Start this dependency before transit.js. Module scripts are deferred,
         // so assigning the contract in a later <script type="module"> raced a
@@ -680,7 +709,7 @@
          reads saved lines with, and before transit.js, which reads its figures while it loads. -->
     <script src="line-services.js?v=20261217-1"></script>
     <script src="ugt-link.js?v=20261220-1"></script>
-    <script src="transit.js?v=20261220-2"></script>
+    <script src="transit.js?v=20261221-1"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->

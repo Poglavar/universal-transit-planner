@@ -272,8 +272,7 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
 #map.draw-mode .leaflet-interactive { cursor: crosshair; }
 #map.draw-mode .draft-vertex-handle:not(.is-fixed) { cursor: grab; }
 .track-level-legend {
-    min-width: 150px;
-    padding: 8px 10px;
+    padding: 5px;
     color: #172554;
     /* Semi-transparent: the map should stay visible behind its own legend. The
        blur is what keeps the text readable without an opaque plate — over busy
@@ -286,7 +285,7 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
     box-shadow: 0 2px 9px rgba(15, 23, 42, 0.16);
     font: 700 11px/1.25 system-ui, sans-serif;
 }
-.track-level-legend-title { margin-bottom: 5px; }
+#trackLevelKey { padding: 3px 4px 4px; }
 .track-level-legend-row {
     display: grid;
     grid-template-columns: 27px 1fr;
@@ -297,6 +296,7 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
 }
 .track-level-legend-swatch {
     display: block;
+    background: var(--swatch);
     height: 5px;
     border: 1px solid rgba(15, 23, 42, 0.2);
     border-radius: 3px;
@@ -1627,6 +1627,7 @@ body.is-exporting #saveModal {
    sidebar on desktop and the floating toggle on mobile). Shown while a track
    is selected; hover links it to the map both ways. */
 .elevation-dock {
+    container-type: inline-size;
     position: fixed;
     bottom: 12px;
     left: 10px;
@@ -1652,7 +1653,36 @@ body.is-exporting #saveModal {
     color: #334;
     margin: 0 2px 3px;
 }
-.elevation-dock .elevation-dock-actions { display: flex; gap: 6px; align-items: center; }
+.elevation-dock .elevation-dock-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.elevation-dock-title { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 780px) {
+    .elevation-dock .elevation-dock-header { flex-direction: column; align-items: stretch; }
+    .elevation-dock .elevation-dock-actions { gap: 4px; }
+    .elevation-dock .elevation-dock-actions button:not([hidden]) {
+        flex: 1;
+        min-width: 36px;
+        min-height: 40px;
+        padding: 4px;
+        font-size: 1rem;
+    }
+    /* Leave names available to assistive technology even at 300 px. */
+    .elevation-dock-recompute span, .elevation-dock-reset span {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+}
+@container (max-width: 460px) {
+    .elevation-dock-actions button span {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+}
 .elevation-dock .elevation-dock-actions button {
     width: auto;
     margin: 0;
@@ -1887,6 +1917,33 @@ body.is-exporting #saveModal {
     margin: 4px 0;
 }
 .sel-catchment-group .sel-row { margin-bottom: 1px; }
+.sel-station-parcels .sel-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sel-parcel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin: 5px 0;
+    padding-top: 5px;
+    border-top: 1px solid #cbd5e1;
+}
+.sel-parcel-header [role="group"] { display: flex; padding: 2px; background: #e2e8f0; border-radius: 8px; }
+.sel-parcel-header button {
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    font-weight: 600;
+    color: #334155;
+    padding: 4px 10px;
+    cursor: pointer;
+}
+.sel-parcel-header button[aria-pressed="true"] { color: white; background: #1d4ed8; }
+.sel-parcel-note { font-size: 0.8rem; color: #475569; line-height: 1.35; margin: 4px 0; }
+.sel-parcel-note summary { color: #1d4ed8; cursor: pointer; }
+@media (pointer: coarse) {
+    .sel-parcel-header button { min-height: 40px; }
+}
 .sel-walk-value {
     cursor: pointer;
     color: #2563eb;
@@ -1995,6 +2052,22 @@ body.is-exporting #saveModal {
 .selection-sheet-chip.hidden { display: none; }
 #selectionSheet .sel-popup-inner {
     padding: 16px 20px calc(16px + env(safe-area-inset-bottom));
+}
+/* The station has no profile strip. Give the figures room while keeping
+   the map legend and the close button reachable. */
+#selectionSheet:has(.sel-station-parcels) {
+    max-height: calc(var(--visual-viewport-height, 100dvh) - 154px);
+}
+@media (max-width: 768px) {
+    #selectionSheet:has(.sel-station-parcels) {
+        max-height: min(calc(var(--visual-viewport-height, 100dvh) * 0.68), calc(100dvh - 116px));
+    }
+}
+#selectionSheet:has(.sel-station-parcels) .popup-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: white;
 }
 #selectionSheet .sel-popup-title { font-size: 1rem; }
 #selectionSheet .sel-popup-details { font-size: 0.9rem; }
@@ -2792,9 +2865,9 @@ body.is-exporting #saveModal {
     .sim-panel-row { padding: 6px 10px; gap: 6px; position: relative; z-index: 1; }
     .sim-panel .sky-strip .time-clock-display { font-size: 1rem; }
     .sim-clock-btn { width: 36px; height: 36px; border-radius: 6px; font-size: 16px; min-width: 36px; }
-    /* The route-colour legend is an editing aid. On a phone it otherwise
-       occupies scarce map space even while the network is only being viewed. */
-    #map:not(.edit-mode) .track-level-legend { display: none; }
+    /* A phone's menu and the structures sheet cover the map controls. */
+    body.sidebar-open .track-level-legend,
+    body.objects-panel-open .track-level-legend { display: none; }
     .selection-sheet-chip {
         top: calc(var(--visual-viewport-top) + 11px + env(safe-area-inset-top, 0px));
         left: calc(172px + env(safe-area-inset-left, 0px));
@@ -2965,6 +3038,10 @@ button.lcd-close:hover:not(:disabled) {
    them earlier in the file the sidebar sat underneath the panel, fully
    hidden.) */
 :root { --objects-panel-width: clamp(320px, 32vw, 460px); }
+body.objects-panel-open #toggleControls.floating {
+    right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 10px);
+}
+#copyCivilObjectsLink[aria-disabled="true"] { color: #64748b; background: transparent; }
 
 /* :not(.collapsed) matters — without it this rule has the same specificity as
    `#controls.collapsed { right: -120vw }` and, being later in the file, would
@@ -2990,45 +3067,71 @@ body.objects-panel-open.sidebar-open .elevation-dock {
     right: calc(var(--objects-panel-width) + 302px);
 }
 
-/* A phone gives the panel the whole screen, so nothing can step aside — the
-   map controls are simply out of the way until it is closed. */
-@media (max-width: 700px) {
-    body.objects-panel-open #controls,
-    body.objects-panel-open .map-action-toolbar,
-    body.objects-panel-open .work-bar { display: none; }
+@media (min-width: 769px) {
+    body.objects-panel-open { --editor-right: var(--objects-panel-width); }
+    body.objects-panel-open.sidebar-open { --editor-right: calc(var(--objects-panel-width) + 290px); }
+    body.work-bar-open.objects-panel-open .work-bar {
+        left: calc((100% - var(--editor-right)) / 2);
+        width: min(760px, calc(100% - var(--editor-right) - 24px));
+        flex-wrap: wrap;
+    }
+    body.objects-panel-open .work-bar-text { flex-basis: 210px; }
+    body.objects-panel-open .work-bar-actions { max-width: 100%; margin-left: auto; }
 }
-
+@media (max-width: 768px) {
+    :root { --objects-panel-width: calc(100vw - 64px - env(safe-area-inset-left, 0px)); }
+    body.objects-panel-open .map-action-toolbar,
+    body.objects-panel-open .sim-panel,
+    body.objects-panel-open .selection-sheet-chip { display: none; }
+    body.objects-panel-open .elevation-dock { right: 8px; }
+}
 
 /* ── Grade view: the legend doubles as the switch between the two ways of
    colouring a route (what carries it / which way it tilts). ─────────────── */
-.track-level-legend-modes {
+.track-level-legend-header, .track-level-legend-modes {
     display: flex;
-    gap: 4px;
-    margin-bottom: 6px;
+    align-items: center;
 }
-.track-level-legend-modes button {
-    flex: 1;
-    padding: 3px 6px;
-    font: inherit;
-    font-size: 0.72rem;
-    border: 1px solid rgba(107, 114, 128, 0.5);
+.track-level-legend-header { justify-content: space-between; gap: 6px; }
+.track-level-legend-modes {
+    background: rgba(226, 232, 240, 0.9);
+    padding: 2px;
+    border-radius: 6px;
+}
+.track-level-legend-header button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 32px;
+    background: transparent;
+    color: #334155;
+    margin: 0;
+    padding: 0;
     border-radius: 5px;
-    /* Its own opaque fill would have read as a solid block inside a
-       see-through panel, which is worse than either being solid. */
-    background: rgba(255, 255, 255, 0.45);
-    color: #374151;
-    cursor: pointer;
 }
-.track-level-legend-modes button:hover { background: rgba(241, 245, 249, 0.85); }
-.track-level-legend-modes button.is-active {
+.track-level-legend-header button:hover:not(:disabled) { background: #fff; }
+.track-level-legend-modes button[aria-pressed="true"],
+.track-level-legend-modes button[aria-pressed="true"]:hover {
+    color: white;
     background: #1d4ed8;
-    border-color: #1d4ed8;
-    color: #fff;
-    font-weight: 600;
+}
+.track-level-legend-header svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+.track-level-legend-toggle[aria-expanded="false"] svg { transform: rotate(180deg); }
+@media (pointer: coarse), (max-width: 768px) {
+    .track-level-legend-header button { width: 42px; height: 42px; }
+    .track-level-legend-flip { min-height: 40px; }
 }
 /* A grade only means "climb" relative to a direction, so the direction is
    stated on the legend and is itself the control that reverses it. */
-.track-level-legend-flip {
+.track-level-legend-flip:not([hidden]) {
     display: block;
     width: 100%;
     margin-bottom: 6px;
@@ -3042,7 +3145,7 @@ body.objects-panel-open.sidebar-open .elevation-dock {
     color: #374151;
     cursor: pointer;
 }
-.track-level-legend-flip:hover {
+.track-level-legend-flip:hover:not(:disabled) {
     background: rgba(238, 242, 247, 0.85);
     border-color: #6b7280;
 }
@@ -3056,7 +3159,7 @@ body.objects-panel-open.sidebar-open .elevation-dock {
         90deg,
         var(--swatch) 0 7px,
         transparent 7px 11px
-    ) !important;
+    );
 }
 
 
@@ -3267,8 +3370,11 @@ body.work-bar-open .time-clock-revenue-hud { display: none; }
 .map-center-target::after { top: 50%; left: -10px; right: -10px; height: 2px; margin-top: -1px; }
 
 @media (max-width: 768px) {
-    /* The bar spans the bottom of a phone screen, where the route legend sits. */
-    body.work-bar-open .track-level-legend { display: none; }
+    body.work-bar-open #map:not(.edit-mode) .track-level-legend { display: none; }
+    #trackLevelKey {
+        max-height: max(64px, calc(100dvh - var(--work-bar-height) - var(--elevation-dock-height, 0px) - 168px));
+        overflow-y: auto;
+    }
     /* The route panel is a bottom sheet here too; the task's own controls are
        in the bar (electrification is the one task that keeps a selection). */
     body.work-bar-open #selectionSheet { display: none; }

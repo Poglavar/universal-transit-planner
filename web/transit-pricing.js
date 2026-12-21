@@ -179,9 +179,9 @@
         },
     ]);
     const FIELD_GROUPS = Object.freeze([
-        { key: 'monorail', title: '🚝 Monorail', fields: MONORAIL_FIELDS },
-        { key: 'g1000', title: '🚊 Uskotračna (1000 mm)', fields: G1000_FIELDS },
-        { key: 'g1435', title: '🚇 Normalna (1435 mm)', fields: G1435_FIELDS },
+        { key: 'monorail', title: '🚝 Jednotračna željeznica', fields: MONORAIL_FIELDS },
+        { key: 'g1000', title: '🚊 1000 mm', fields: G1000_FIELDS },
+        { key: 'g1435', title: '🚇 1435 mm', fields: G1435_FIELDS },
         { key: 'object', title: '🏗️ Po vrsti objekta', fields: OBJECT_FIELDS },
         { key: 'transfer', title: '🔗 Presjedanja', fields: TRANSFER_FIELDS },
     ]);

@@ -27,7 +27,7 @@ false, the interface must hide or mark job metrics unavailable. A provider must
 not return zero to make a feature appear supported.
 
 Every manifest declares all capability flags: `routing`, `terrain`,
-`terrainTiles`, `population`, `jobs`, `referenceTransit`, `referenceRail`,
+`terrainTiles`, `population`, `jobs`, `stationParcels`, `referenceTransit`, `referenceRail`,
 `station3d`, `persistence` and `campaigns`. The last is always `false`.
 `terrainTiles` describes the optional rendered Leaflet overlay and may remain
 false while point/profile/grid terrain is fully available. Enabling a
@@ -49,6 +49,7 @@ surface type, unit and revision used to invalidate saved derived profiles.
 | terrain | metadata, coverage, point, profile, grid and optional tiles |
 | population | aggregate a versioned population surface inside a polygon |
 | jobs/activity | optional aggregate; never inferred from population |
+| stationParcels | `POST /transit/station-parcels` with the selected walking polygon returns distinct owner count, coverage, parcel counts and clipped areas in m². Results are transient and do not affect scoring. |
 | reference transit | GTFS stops, routes and shapes; optional realtime |
 | world | roads, buildings, water and decoration for Station3D |
 | persistence | save, load, list and compare versioned projects |

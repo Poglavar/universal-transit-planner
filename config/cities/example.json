@@ -52,6 +52,7 @@
     "terrainTiles": false,
     "population": false,
     "jobs": false,
+    "stationParcels": false,
     "referenceTransit": false,
     "referenceRail": false,
     "station3d": false,

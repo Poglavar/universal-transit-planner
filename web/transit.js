@@ -151,9 +151,9 @@ const UNDERGROUND_TRACK_CENTER_SPACING_METERS = 13.2;
 const UNDERGROUND_STATION_CORE_HALF_LENGTH_METERS = 30;
 const UNDERGROUND_STATION_FLARE_LENGTH_METERS = 55;
 const GAUGES = {
-    monorail: { label: 'Monorail', icon: '🚝', maxInclinePct: 8, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.monorail, trackWeight: 3 },
-    g1000: { label: ui('Metre gauge (1000 mm)', 'Uskotračna (1000 mm)'), icon: '🚊', maxInclinePct: 6, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.g1000, trackWeight: 4 },
-    g1435: { label: ui('Standard gauge (1435 mm)', 'Normalna (1435 mm)'), icon: '🚇', maxInclinePct: 4, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.g1435, trackWeight: 5 },
+    monorail: { label: ui('Monorail', 'Jednotračna željeznica'), icon: '🚝', maxInclinePct: 8, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.monorail, trackWeight: 3 },
+    g1000: { label: '1000 mm', icon: '🚊', maxInclinePct: 6, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.g1000, trackWeight: 4 },
+    g1435: { label: '1435 mm', icon: '🚇', maxInclinePct: 4, minCurveRadiusM: TrackCurve.MIN_CURVE_RADIUS_M.g1435, trackWeight: 5 },
 };
 const TRACK_LEVEL_LABELS = {
     '-1': ui('underground', 'podzemno'),
@@ -612,6 +612,21 @@ let sidebarActiveTab = 'tracks';
 let sidebarHighlightLayer = null;
 let sidebarSelectedId = null; // { type: 'track'|'line', id }
 const selectionSheet = document.getElementById('selectionSheet');
+const stationParcels = CAPABILITIES.stationParcels && window.__stationParcels.createInspector({
+    request: (polygon, signal) => fetchJson(apiEndpoint('/transit/station-parcels'), { polygon }, { signal }),
+    update: updateStationParcelRows,
+});
+let parcelMode = 'count';
+
+function stationParcelMarkup(station) {
+    return window.__stationParcels.markup(stationParcels.read(station.catchmentPolygon), parcelMode, ui, formatNumber);
+}
+
+function updateStationParcelRows() {
+    const host = selectionSheet.querySelector('.sel-station-parcels');
+    if (!host || selectedObject?.type !== 'station' || selectionSheetCollapsed) return;
+    window.__domPatch.patchChildren(host, stationParcelMarkup(selectedObject.ref));
+}
 const railConnectionChoiceModal = document.getElementById('railConnectionChoiceModal');
 const railConnectionChoices = document.getElementById('railConnectionChoices');
 // Collapsed state: the sheet shrinks to a corner chip so the map and the
@@ -780,6 +795,8 @@ function syncSidebarDom() {
 }
 
 function setSidebarOpen(open) {
+    // The phone menu fills the viewport. Leave the editor open beneath it.
+    if (open && mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
     sidebarOpen = open;
     // On mobile, opening the sidebar dismisses ordinary object details so the
     // two stacked panels do not fight for space. The exclusive edit mode keeps
@@ -789,6 +806,7 @@ function setSidebarOpen(open) {
         closeSelectionDisplay();
     }
     syncSidebarDom();
+    syncViewportChrome();
 }
 
 function closeSidebarOnMobile() {
@@ -807,7 +825,7 @@ function hideMapLoader() {
 function syncSidebarForViewport(force = false) {
     const isMobileSidebar = mobileSidebarMedia.matches;
     if (force || isMobileSidebar !== wasMobileSidebar) {
-        sidebarOpen = !isMobileSidebar;
+        sidebarOpen = !isMobileSidebar && !isCivilObjectsPanelOpen();
         wasMobileSidebar = isMobileSidebar;
     }
     syncSidebarDom();
@@ -2575,6 +2593,11 @@ let editProfileVisible = true;
 function refreshTrackViews(track) {
     if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
     else if (elevationDockTargetTrack() === track) updateElevationDock();
+    // A linked bill can open before terrain arrives. Replace coarse rows when
+    // the profile settles, without interrupting a price being typed.
+    if (isCivilObjectsPanelOpen() && !document.querySelector('.civil-objects-cost-input')) {
+        renderCivilObjectsPanel();
+    }
 }
 
 function elevationDockTargetTrack() {
@@ -3347,6 +3370,7 @@ function updateElevationDock() {
     // it is recomputed after the strip has appeared or gone.
     queueMicrotask(syncViewportChrome);
     const track = elevationDockTargetTrack();
+    if (track && isCivilObjectsPanelOpen()) syncCivilObjectsLink();
     const editable = currentMode === 'edit';
     dock.classList.toggle('is-editable', editable);
     const editHeightsBtn = dock.querySelector('.elevation-dock-edit');
@@ -3624,8 +3648,8 @@ function collectProjectCivilObjects() {
     }));
 }
 
-function civilObjectsEntries() {
-    return collectProjectCivilObjects().map((entry) => ({
+function civilObjectsEntries(tracks) {
+    return tracks.map((entry) => ({
         label: entry.label,
         gaugeLabel: `${GAUGES[entry.gauge].icon} ${GAUGES[entry.gauge].label}`,
         lengthM: entry.lengthM,
@@ -3672,7 +3696,7 @@ function renderCivilObjectsPanel() {
     if (!content || !window.__civilObjectsView) return;
     const overrides = currentObjectCostOverrides();
     const detailed = collectProjectCivilObjects();
-    const entries = civilObjectsEntries();
+    const entries = civilObjectsEntries(detailed);
     const transfers = civilObjectsTransferEntry(overrides);
     if (transfers) entries.push(transfers);
     // Same index space as the rendered sections, so data-entry resolves; the
@@ -3732,6 +3756,22 @@ function clearCivilObjectLocate() {
     civilObjectLocateLayer = null;
 }
 
+// On desktop the list and the profile can cover most of the viewport.
+// Centre the linked track and highlighted rows in the remaining map.
+function fitCivilObjectBounds(bounds, animate) {
+    const size = map.getSize();
+    const dock = document.getElementById('elevationDock');
+    const side = sidebarOpen ? controlsDiv : document.getElementById('civilObjectsPanel');
+    const right = mobileSidebarMedia.matches ? 0 : size.x - side.getBoundingClientRect().left;
+    const bottom = dock.classList.contains('hidden') ? 0 : size.y - dock.getBoundingClientRect().top;
+    map.fitBounds(bounds, {
+        paddingTopLeft: [32, 54],
+        paddingBottomRight: [Math.min(size.x - 100, right + 32), Math.min(size.y - 100, bottom + 32)],
+        maxZoom: 16,
+        animate,
+    });
+}
+
 // Put the map on one structure and blink it. A pan alone leaves you hunting for
 // which of several viaducts you clicked.
 function showCivilObjectOnMap(entryIndex, objectIndex) {
@@ -3743,14 +3783,7 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
 
     clearCivilObjectLocate();
     const bounds = L.latLngBounds(latlngs.map(point => L.latLng(point[0], point[1])));
-    map.fitBounds(bounds, {
-        // Leave room for the panel: fitting to the full viewport would centre
-        // the structure underneath it.
-        paddingTopLeft: [40, 40],
-        paddingBottomRight: [document.body.classList.contains('objects-panel-open') ? 40 : 40, 40],
-        maxZoom: 16,
-        animate: true,
-    });
+    fitCivilObjectBounds(bounds, true);
     civilObjectLocateLayer = L.polyline(latlngs, {
         pane: TRACK_LEVEL_PANE,
         color: '#f59e0b',
@@ -3789,12 +3822,18 @@ function openCivilObjectsPanel() {
     renderCivilObjectsPanel();
     panel.classList.remove('hidden');
     document.body.classList.add('objects-panel-open');
+    document.querySelector('.elevation-dock-objects').setAttribute('aria-expanded', 'true');
+    syncCivilObjectsLink();
+    syncViewportChrome();
 }
 
 function closeCivilObjectsPanel() {
     const panel = document.getElementById('civilObjectsPanel');
     if (panel) panel.classList.add('hidden');
     document.body.classList.remove('objects-panel-open');
+    document.querySelector('.elevation-dock-objects').setAttribute('aria-expanded', 'false');
+    syncCivilObjectsLink();
+    syncViewportChrome();
     clearCivilObjectLocate();
 }
 
@@ -4100,56 +4139,55 @@ function getTrackLevelColor(level) {
     return `rgb(${r}, ${g}, ${b})`;
 }
 
-let trackLevelLegendContainer = null;
+const trackLevelLegend = document.getElementById('trackLevelLegend');
 
-// The legend is also the switch: the two vocabularies are alternatives, so one
-// control both says which one is showing and changes it.
+function setTrackLegendExpanded(expanded) {
+    const button = trackLevelLegend.querySelector('.track-level-legend-toggle');
+    button.setAttribute('aria-expanded', String(expanded));
+    button.title = expanded ? ui('Hide legend', 'Sakrij legendu') : ui('Show legend', 'Prikaži legendu');
+    button.setAttribute('aria-label', button.title);
+    document.getElementById('trackLevelKey').hidden = !expanded;
+}
+
 function renderTrackLevelLegend() {
-    const container = trackLevelLegendContainer;
-    if (!container) return;
     const gradeMode = trackDisplayMode === 'grade';
     const maxPct = GAUGES[normalizeGauge(project.tracks?.[0]?.gauge)].maxInclinePct;
-    const gradeApi = window.__gradeView;
+    const { bandColor, GRADE_BANDS } = window.__gradeView;
+    // Keep the controls in place: a keyboard user's focus and the disclosure
+    // survive changing the colours or reversing the direction.
+    for (const button of trackLevelLegend.querySelectorAll('[data-mode]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.mode === trackDisplayMode));
+    }
+    const direction = trackLevelLegend.querySelector('[data-flip]');
+    direction.hidden = !gradeMode;
+    direction.textContent = '⇄ ' + (gradeViewFlipped
+        ? ui('Towards km 0+000', 'Prema km 0+000')
+        : ui('Increasing chainage', 'U smjeru rasta kilometraže'));
 
-    // One user-facing vertical vocabulary: underground / surface / elevated
-    // by depth. Usjek/nasip are solver cost details, not display states.
-    const structureRows = [
-        { label: 'tunel', color: REGIME_MAP_COLORS.tunnel },
-        { label: 'na terenu', color: REGIME_MAP_COLORS['at-grade'] },
-        { label: 'vijadukt', color: REGIME_MAP_COLORS.viaduct },
+    // Sample the same colour ramp and ruling grade as the map.
+    const rows = gradeMode ? [
+        [ui(`Uphill over ${maxPct}%`, `Uspon preko ${maxPct}%`), bandColor(GRADE_BANDS + 1, maxPct), true],
+        [ui(`Uphill up to ${maxPct}%`, `Uspon do ${maxPct}%`), bandColor(GRADE_BANDS, maxPct)],
+        [ui('Gentle climb', 'Blagi uspon'), bandColor(2, maxPct)],
+        [ui('Level', 'Ravno'), bandColor(0, maxPct)],
+        [ui('Gentle descent', 'Blagi pad'), bandColor(-2, maxPct)],
+        [ui(`Downhill up to ${maxPct}%`, `Pad do ${maxPct}%`), bandColor(-GRADE_BANDS, maxPct)],
+        [ui(`Downhill over ${maxPct}%`, `Pad preko ${maxPct}%`), bandColor(-(GRADE_BANDS + 1), maxPct), true],
+    ] : [
+        [ui('Tunnel', 'Tunel'), REGIME_MAP_COLORS.tunnel],
+        [ui('At grade', 'Na terenu'), REGIME_MAP_COLORS['at-grade']],
+        [ui('Viaduct', 'Vijadukt'), REGIME_MAP_COLORS.viaduct],
     ];
-    // Sampled off the real ramp so the swatches cannot drift from the route.
-    const gradeRows = [
-        { label: `uspon preko ${maxPct}%`, color: gradeApi.bandColor(gradeApi.GRADE_BANDS + 1, maxPct), over: true },
-        { label: `uspon (do ${maxPct}%)`, color: gradeApi.bandColor(gradeApi.GRADE_BANDS, maxPct) },
-        { label: 'blagi uspon', color: gradeApi.bandColor(2, maxPct) },
-        { label: 'ravno', color: gradeApi.bandColor(0, maxPct) },
-        { label: 'blagi pad', color: gradeApi.bandColor(-2, maxPct) },
-        { label: `pad (do ${maxPct}%)`, color: gradeApi.bandColor(-gradeApi.GRADE_BANDS, maxPct) },
-        { label: `pad preko ${maxPct}%`, color: gradeApi.bandColor(-(gradeApi.GRADE_BANDS + 1), maxPct), over: true },
-    ];
-    const rows = gradeMode ? gradeRows : structureRows;
-
-    const direction = gradeMode
-        ? `<button type="button" class="track-level-legend-flip" data-flip
-               title="Promijeni smjer čitanja">⇄ ${gradeViewFlipped
-                   ? 'prema km 0+000' : 'u smjeru rasta kilometraže'}</button>`
-        : '';
-
-    container.innerHTML = `
-        <div class="track-level-legend-modes" role="group" aria-label="Prikaz trase">
-            <button type="button" data-mode="structure"
-                class="${gradeMode ? '' : 'is-active'}">Građevine</button>
-            <button type="button" data-mode="grade"
-                class="${gradeMode ? 'is-active' : ''}">Nagib</button>
-        </div>
-        ${direction}
-        ${rows.map(row => `
-            <div class="track-level-legend-row">
-                <span class="track-level-legend-swatch${row.over ? ' is-over-limit' : ''}"
-                    style="--swatch:${row.color}; background:${row.color}"></span>
-                <span>${escapeHtml(row.label)}</span>
-            </div>`).join('')}`;
+    trackLevelLegend.querySelector('.track-level-legend-rows').replaceChildren(...rows.map(([label, color, over]) => {
+        const row = document.createElement('div');
+        row.className = 'track-level-legend-row';
+        const swatch = document.createElement('span');
+        swatch.className = 'track-level-legend-swatch';
+        swatch.classList.toggle('is-over-limit', Boolean(over));
+        swatch.style.setProperty('--swatch', color);
+        row.append(swatch, label);
+        return row;
+    }));
 }
 
 function setTrackDisplayMode(mode) {
@@ -4170,10 +4208,15 @@ function setGradeViewFlipped(flipped) {
 function addTrackLevelLegend() {
     const legend = L.control({ position: 'bottomleft' });
     legend.onAdd = () => {
-        const container = L.DomUtil.create('div', 'track-level-legend');
-        trackLevelLegendContainer = container;
+        const container = trackLevelLegend;
+        setTrackLegendExpanded(true);
         renderTrackLevelLegend();
         container.addEventListener('click', (event) => {
+            const toggle = event.target.closest('.track-level-legend-toggle');
+            if (toggle) {
+                setTrackLegendExpanded(toggle.getAttribute('aria-expanded') !== 'true');
+                return;
+            }
             const modeButton = event.target.closest('[data-mode]');
             if (modeButton) { setTrackDisplayMode(modeButton.dataset.mode); return; }
             if (event.target.closest('[data-flip]')) setGradeViewFlipped(!gradeViewFlipped);
@@ -5702,15 +5745,15 @@ function formatNumber(n) {
 }
 
 function formatCost(eur) {
-    if (eur >= 1_000_000_000) return `${(eur / 1_000_000_000).toFixed(2)} ${ui('B', 'mlrd')} EUR`;
-    if (eur >= 1_000_000) return `${(eur / 1_000_000).toFixed(1)} ${ui('M', 'mil.')} EUR`;
+    if (eur >= 1_000_000_000) return `${I18N.formatDecimal(eur / 1_000_000_000, 2)} ${ui('B', 'mlrd')} EUR`;
+    if (eur >= 1_000_000) return `${I18N.formatDecimal(eur / 1_000_000, 1)} ${ui('M', 'mil.')} EUR`;
     return `${formatNumber(eur)} EUR`;
 }
 
 function formatDistanceMeters(distanceMeters) {
     if (distanceMeters >= 1000) {
         const kilometers = distanceMeters / 1000;
-        return `${kilometers.toFixed(kilometers >= 10 ? 0 : 1)} km`;
+        return `${I18N.formatDecimal(kilometers, kilometers >= 10 ? 0 : 1)} km`;
     }
 
     return `${formatNumber(distanceMeters)} m`;
@@ -10321,6 +10364,7 @@ async function refreshTrackStationCatchments(track) {
             station.catchmentPopulation = 0;
             station.catchmentJobs = 0;
         }
+        if (selectedObject?.ref === station) refreshSelectedObjectDetails();
     }
     updateProjectSummary();
 }
@@ -10511,7 +10555,7 @@ function trackElectrificationSummary(track) {
 
 function formatTrackElectrificationLength(lengthM) {
     const km = Math.max(0, Number(lengthM) || 0) / 1000;
-    return `${km < 10 ? km.toFixed(2) : km.toFixed(1)} km`;
+    return `${I18N.formatDecimal(km, km < 10 ? 2 : 1)} km`;
 }
 
 // The network's default stands in for a route with no electrification of its
@@ -10758,7 +10802,7 @@ function buildSelectionHTML(type, ref) {
         // updateElevationDock) — the sheet keeps only the one-line summary + any warning.
         detailsHTML = `
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeName}</span></div>
-            <div class="sel-row"><span class="sel-label">Duljina:</span><span class="sel-value">${track.lengthKm.toFixed(1)} km</span></div>
+            <div class="sel-row"><span class="sel-label">Duljina:</span><span class="sel-value">${I18N.formatDecimal(track.lengthKm, 1)} km</span></div>
             <div class="sel-row"><span class="sel-label">Cijena:</span><span class="sel-value">${formatCost(track.cost)}</span></div>
             <div class="sel-row"><span class="sel-label">Stanica:</span><span class="sel-value">${stationCount}</span></div>
             <div class="sel-row"><span class="sel-label">Linije:</span><span class="sel-value">${linesLabel}</span></div>
@@ -10807,7 +10851,7 @@ function buildSelectionHTML(type, ref) {
         const lineLengthKm = getLineLengthKm(line);
         detailsHTML = `
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeName}</span></div>
-            <div class="sel-row"><span class="sel-label">Duljina rute:</span><span class="sel-value">${lineLengthKm.toFixed(1)} km</span></div>
+            <div class="sel-row"><span class="sel-label">Duljina rute:</span><span class="sel-value">${I18N.formatDecimal(lineLengthKm, 1)} km</span></div>
             <div class="sel-row"><span class="sel-label">Brzina:</span><span class="sel-value">${LINE_SPEED_KMH[lineGauge]} km/h</span></div>
             <div class="sel-row"><span class="sel-label">Kapacitet vlaka:</span><span class="sel-value">${TRAIN_CAPACITY[lineGauge]} put.</span></div>
             <div class="sel-row"><span class="sel-label">Remiza:</span><span class="sel-value">${depotStation
@@ -10832,7 +10876,7 @@ function buildSelectionHTML(type, ref) {
             : '—';
         const stationLevel = getStationLevel(station);
         const trackLabel = track ? `<span class="sel-link" data-link-type="track" data-link-id="${track.id}">Trasa ${track.id}</span> (${GAUGES[normalizeGauge(track.gauge)].label}, ${TRACK_LEVEL_LABELS[stationLevel]})` : '—';
-        const typeLabel = getStationTypeLabel(station);
+        const typeLabel = station.stationType === 'depot' ? ui('Depot', 'Remiza') : ui('Station', 'Stanica');
         const waitingCount = station.waitingCount || 0;
         const servedCount = station.servedCount || 0;
         titleText = getStationDisplayName(station);
@@ -10904,6 +10948,8 @@ function buildSelectionHTML(type, ref) {
                 <div class="sel-walk-picker hidden">${walkPickerHTML}</div>
                 <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${formatNumber(station.catchmentPopulation)}</span></div>
                 <div class="sel-row"><span class="sel-label">Radnih mjesta:</span><span class="sel-value sel-jobs-value">${formatNumber(station.catchmentJobs)}</span></div>
+                ${stationParcels && station.walkMinutes > 0
+                    ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(station)}</div>` : ''}
             </div>
             <div class="sel-row"><span class="sel-label">Čeka:</span><span class="sel-value">${formatNumber(waitingCount)}</span></div>
             <div class="sel-row"><span class="sel-label">Opslužen:</span><span class="sel-value">${formatNumber(servedCount)}</span></div>
@@ -10930,7 +10976,7 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row"><span class="sel-label">Kapacitet:</span><span class="sel-value">${capacity} putnika</span></div>
             <div class="sel-row"><span class="sel-label">Putnika:</span><span class="sel-value">${train.totalPassengers || 0}</span></div>
             <div class="sel-row"><span class="sel-label">Vlakova na liniji:</span><span class="sel-value">${trainCount}</span></div>
-            <div class="sel-row"><span class="sel-label">Duljina rute:</span><span class="sel-value">${getLineLengthKm(line).toFixed(1)} km</span></div>
+            <div class="sel-row"><span class="sel-label">Duljina rute:</span><span class="sel-value">${I18N.formatDecimal(getLineLengthKm(line), 1)} km</span></div>
         `;
         // Cab view is available for both surface tram routes and underground
         // planner lines; Station3D chooses the matching scene path at open time.
@@ -11069,7 +11115,11 @@ function attachSelectionHandlers(root) {
         const btn = e.target.closest('button');
         if (!btn) return;
 
-        if (btn.classList.contains('sel-popup-btn-edit-track')) {
+        if (btn.dataset.parcelMode) {
+            parcelMode = btn.dataset.parcelMode;
+            updateStationParcelRows();
+            root.querySelector(`[data-parcel-mode="${parcelMode}"]`)?.focus({ preventScroll: true });
+        } else if (btn.classList.contains('sel-popup-btn-edit-track')) {
             if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
             enterEditMode({ focusTrack: selectedObject.ref });
         } else if (btn.classList.contains('sel-popup-btn-extend')) {
@@ -11218,7 +11268,7 @@ function refreshSelectedTrainPopup(train, line) {
         <div class="sel-row"><span class="sel-label">Kapacitet:</span><span class="sel-value">${capacity} putnika</span></div>
         <div class="sel-row"><span class="sel-label">Putnika:</span><span class="sel-value">${onboard}</span></div>
         <div class="sel-row"><span class="sel-label">Vlakova na liniji:</span><span class="sel-value">${trainCount}</span></div>
-        <div class="sel-row"><span class="sel-label">Duljina rute:</span><span class="sel-value">${getLineLengthKm(line).toFixed(1)} km</span></div>
+        <div class="sel-row"><span class="sel-label">Duljina rute:</span><span class="sel-value">${I18N.formatDecimal(getLineLengthKm(line), 1)} km</span></div>
     `;
 }
 
@@ -11238,14 +11288,8 @@ function updateSelectionSheetChip() {
 }
 
 function renderSelectionSheet() {
-    if (currentMode === 'edit') {
-        selectionSheet.classList.add('hidden');
-        selectionSheet.innerHTML = '';
-        updateSelectionSheetChip();
-        updateElevationDock();
-        return;
-    }
-    if (!selectedObject) {
+    if (currentMode === 'edit' || !selectedObject) {
+        if (stationParcels) stationParcels.select(null);
         selectionSheet.classList.add('hidden');
         selectionSheet.innerHTML = '';
         updateSelectionSheetChip();
@@ -11256,6 +11300,10 @@ function renderSelectionSheet() {
     if (selectionKey !== lastSelectionSheetKey) {
         lastSelectionSheetKey = selectionKey;
         selectionSheetCollapsed = false;
+    }
+    if (stationParcels) {
+        const station = !selectionSheetCollapsed && selectedObject.type === 'station' ? selectedObject.ref : null;
+        stationParcels.select(station?.walkMinutes > 0 ? station.catchmentPolygon : null);
     }
     // Only what changed is replaced: the panel is drawn again whenever the
     // selected route's data arrives, and a whole new panel swallowed a click on
@@ -11274,6 +11322,7 @@ function renderSelectionSheet() {
 // Edit mode owns the map toolbar and intentionally keeps the ordinary
 // inspection sheet hidden until editing ends.
 function closeSelectionDisplay() {
+    if (stationParcels) stationParcels.select(null);
     if (currentMode === 'edit') return;
     selectionSheet.classList.add('hidden');
     selectionSheet.innerHTML = '';
@@ -14014,7 +14063,7 @@ function mergeExtensionIntoTrack(drawnLatlngs) {
 
     // Refresh track geometry, layers, and all derived data
     afterTrackGeometryChange(track);
-    setStatusMessage(`Trasa produžena: ${track.lengthKm.toFixed(1)} km`);
+    setStatusMessage(`Trasa produžena: ${I18N.formatDecimal(track.lengthKm, 1)} km`);
 }
 
 function queueReferenceConnectionIntent(track, endpoint, targetSnap, pointBeforeJunction) {
@@ -14068,7 +14117,7 @@ function finishCurrentTrack() {
         mergeExtensionIntoTrack(latlngs);
         pushNetworkCommit(networkBefore, I18N.t('stepExtendTrack'));
         endDrawingSession(extended);
-        setStatusMessage(`Trasa produžena: ${extended.lengthKm.toFixed(1)} km`);
+        setStatusMessage(`Trasa produžena: ${I18N.formatDecimal(extended.lengthKm, 1)} km`);
         return;
     }
 
@@ -14088,8 +14137,8 @@ function finishCurrentTrack() {
 
     endDrawingSession(track);
     setStatusMessage(hasStartJunction
-        ? `Trasa spojena skretnicom: ${track.lengthKm.toFixed(1)} km`
-        : `Trasa dodana: ${track.lengthKm.toFixed(1)} km`);
+        ? `Trasa spojena skretnicom: ${I18N.formatDecimal(track.lengthKm, 1)} km`
+        : `Trasa dodana: ${I18N.formatDecimal(track.lengthKm, 1)} km`);
     updateTracksListUI();
     updateProjectSummary();
 }
@@ -14206,7 +14255,7 @@ function finishCurrentTrackWithJunction(endTrackId) {
     if (brokenLine) {
         setStatusMessage(`Upozorenje: ${brokenLine} možda ima prekinutu vezu. Provjerite stanke.`, true);
     } else {
-        setStatusMessage(`Trasa spojena skretnicom: ${track.lengthKm.toFixed(1)} km`);
+        setStatusMessage(`Trasa spojena skretnicom: ${I18N.formatDecimal(track.lengthKm, 1)} km`);
     }
     updateTracksListUI();
     updateProjectSummary();
@@ -14812,7 +14861,7 @@ function updateTracksListUI() {
         return `<div class="line-item${isActive ? ' active' : ''}" data-track-id="${track.id}">
             <div class="line-item-info">
                 <span class="line-item-type"><span class="line-item-swatch" style="background:#6b7280"></span>${trackLabel} · ${typeName}</span>
-                <span class="line-item-meta">${track.lengthKm.toFixed(1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}</span>
+                <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}</span>
             </div>
             <button class="delete-btn" data-del-track-id="${track.id}">&#10005;</button>
         </div>`;
@@ -14985,7 +15034,7 @@ function updateProjectSummary() {
     const transferLinkCost = project.transferLinks.reduce((sum, l) => sum + (l.cost || 0), 0);
     const totalCost = trackCost + stationCost + transferLinkCost;
 
-    document.getElementById('sumLength').textContent = `${totalLength.toFixed(1)} km`;
+    document.getElementById('sumLength').textContent = `${I18N.formatDecimal(totalLength, 1)} km`;
     document.getElementById('sumCost').textContent = formatCost(totalCost);
     document.getElementById('sumStations').textContent = String(project.stations.length);
 
@@ -15141,6 +15190,7 @@ function updateShareActionAvailability() {
     if (exportProjectBtn) exportProjectBtn.disabled = !project.tracks.length;
     if (openUgtBtn) openUgtBtn.disabled = !project.tracks.length;
     const hasSavedProject = Boolean(savedProjectId);
+    if (isCivilObjectsPanelOpen()) syncCivilObjectsLink();
     discardChangesBtn.classList.toggle('hidden', !projectDirty);
     [downloadScreenshotBtn, copyScreenshotBtn].forEach(button => {
         button.disabled = !hasSavedProject;
@@ -15326,6 +15376,26 @@ function getShareProjectUrl() {
     url.searchParams.set('project', savedProjectId);
     url.searchParams.set('lang', UI_LANGUAGE);
     return url.toString();
+}
+
+// Saved tracks keep their array order, but get new runtime IDs when loaded.
+// The one-based position is both the link target and the displayed track number on reload.
+function syncCivilObjectsLink() {
+    const url = new URL(window.location.href);
+    const open = isCivilObjectsPanelOpen();
+    const available = Boolean(savedProjectId && !projectDirty && project.tracks.length);
+    const button = document.getElementById('copyCivilObjectsLink');
+    button.setAttribute('aria-disabled', String(!available));
+    button.title = available ? button.getAttribute('aria-label')
+        : ui('Save the project before sharing.', 'Spremite projekt prije dijeljenja.');
+    if (open && available) {
+        const number = project.tracks.indexOf(elevationDockTargetTrack()) + 1;
+        // The bill stays open when the profile is hidden. Keep its last track.
+        url.searchParams.set('structures', number || url.searchParams.get('structures') || 1);
+    } else {
+        url.searchParams.delete('structures');
+    }
+    if (url.href !== window.location.href) history.replaceState(history.state, '', url);
 }
 
 function closeSharePopup() {
@@ -15748,6 +15818,7 @@ modalConfirm.onclick = async () => {
         syncMapActionButtons();
         updateLeaderboardNavLink();
         history.replaceState(null, '', preserveWorldParams(`?project=${encodeURIComponent(result.id)}`));
+        if (isCivilObjectsPanelOpen()) syncCivilObjectsLink();
         const connectionResult = await persistPendingRailConnections(result.id);
         const metricsPending = result.metrics_status === 'pending' || result.metrics_status === 'processing';
         const savedMessage = metricsPending
@@ -15800,22 +15871,47 @@ shareBtn.onclick = () => {
     toggleSharePopup();
 };
 
-copyShareLinkBtn.onclick = async () => {
-    const shareUrl = shareLinkInput.value;
+async function copyProjectLink(url) {
     try {
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            await navigator.clipboard.writeText(shareUrl);
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(url);
         } else {
-            shareLinkInput.focus();
-            shareLinkInput.select();
-            document.execCommand('copy');
+            // The regular share input can be hidden behind the structures panel.
+            const input = document.createElement('input');
+            input.className = 'civil-objects-sr-only';
+            input.value = url;
+            const focused = document.activeElement;
+            document.body.append(input);
+            try {
+                input.select();
+                if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+            } finally {
+                input.remove();
+                focused?.focus();
+            }
         }
-        closeSharePopup();
         setStatusMessage('Link kopiran u međuspremnik.');
+        return true;
     } catch (error) {
         console.error(error);
         setStatusMessage('Kopiranje linka nije uspjelo.', true);
+        return false;
     }
+}
+
+copyShareLinkBtn.onclick = async () => {
+    if (await copyProjectLink(shareLinkInput.value)) closeSharePopup();
+};
+
+document.getElementById('copyCivilObjectsLink').onclick = () => {
+    if (!savedProjectId || projectDirty || !project.tracks.length) {
+        setStatusMessage(ui('Save the project before sharing.', 'Spremite projekt prije dijeljenja.'));
+        return;
+    }
+    const url = new URL(getShareProjectUrl());
+    syncCivilObjectsLink();
+    url.searchParams.set('structures', new URLSearchParams(location.search).get('structures') || '1');
+    return copyProjectLink(url.href);
 };
 
 downloadScreenshotBtn.onclick = () => runShareImageAction(
@@ -16068,6 +16164,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
                         map.removeLayer(station.catchmentLayer);
                     }
                     station.catchmentLayer = createStationCatchmentLayer(derivedData.catchmentPolygon);
+                    if (selectedObject?.ref === station) refreshSelectedObjectDetails();
                 })());
             }
         }
@@ -16310,11 +16407,14 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         saveBtn.disabled = true;
         syncMapActionButtons();
 
+        renderTrackLevelLegend();
         // Fit map to project bounds
         if (project.tracks.length > 0) {
             const allPoints = project.tracks.flatMap(t => t.latlngs);
             const bounds = L.latLngBounds(allPoints);
-            map.fitBounds(bounds, { padding: [50, 50] });
+            // Finish this fit synchronously for a structures link. Otherwise
+            // Leaflet's pending zoom can overwrite the focused profile fit.
+            map.fitBounds(bounds, { padding: [50, 50], ...(urlParams.has('structures') ? { animate: false } : {}) });
         }
 
         if (options.imported) {
@@ -16353,6 +16453,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         } else {
             setStatusMessage(`Projekt "${escapeHtml(saved.author_name)}" učitan.`);
         }
+        return true;
     } catch (err) {
         console.error(err);
         setStatusMessage(err.message, true);
@@ -16468,7 +16569,7 @@ const initialProjectLoadPromise = (async () => {
 })();
 
 (async () => {
-    await initialProjectLoadPromise;
+    const loaded = await initialProjectLoadPromise;
     // The reader chose the map on the loading screen while the project loaded;
     // starting the linked 3D world now would take a fresh open intent of its own.
     if (station3DDeepLinkCancelled) return;
@@ -16557,7 +16658,20 @@ const initialProjectLoadPromise = (async () => {
     }
     // A plain ?project= link lands on the 2D map: every 3D deep link returned
     // above, so whoever gets here can be told how to ride what just loaded.
-    if (loadProjectId) showPlannerCabHint();
+    const structures = urlParams.get('structures');
+    const track = loaded && CAPABILITIES.terrain && /^[1-9]\d*$/.test(structures)
+        && project.tracks[Number(structures) - 1];
+    if (track) {
+        startHeightEditing(track);
+        openCivilObjectsPanel();
+        requestAnimationFrame(() => {
+            if (isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
+                fitCivilObjectBounds(L.latLngBounds(track.latlngs), false);
+            }
+        });
+    } else if (loadProjectId) {
+        showPlannerCabHint();
+    }
 })();
 
 updateShareActionAvailability();
