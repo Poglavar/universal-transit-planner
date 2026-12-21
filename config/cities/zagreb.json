@@ -142,6 +142,7 @@
       "localBird": null,
       "buildings": "mesh",
       "buildingEndpoint": "buildings-mesh",
+      "buildingMeshFormat": "indexed-v1",
       "farBuildingEndpoint": "buildings-render",
       "farBuildings": true,
       "decorEnabled": false,

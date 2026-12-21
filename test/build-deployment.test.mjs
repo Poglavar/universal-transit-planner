@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 const run = promisify(execFile);
 
@@ -77,7 +78,14 @@ test('Zagreb deployment build emits branded metadata and isolated asset base', a
         assert.match(deployment, /"apiBaseUrl": "\/prijevoz\/api"/);
         assert.match(deployment, /"externalExplorerBaseUrl": "\/sloboda\/"/);
         assert.match(cityConfig, /"logoUrl": "city-pack\/zagreb-prijevoz-logo\.svg"/);
+        const window = {};
+        runInNewContext(cityConfig, { window });
+        const profile = window.__TRANSIT_CITY_CONFIG__.station3d.worldProfile;
+        assert.equal(profile.buildings, 'mesh');
+        assert.equal(profile.buildingEndpoint, 'buildings-mesh');
+        assert.equal(profile.buildingMeshFormat, 'indexed-v1');
         await Promise.all([
+            access(join(output, 'vendor/station3d/building-mesh-worker.js')),
             access(join(output, 'objekti.html')),
             access(join(output, 'objekti.js')),
             access(join(output, 'objekti.css')),
