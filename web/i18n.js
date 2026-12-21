@@ -745,10 +745,13 @@
             <p>Kada je spremanje dostupno, spremite prijedlog, usporedite ga na ljestvici i podijelite izravnu poveznicu ili snimku zaslona.</p>
         </section>`;
 
-    const ENGLISH_LEADERBOARD_NOTE = `Click a column heading to sort; click it again to reverse the order.
+    const ENGLISH_LEADERBOARD_NOTE = `Click a column heading to sort and click again to reverse the order.
         Lower cost metrics rank better, while popularity is the difference between positive and negative votes.
         Click a row to open the project on the map. Download ZIP exports tracks and stations as 3D GeoJSON,
-        with service lines and connections as JSON.`;
+        with service lines and connections as JSON.
+        The leaderboard shows resident and job counts from each project's last calculation.
+        Walking times can vary by project. Catchment on the map uses the latest estimates and the selected walking time,
+        so the counts may differ. Both views count overlaps only once.`;
 
     function normalizeLanguage(value) {
         const language = String(value || '').trim().toLowerCase().split('-')[0];

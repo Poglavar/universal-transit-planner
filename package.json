@@ -1,6 +1,6 @@
 {
   "name": "universal-transit-planner",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "private": true,
   "description": "Terrain-aware transit network design and scenario planning for any city.",
   "license": "MIT",
