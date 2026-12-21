@@ -27,22 +27,48 @@
             return value;
         }
 
+        async function readPages(path) {
+            const all = [];
+            for (let offset = 0; offset <= maxOffset; offset += pageLimit) {
+                const page = await readList(base + '/transit/' + path + '&limit=' + pageLimit + '&offset=' + offset);
+                all.push(...page);
+                if (page.length < pageLimit) return all;
+            }
+            throw new Error('Transit list exceeds the supported pagination range.');
+        }
+
+        // Submitted proposals are immutable. Reuse each compact bill across
+        // edits, sort changes and tab visits. Failed batches remain retryable.
+        const bills = new Map();
+        const pending = new Map();
+        async function fetchQuantities(projects) {
+            const ids = [...new Set(projects.map(row => Number(row.id)))];
+            for (let i = 0; i < ids.length; i += pageLimit) {
+                const batch = ids.slice(i, i + pageLimit);
+                const missing = batch.filter(id => !bills.has(id) && !pending.has(id));
+                if (missing.length) {
+                    const load = readList(base + '/transit/leaderboard-pricing?ids=' + missing.join(','))
+                        .then(rows => {
+                            for (const { id, items } of rows) {
+                                if (Array.isArray(items) && items.length) bills.set(Number(id), items);
+                            }
+                            if (missing.some(id => !bills.has(id))) throw new Error('Incomplete bill');
+                        }).finally(() => missing.forEach(id => pending.delete(id)));
+                    missing.forEach(id => pending.set(id, load));
+                }
+                await Promise.all(batch.map(id => pending.get(id)));
+            }
+            return bills;
+        }
+
         return Object.freeze({
+            fetchQuantities,
             fetchLeaderboard(sort) {
                 const selectedSort = encodeURIComponent(String(sort || 'cost_per_person'));
-                return readList(base + '/transit/leaderboard?sort=' + selectedSort + '&view=summary');
+                return readPages('leaderboard?sort=' + selectedSort + '&view=summary');
             },
-            async fetchUnranked() {
-                const all = [];
-                for (let offset = 0; offset <= maxOffset; offset += pageLimit) {
-                    const page = await readList(base + '/transit/unranked?view=summary&limit=' + pageLimit + '&offset=' + offset);
-                    all.push(...page);
-                    if (page.length < pageLimit) return all;
-                    if (offset + pageLimit > maxOffset) {
-                        throw new Error('Transit unranked list exceeds the supported pagination range.');
-                    }
-                }
-                return all;
+            fetchUnranked() {
+                return readPages('unranked?view=summary');
             },
             async fetchProjectDetail(projectId) {
                 const key = String(projectId);

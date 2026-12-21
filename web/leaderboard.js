@@ -25,6 +25,17 @@
     const UI_LOCALE = i18n?.locale || 'en';
     const isCroatian = i18n?.currentLanguage === 'hr';
     const ui = (english, croatian) => isCroatian ? croatian : english;
+    const host = window.frameElement?.leaderboardHost;
+    const from = new URLSearchParams(location.search).get('from');
+    const defaultPrices = document.getElementById('defaultPrices');
+    const myPrices = document.getElementById('myPrices');
+    const priceMode = document.getElementById('priceMode');
+    document.body.classList.toggle('board-embedded', Boolean(host));
+    document.querySelector('.board-help').open = !host;
+    document.getElementById('boardHelpTitle').textContent = ui('How rankings work', 'Kako se računa poredak');
+    priceMode.setAttribute('aria-label', ui('Construction prices', 'Cijene gradnje'));
+    defaultPrices.textContent = ui('Default prices', 'Zadane cijene');
+    myPrices.textContent = ui('My prices', 'Moje cijene');
     const APP_CONFIG = window.__TRANSIT_RUNTIME_CONFIG__ || {};
     const TEST_CONFIG = window.__TRANSIT_TEST_CONFIG ?? window.__TRANSIT_TEST_CONFIG__ ?? {};
     const API_BASE_URL = APP_CONFIG.apiBaseUrl;
@@ -35,6 +46,7 @@
         )}</div>`;
         document.querySelector('.leaderboard-tabs')?.setAttribute('hidden', '');
         openPricesBtn?.setAttribute('hidden', '');
+        priceMode.hidden = true;
         return;
     }
     const leaderboardDataApi = window.__leaderboardApi.createClient({ apiBaseUrl: API_BASE_URL });
@@ -48,22 +60,16 @@
             && cell.dataset.projectId === String(projectId)),
         onLoad: (cell, _projectId, detail) => {
             const preview = generateNetworkThumbnail(detail?.project_data);
-            cell.innerHTML = preview || '<span title="No network geometry is available">—</span>';
+            cell.innerHTML = preview || emptyPreview();
         },
         onError: cell => {
-            cell.innerHTML = '<button type="button" class="network-preview-retry" aria-label="Retry network preview" title="Preview failed; click to retry">↻</button>';
+            const retry = ui('Retry network preview', 'Ponovno učitaj prikaz mreže');
+            cell.innerHTML = `<button type="button" class="network-preview-retry" aria-label="${retry}" title="${retry}">↻</button>`;
         },
     });
     const RANK_MEDALS = ['🥇', '🥈', '🥉'];
     const VOTE_STORAGE_KEY = 'transit-leaderboard-votes-v1';
-    const DEFAULT_PRICING = pricingApi ? { ...pricingApi.DEFAULT_PRICING } : {
-        undergroundTrackPerKm: 150_000_000,
-        undergroundStation: 50_000_000,
-        undergroundDepot: 200_000_000,
-        overgroundTrackPerKm: 15_000_000,
-        overgroundStation: 5_000_000,
-        overgroundDepot: 30_000_000,
-    };
+    const DEFAULT_PRICING = pricingApi.DEFAULT_PRICING;
 
     const SORTABLE_COLUMNS = [
         { key: 'author_name', label: ui('Author', 'Autor'), defaultDir: 'asc', type: 'string' },
@@ -81,7 +87,10 @@
 
     let currentSortKey = 'cost_per_person';
     let currentSortDir = 'asc';
-    let activePricing = pricingApi ? pricingApi.loadPricing() : { ...DEFAULT_PRICING };
+    let mine = pricingApi.usesMyPrices();
+    let activePricing = pricingApi.activeRates();
+    let priceRevision = 0;
+    let listRevision = 0;
     let serverProjects = [];
     let currentProjects = [];
 
@@ -115,7 +124,7 @@
     }
 
     function formatCurrencyMetric(value) {
-        return Number.isFinite(Number(value)) ? `${formatNumber(Number(value))} &euro;` : '&mdash;';
+        return value != null && Number.isFinite(Number(value)) ? `${formatNumber(Number(value))} &euro;` : '&mdash;';
     }
 
     function formatVoteScore(score) {
@@ -140,9 +149,14 @@
         </svg>`;
     }
 
+    function emptyPreview() {
+        return `<span title="${ui('No network geometry is available', 'Nema podataka o geometriji mreže')}">—</span>`;
+    }
+
     function networkThumbnailMarkup(project) {
         const preview = generateNetworkThumbnail(project?.project_data);
-        return preview || `<button type="button" class="network-preview-load" aria-label="Load network preview" title="Load network preview">↻</button>`;
+        const load = ui('Load network preview', 'Učitaj prikaz mreže');
+        return preview || `<button type="button" class="network-preview-load" aria-label="${load}" title="${load}">↻</button>`;
     }
 
     function observeNetworkThumbnails() {
@@ -150,7 +164,7 @@
             const projectId = cell.dataset.projectId;
             const project = findProjectById(Number(projectId), currentProjects, serverProjects, unrankedProjects, existingProjects);
             if (project?.project_data) {
-                cell.innerHTML = generateNetworkThumbnail(project.project_data) || '<span title="No network geometry is available">—</span>';
+                cell.innerHTML = generateNetworkThumbnail(project.project_data) || emptyPreview();
                 return;
             }
             previewQueue.observe(cell, projectId);
@@ -193,9 +207,16 @@
                     timestampValue(left[key]), timestampValue(right[key]),
                 ) * multiplier;
             } else {
+                if (left[key] == null || right[key] == null) return Number(left[key] == null) - Number(right[key] == null);
                 primary = compareNullableNumbers(left[key], right[key]) * multiplier;
             }
             if (primary !== 0) return primary;
+            if (key === 'cost_per_person' || key === 'cost_per_job') {
+                const secondary = key === 'cost_per_person' ? 'cost_per_job' : 'cost_per_person';
+                const tie = compareNullableNumbers(left[secondary] ?? Infinity, right[secondary] ?? Infinity)
+                    || compareNullableNumbers(right.vote_score, left.vote_score);
+                if (tie) return tie;
+            }
             return Number(right.id) - Number(left.id);
         });
         return projects;
@@ -254,13 +275,10 @@
         feedbackDiv.className = isError ? 'feedback error' : 'feedback';
     }
 
-    function hasCustomPricing() {
-        return pricingApi ? pricingApi.hasCustomPricing(activePricing) : false;
-    }
-
     function updatePriceButtonLabel() {
-        if (!openPricesBtn) return;
-        openPricesBtn.textContent = hasCustomPricing() ? 'Uredi cijene' : 'Postavi cijene';
+        defaultPrices.setAttribute('aria-pressed', String(!mine));
+        myPrices.setAttribute('aria-pressed', String(mine));
+        openPricesBtn.textContent = ui('Edit prices', 'Uredi cijene');
     }
 
     function getPageDirectoryPath() {
@@ -442,6 +460,7 @@
     const objectsTitle = document.getElementById('objectsModalTitle');
     const closeObjectsBtn = document.getElementById('closeObjects');
     let objectsProjectId = null;
+    let objectsProject = null;
 
     const GAUGE_LABELS = {
         monorail: ui('🚝 Monorail', '🚝 Jednotračna željeznica'),
@@ -460,7 +479,7 @@
         const civil = window.__civilObjects;
         if (!civil || !pricingApi || !project?.project_data) return [];
         const scope = pricingApi.objectCostScope(project.id);
-        const overrides = pricingApi.getObjectCosts(scope);
+        const overrides = mine ? pricingApi.getObjectCosts(scope) : {};
         const normalized = pricingApi.normalizeProjectData(project.project_data);
         const entries = normalized.tracks.map((track, index) => ({
             label: `Trasa ${track.id != null ? track.id : index + 1}`,
@@ -469,30 +488,21 @@
             rates: pricingApi.getObjectRates(track.gauge, activePricing),
             overrides,
             coarse: !track.verticalProfile,
-            objects: pricingApi.detectTrackObjects(track),
+            objects: pricingApi.detectTrackObjects({ ...track, id: index + 1 }),
         }));
         // Stations and transfer links are priced per unit, not per track, so
         // they get their own section rather than being attributed to a route.
-        if (normalized.stations.length > 0) {
-            entries.push({
-                label: 'Stanice',
-                gaugeLabel: '',
+        // Keep the saved station index for manual prices even on mixed gauges.
+        for (const gauge of pricingApi.GAUGE_KEYS) {
+            const objects = normalized.stations.flatMap((station, index) => station.gauge === gauge
+                ? [{ ...station, key: 'station|' + index, kind: 'station', count: 1, lengthM: 0, dM0: null, dM1: null }]
+                : []);
+            if (objects.length) entries.push({
+                label: ui('Stations', 'Stanice'),
+                gaugeLabel: GAUGE_LABELS[gauge] || gauge,
                 lengthM: 0,
-                rates: pricingApi.getObjectRates(normalized.stations[0].gauge, activePricing),
-                overrides,
-                objects: normalized.stations.map((station, index) => ({
-                    kind: 'station',
-                    stationKind: station.stationKind,
-                    stationType: station.stationType,
-                    name: '',
-                    dM0: null,
-                    dM1: null,
-                    lengthM: 0,
-                    heightM: null,
-                    avgHeightM: null,
-                    count: 1,
-                    key: `station|${index}`,
-                })),
+                rates: pricingApi.getObjectRates(gauge, activePricing),
+                overrides, objects,
             });
         }
         if (normalized.transferLinks.length > 0) {
@@ -503,7 +513,7 @@
                 rates: pricingApi.getObjectRates('g1000', activePricing),
                 overrides,
                 objects: normalized.transferLinks.map((link, index) =>
-                    civil.transferObject(link, index)),
+                    civil.transferObject(link, index + 1)),
             });
         }
         return entries;
@@ -522,6 +532,8 @@
             // the unit (its columns carry a separate € glyph).
             {
                 editable: true,
+                priceNote: ui('Editing a price switches to My prices for this browser. Only this project changes.',
+                    'Izmjena cijene uključuje prikaz „Moje cijene” u ovom pregledniku. Mijenja se samo ovaj projekt.'),
                 sort: objectsSort,
                 formatCost: (eur) => `${formatCost(eur)} EUR`,
             },
@@ -535,10 +547,11 @@
                 renderObjectsModal(project);
             },
             onCommit: (key, costEur) => {
+                if (!key) return renderObjectsModal(project);
                 const scope = pricingApi.objectCostScope(project.id);
-                if (key && costEur === null) pricingApi.clearObjectCost(scope, key);
-                else if (key && Number.isFinite(costEur)) pricingApi.setObjectCost(scope, key, costEur);
-                renderObjectsModal(project);
+                if (costEur === null) pricingApi.clearObjectCost(scope, key);
+                else if (Number.isFinite(costEur)) pricingApi.setObjectCost(scope, key, costEur);
+                changePriceMode(true);
             },
         });
     }
@@ -558,14 +571,14 @@
         const updateObjectsTitle = () => {
             if (!objectsTitle) return;
             objectsTitle.textContent = project
-                ? `Objekti — ${displayProjectName(project.author_name)}`
-                : 'Objekti na mreži';
+                ? `${ui('Structures', 'Objekti')} — ${displayProjectName(project.author_name)}`
+                : ui('Structures on the network', 'Objekti na mreži');
         };
         updateObjectsTitle();
         try {
             if (!project?.project_data) {
                 const detail = await fetchProjectDetail(Number(projectId));
-                if (project) Object.assign(project, detail);
+                if (project) project = { ...project, project_data: detail.project_data };
                 else project = detail;
             }
         } catch (error) {
@@ -574,12 +587,14 @@
         }
         // A second 📋 click while this one was loading wins.
         if (objectsProjectId !== projectId) return;
+        objectsProject = project;
         updateObjectsTitle();
         renderObjectsModal(project);
     }
 
     function closeObjectsModal() {
         objectsProjectId = null;
+        objectsProject = null;
         if (objectsModal) objectsModal.classList.add('hidden');
     }
 
@@ -589,73 +604,52 @@
             if (event.target === objectsModal) closeObjectsModal();
         });
     }
-    document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && objectsModal && !objectsModal.classList.contains('hidden')) {
-            closeObjectsModal();
-        }
-    });
-
-    async function ensureProjectDataForPricing(projects) {
-        const missingProjects = projects.filter(project => !project.project_data);
-        if (missingProjects.length === 0) return;
-
-        const results = await Promise.allSettled(missingProjects.map(async project => {
-            const detail = await fetchProjectDetail(Number(project.id));
-            if (!detail?.project_data) {
-                throw new Error(`Projekt ${project.id} nema definiciju trase.`);
-            }
-            project.project_data = detail.project_data;
-            if (detail.computed_data) {
-                project.computed_data = detail.computed_data;
-            }
-        }));
-
-        const failedResults = results.filter(result => result.status === 'rejected');
-        if (failedResults.length > 0) {
-            throw new Error('Lokalni preracun nije uspio jer dio projekata nije mogao biti ucitan.');
-        }
-    }
-
-    function repriceProject(project) {
-        if (!pricingApi || !project.project_data) {
-            return cloneProject(project);
-        }
-
-        const metrics = pricingApi.computeProjectMetrics(project.project_data, {
-            total_population: project.total_population,
-            total_jobs: project.total_jobs,
-        }, activePricing);
-
-        return {
-            ...project,
-            total_length_km: metrics.totalLengthKm,
-            total_cost_eur: metrics.totalCostEur,
-            station_count: metrics.stationCount,
-            transfer_link_count: metrics.transferLinkCount,
-            cost_per_person: metrics.costPerPerson,
-            cost_per_job: metrics.costPerJob,
-        };
-    }
 
     async function rebuildCurrentProjects() {
-        const baseProjects = serverProjects.map(cloneProject);
-
-        if (!hasCustomPricing()) {
-            currentProjects = baseProjects;
-            renderLeaderboard();
-            return;
-        }
-
+        const revision = ++priceRevision;
+        if (activeTab !== 'ranked') return;
+        const projects = serverProjects;
+        let next;
         try {
-            await ensureProjectDataForPricing(serverProjects);
-            currentProjects = serverProjects.map(repriceProject);
-            renderLeaderboard();
+            if (mine) {
+                contentDiv.setAttribute('aria-busy', 'true');
+                const bills = await leaderboardDataApi.fetchQuantities(projects);
+                if (revision !== priceRevision || activeTab !== 'ranked') return;
+                next = pricingApi.repriceProjects(projects, bills, activePricing);
+            } else {
+                next = projects.map(cloneProject);
+            }
+            showFeedback('');
         } catch (error) {
-            currentProjects = baseProjects;
-            renderLeaderboard();
-            throw error;
+            if (revision !== priceRevision || activeTab !== 'ranked') return;
+            // Do not mix public and repriced rows, even if only one bill failed.
+            next = projects.map(cloneProject);
+            showFeedback(ui('My prices could not be calculated. Showing default prices. Select My prices to retry.',
+                'Izračun nije uspio. Prikazane su zadane cijene. Odaberite „Moje cijene” za novi pokušaj.'), true);
         }
+        contentDiv.removeAttribute('aria-busy');
+        currentProjects = next;
+        renderLeaderboard();
     }
+
+    function syncPrices() {
+        mine = pricingApi.usesMyPrices();
+        activePricing = pricingApi.activeRates();
+        updatePriceButtonLabel();
+        if (objectsProject) renderObjectsModal(objectsProject);
+        if (serverProjects.length) rebuildCurrentProjects();
+    }
+
+    function changePriceMode(value) {
+        pricingApi.setPriceMode(value);
+        syncPrices();
+    }
+
+    defaultPrices.addEventListener('click', () => changePriceMode(false));
+    myPrices.addEventListener('click', () => changePriceMode(true));
+    window.addEventListener('storage', event => {
+        if (pricingApi.isPriceChange(event.key)) syncPrices();
+    });
 
     // ---- Ranked / Unranked tabs -------------------------------------------
     function syncTabLinks() {
@@ -681,41 +675,40 @@
         const link = tabLink(tab);
         if (!link) return;
         const normalizedCount = Math.max(0, Number(count) || 0);
+        if (tab === 'ranked') host?.updateCount(normalizedCount);
         link.innerHTML = `${TAB_LABELS[tab]} <span class="lb-tab-count">${normalizedCount}</span>`;
     }
 
-    function tabCountUrl(tab) {
-        if (tab === 'unranked') return `${API_BASE_URL}/transit/unranked?view=summary&limit=100&offset=0`;
-        if (tab === 'existing') return `${API_BASE_URL}/transit/reference-projects`;
-        return `${API_BASE_URL}/transit/leaderboard?sort=${encodeURIComponent(currentSortKey)}&view=summary`;
-    }
-
-    // Populate all three counters without forcing the reader to open every tab.
-    // The active tab's normal loader owns its count; only the other two are
-    // prefetched, and a failed auxiliary count never blocks the visible list.
     function prefetchInactiveTabCounts() {
         for (const tab of ['ranked', 'unranked', 'existing']) {
             if (tab === activeTab) continue;
-            fetch(tabCountUrl(tab), { cache: 'no-store' })
-                .then(response => (response.ok ? response.json() : []))
-                .then(projects => updateTabCount(tab, Array.isArray(projects) ? projects.length : 0))
-                .catch(() => {});
+            const request = tab === 'ranked' ? leaderboardDataApi.fetchLeaderboard()
+                : tab === 'unranked' ? leaderboardDataApi.fetchUnranked()
+                    : fetch(`${API_BASE_URL}/transit/reference-projects`, { cache: 'no-store' }).then(r => r.json());
+            request.then(rows => {
+                if (tab !== activeTab && Array.isArray(rows)) updateTabCount(tab, rows.length);
+            }).catch(() => {});
         }
     }
 
     function setActiveTab(tab, options = {}) {
         activeTab = normalizeLeaderboardTab(tab);
-        if (options.updateUrl) {
+        host?.setTab(leaderboardTabQueryValue(activeTab));
+        if (options.updateUrl && !host) {
             window.history.pushState(
                 { leaderboardTab: activeTab },
                 '',
                 getLeaderboardTabHref(activeTab),
             );
         }
+        ++listRevision;
+        ++priceRevision;
+        contentDiv.removeAttribute('aria-busy');
+        showFeedback('');
         syncTabLinks();
         if (activeTab === 'unranked') loadUnranked();
         else if (activeTab === 'existing') loadExisting();
-        else loadLeaderboard(currentSortKey);
+        else loadLeaderboard();
     }
 
     function attachTabLink(link, tab) {
@@ -777,12 +770,14 @@
     // existing rail the sims and the 3D world draw as reference geometry is NOT
     // a project and never appears here.
     async function loadExisting() {
+        const revision = listRevision;
         contentDiv.innerHTML = `<div class="loading">${i18n.t('loading')}</div>`;
         try {
             const response = await fetch(`${API_BASE_URL}/transit/reference-projects`, { cache: 'no-store' });
             if (!response.ok) throw new Error(`Greska: ${response.status}`);
             existingProjects = await response.json();
         } catch (error) {
+            if (revision !== listRevision) return;
             contentDiv.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
             return;
         }
@@ -801,7 +796,7 @@
         let html = `<div class="table-scroll" role="region" aria-label="Postojeće pruge" tabindex="0"><table>
             <thead><tr>
                 <th>Mreža</th>${secondaryThTag('existing', 'Pruga', 'author_name')}<th>Oznaka</th><th>Lokacija</th>
-                ${secondaryThTag('existing', 'Duljina', 'total_length_km')}${secondaryThTag('existing', 'Cijena', 'total_cost_eur')}
+                ${secondaryThTag('existing', 'Duljina', 'total_length_km')}${secondaryThTag('existing', ui('Default cost', 'Zadana cijena'), 'total_cost_eur')}
                 ${secondaryThTag('existing', 'Dodano', 'created_at')}<th>Podaci</th>
             </tr></thead><tbody>`;
         existingProjects.forEach((project) => {
@@ -827,10 +822,12 @@
     }
 
     async function loadUnranked() {
+        const revision = listRevision;
         contentDiv.innerHTML = `<div class="loading">${i18n.t('loading')}</div>`;
         try {
             unrankedProjects = (await leaderboardDataApi.fetchUnranked()).map(applyCachedProjectDetail);
         } catch (error) {
+            if (revision !== listRevision) return;
             contentDiv.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
             return;
         }
@@ -849,7 +846,7 @@
         let html = `<div class="table-scroll" role="region" aria-label="Nerangirani projekti" tabindex="0"><table>
             <thead><tr>
                 <th>Mreža</th>${secondaryThTag('unranked', 'Autor', 'author_name')}
-                ${secondaryThTag('unranked', 'Duljina', 'total_length_km')}${secondaryThTag('unranked', 'Cijena', 'total_cost_eur')}
+                ${secondaryThTag('unranked', 'Duljina', 'total_length_km')}${secondaryThTag('unranked', ui('Default cost', 'Zadana cijena'), 'total_cost_eur')}
                 ${secondaryThTag('unranked', 'Stanica', 'station_count')}<th>Status</th>
                 ${secondaryThTag('unranked', 'Dodano', 'created_at')}<th>Radnje</th>
             </tr></thead><tbody>`;
@@ -936,9 +933,15 @@
     }
 
     function renderLeaderboard() {
+        if (activeTab !== 'ranked') return;
+        const scroller = contentDiv.querySelector('.table-scroll');
+        const left = scroller?.scrollLeft || 0;
+        const top = scroller?.scrollTop || 0;
         previewQueue.reset();
         if (currentProjects.length === 0) {
-            contentDiv.innerHTML = `<div class="empty">Nema projekata. <a href="${escapeAttribute(getPlannerBaseHref())}">Kreirajte prvi!</a></div>`;
+            contentDiv.innerHTML = `<div class="empty">${ui('No ranked projects yet.', 'Još nema rangiranih projekata.')}
+                <a href="${escapeAttribute(getPlannerBaseHref())}">${ui('Open planner', 'Otvori planer')}</a></div>`;
+            if (host) contentDiv.querySelector('a').onclick = event => { event.preventDefault(); host.dismiss(); };
             return;
         }
 
@@ -967,7 +970,9 @@
             html += `<tr class="project-row" data-project-id="${project.id}">
                 <td class="rank">${getRankMarkup(rank)}</td>
                 <td class="network-thumb" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
-                <td class="author-cell">${projectNameMarkup(project)}</td>
+                <td class="author-cell">${projectNameMarkup(project)}
+                    <span class="mobile-score">${formatCurrencyMetric(project.cost_per_person)}${ui('/person', '/stan.')} · ${formatCost(project.total_cost_eur)} €</span>
+                </td>
                 <td>${i18n.formatDecimal(project.total_length_km, 1)} km</td>
                 <td>${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
                 <td>${project.station_count}</td>
@@ -1004,6 +1009,9 @@
 
         html += '</tbody></table></div>';
         contentDiv.innerHTML = html;
+        const next = contentDiv.querySelector('.table-scroll');
+        next.scrollLeft = left;
+        next.scrollTop = top;
         observeNetworkThumbnails();
         attachLeaderboardEvents();
     }
@@ -1018,11 +1026,39 @@
         });
     }
 
+    function markCurrentProject() {
+        const id = host ? host.currentId() : from;
+        for (const row of contentDiv.querySelectorAll('.project-row')) {
+            const current = Boolean(id) && row.dataset.projectId === String(id);
+            if (current === row.hasAttribute('aria-current')) continue;
+            if (current) {
+                row.setAttribute('aria-current', 'true');
+                const marker = document.createElement('span');
+                marker.className = 'current-marker';
+                marker.textContent = ui('On map', 'Na karti');
+                row.querySelector('.project-link').after(marker);
+            } else {
+                row.removeAttribute('aria-current');
+                row.querySelector('.current-marker')?.remove();
+            }
+        }
+    }
+
     function attachProjectRowLinks() {
+        markCurrentProject();
         contentDiv.querySelectorAll('.project-row').forEach((row) => {
             row.addEventListener('click', (event) => {
-                if (event.target.closest('a, button')) return;
-                window.location.href = getPlannerProjectHref(row.dataset.projectId);
+                if (event.defaultPrevented || event.target.closest('button')) return;
+                const anchor = event.target.closest('a');
+                if (anchor && !anchor.matches('.project-link')) return;
+                if (host && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+                    event.preventDefault();
+                    host.dismiss(Number(row.dataset.projectId));
+                } else if (!anchor) {
+                    const href = getPlannerProjectHref(row.dataset.projectId);
+                    if (host) window.open(href, '_blank', 'noopener');
+                    else window.location.href = href;
+                }
             });
         });
     }
@@ -1099,7 +1135,8 @@
                 </div>
                 <input
                     class="price-card-input"
-                    ${isConfigurable ? 'type="number" min="0" step="0.1" inputmode="decimal"' : 'type="text" disabled'}
+                    aria-label="${escapeAttribute(field.label)}"
+                    ${isConfigurable ? 'type="number" required min="0" step="any" inputmode="decimal"' : 'type="text" disabled'}
                     ${isConfigurable ? `data-price-key="${field.key}"` : `value="${lockedValue}"`}
                 >
                 <div class="price-card-help" data-price-help-key="${field.key}">${escapeHtml(helpText)}</div>
@@ -1116,7 +1153,7 @@
                 ${renderPricingGroupCards(group.fields)}
             </div>`).join('');
 
-        fillPricingForm(activePricing);
+        fillPricingForm(pricingApi.loadPricing());
     }
 
     function fillPricingForm(pricing) {
@@ -1164,8 +1201,11 @@
         return nextPricing;
     }
 
-    async function savePricingSettings() {
+    function savePricingSettings() {
         if (!pricingApi) return;
+        for (const input of pricesGrid.querySelectorAll('input[data-price-key]')) {
+            if (!input.reportValidity()) return;
+        }
 
         let nextPricing;
         try {
@@ -1175,27 +1215,10 @@
             return;
         }
 
-        if (pricingApi.hasCustomPricing(nextPricing)) {
-            activePricing = pricingApi.savePricing(nextPricing);
-        } else {
-            pricingApi.clearPricing();
-            activePricing = pricingApi.loadPricing();
-        }
-        updatePriceButtonLabel();
+        if (pricingApi.hasCustomPricing(nextPricing)) pricingApi.savePricing(nextPricing);
+        else pricingApi.clearPricing();
         closePricesModal();
-        savePricesBtn.disabled = true;
-        showFeedback('Spremam lokalne cijene i ponovno racunam ljestvicu...');
-
-        try {
-            await rebuildCurrentProjects();
-            showFeedback(hasCustomPricing()
-                ? 'Lokalne cijene su spremljene i ljestvica je ponovno izracunata u ovom pregledniku.'
-                : 'Koriste se zadane cijene planera.');
-        } catch (error) {
-            showFeedback(error.message, true);
-        } finally {
-            savePricesBtn.disabled = false;
-        }
+        changePriceMode(true);
     }
 
     function updateProjectsVoteData(projectId, payload) {
@@ -1209,29 +1232,23 @@
         });
     }
 
-    async function loadLeaderboard(sort, options = {}) {
-        const { preserveContent = false } = options;
+    async function loadLeaderboard({ preserveContent = false } = {}) {
+        const revision = ++listRevision;
         if (!preserveContent) {
             contentDiv.innerHTML = `<div class="loading">${i18n.t('loading')}</div>`;
         }
 
         try {
-            const payload = await leaderboardDataApi.fetchLeaderboard(sort);
+            // Column sorting is local. It must not change ranked membership.
+            const payload = await leaderboardDataApi.fetchLeaderboard();
+            if (revision !== listRevision) return;
             serverProjects = payload.map(applyCachedProjectDetail);
             updateTabCount('ranked', serverProjects.length);
-        } catch (error) {
-            contentDiv.innerHTML = `<div class="error">${error.message}</div>`;
-            showFeedback('Ucitavanje ljestvice nije uspjelo.', true);
-            return;
-        }
-
-        try {
             await rebuildCurrentProjects();
-            showFeedback(hasCustomPricing()
-                ? 'Prikazane su lokalne cijene spremljene u ovom pregledniku.'
-                : '');
         } catch (error) {
-            showFeedback(error.message, true);
+            if (revision !== listRevision) return;
+            contentDiv.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
+            showFeedback(ui('Unable to load the leaderboard.', 'Učitavanje ljestvice nije uspjelo.'), true);
         }
     }
 
@@ -1265,6 +1282,16 @@
         }
     }
 
+    if (host) {
+        host.ready(stale => {
+            markCurrentProject();
+            if (stale) {
+                setActiveTab(activeTab);
+                prefetchInactiveTabCounts();
+            }
+        });
+    }
+
     openPricesBtn?.addEventListener('click', () => openPricesModal());
     cancelPricesBtn?.addEventListener('click', () => closePricesModal());
     resetPricesBtn?.addEventListener('click', () => fillPricingForm(DEFAULT_PRICING));
@@ -1275,9 +1302,11 @@
         }
     });
     document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && pricesModal && !pricesModal.classList.contains('hidden')) {
-            closePricesModal();
-        }
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        if (!pricesModal.classList.contains('hidden')) closePricesModal();
+        else if (!objectsModal.classList.contains('hidden')) closeObjectsModal();
+        else host?.dismiss();
     });
 
     updatePriceButtonLabel();
@@ -1305,7 +1334,7 @@
             currentProjects = [];
             if (activeTab === 'unranked') loadUnranked();
             else if (activeTab === 'existing') loadExisting();
-            else loadLeaderboard(currentSortKey, { preserveContent: true });
+            else loadLeaderboard({ preserveContent: true });
             prefetchInactiveTabCounts();
         }
     });

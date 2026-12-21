@@ -16,6 +16,12 @@ test('shared prices follow saved track and transfer order, including a zero pric
     assert.equal(snapshot(decoded, defaults), hash);
 });
 
+test('a local station override shares the solved chainage without leaking its local key', () => {
+    const objects = [{ key: 'station|0', shareKey: '8|station|42' }];
+    const hash = encode([{ objects, overrides: { 'station|0': 25 } }], [{ id: 8 }], [], defaults, defaults);
+    assert.deepEqual(decode(hash, defaults).overrides, { '1|station|42': 25 });
+});
+
 test('legacy links remain local and invalid price fields are discarded', () => {
     assert.equal(decode('#anything', defaults), null);
     assert.equal(decode('#prices=2', defaults), null);

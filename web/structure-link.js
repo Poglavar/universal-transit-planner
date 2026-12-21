@@ -18,9 +18,9 @@
     function encode(entries, tracks, links, rates, defaults) {
         const shared = {};
         for (const { objects, overrides } of entries) {
-            for (const { key } of objects) {
+            for (const { key, shareKey } of objects) {
                 if (!Object.hasOwn(overrides, key)) continue;
-                const parts = key.split('|');
+                const parts = (shareKey || key).split('|');
                 const transfer = parts[0] === 'transfer';
                 const slot = transfer ? 1 : 0;
                 const index = (transfer ? links : tracks).findIndex(item => String(item.id) === parts[slot]);

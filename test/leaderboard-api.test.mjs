@@ -13,10 +13,40 @@ const json = body => new Response(JSON.stringify(body), { status: 200, headers: 
 test('leaderboard uses summary without requesting project detail', async () => {
     const calls = [];
     const api = createClient({ apiBaseUrl: '/api/', fetchImpl: async (url, init) => { calls.push([url, init]); return json([{ id: 3 }]); } });
-    assert.deepEqual(await api.fetchLeaderboard('cost_per_person'), [{ id: 3 }]);
+    assert.deepEqual([...await api.fetchLeaderboard('cost_per_person')], [{ id: 3 }]);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0][0], '/api/transit/leaderboard?sort=cost_per_person&view=summary');
+    assert.equal(calls[0][0], '/api/transit/leaderboard?sort=cost_per_person&view=summary&limit=100&offset=0');
     assert.equal(calls[0][1].cache, 'no-store');
+});
+
+test('ranked pagination includes later proposals and reuses compact bills across edits', async () => {
+    const calls = [];
+    const api = createClient({ apiBaseUrl: '/api', fetchImpl: async path => {
+        calls.push(path);
+        const params = new URL(path, 'https://example.test').searchParams;
+        if (path.includes('/leaderboard?')) {
+            const start = Number(params.get('offset'));
+            return json(Array.from({ length: start === 0 ? 100 : 2 }, (_, index) => ({ id: start + index + 1 })));
+        }
+        assert.match(path, /leaderboard-pricing/);
+        return json(params.get('ids').split(',').map(id => ({ id, items: [{ key: '1|at-grade' }] })));
+    } });
+    const rows = await api.fetchLeaderboard();
+    assert.equal(rows.length, 102);
+    const [a, b] = await Promise.all([api.fetchQuantities(rows), api.fetchQuantities(rows)]);
+    assert.equal(a.size, 102);
+    assert.equal(b, a);
+    await api.fetchQuantities(rows);
+    assert.equal(calls.length, 4);
+    assert.match(calls[3], /ids=101,102$/);
+});
+
+test('missing bills fail explicitly and retry without a full geometry fallback', async () => {
+    let calls = 0;
+    const api = createClient({ apiBaseUrl: '/api', fetchImpl: async () =>
+        json(++calls === 1 ? [] : [{ id: 1, items: [{ key: '1|at-grade' }] }]) });
+    await assert.rejects(api.fetchQuantities([{ id: 1 }]), /Incomplete/);
+    assert.equal((await api.fetchQuantities([{ id: 1 }])).size, 1);
 });
 
 test('unranked pagination keeps every row across page boundaries', async () => {
@@ -57,13 +87,13 @@ test('summary rows defer geometry to a coalesced detail request, with retry afte
         return json({ id: 42, project_data: { tracks: [] } });
     } });
     const summaries = await api.fetchLeaderboard('cost_per_person');
-    assert.deepEqual(summaries, [{ id: 42, detail_path: '/api/transit/projects/42' }]);
+    assert.deepEqual([...summaries], [{ id: 42, detail_path: '/api/transit/projects/42' }]);
     await assert.rejects(api.fetchProjectDetail(summaries[0].id), /503/);
     const [first, second] = await Promise.all([
         api.fetchProjectDetail(summaries[0].id), api.fetchProjectDetail(summaries[0].id),
     ]);
     assert.equal(calls.length, 3);
-    assert.equal(calls[0], '/api/transit/leaderboard?sort=cost_per_person&view=summary');
+    assert.equal(calls[0], '/api/transit/leaderboard?sort=cost_per_person&view=summary&limit=100&offset=0');
     assert.deepEqual(first, second);
     assert.equal(first.id, 42);
     assert.ok(first.project_data);

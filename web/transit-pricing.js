@@ -17,6 +17,7 @@
     'use strict';
 
     const STORAGE_KEY = 'transit-pricing-v4';
+    const MODE_KEY = 'transit-price-mode-v1';
     // Hand-typed per-object prices. Deliberately a SEPARATE key from the price
     // list: the price list is a model anyone can reproduce, these are one
     // person's opinion about one specific structure, and they never leave this
@@ -255,6 +256,26 @@
     // project's structures from another's, since object keys are only unique
     // within a project (they start with the track id).
 
+    // Keep existing browser prices active on upgrade. Switching to defaults
+    // never destroys the user's rates or per-project edits.
+    function usesMyPrices() {
+        const mode = readStorage(MODE_KEY);
+        if (mode) return mode === 'mine';
+        return hasCustomPricing() || Object.keys(loadObjectCosts()).length > 0;
+    }
+
+    function setPriceMode(mine) {
+        writeStorage(MODE_KEY, mine ? 'mine' : 'default');
+    }
+
+    function activeRates() {
+        return usesMyPrices() ? loadPricing() : DEFAULT_PRICING;
+    }
+
+    function isPriceChange(key) {
+        return !key || [MODE_KEY, STORAGE_KEY, OBJECT_COST_STORAGE_KEY].includes(key);
+    }
+
     function objectCostScope(projectId) {
         return projectId == null || projectId === '' ? 'draft' : `project:${projectId}`;
     }
@@ -270,8 +291,7 @@
         }
     }
 
-    function getObjectCosts(scope) {
-        const all = loadObjectCosts();
+    function getObjectCosts(scope, all = loadObjectCosts()) {
         const bucket = all[scope];
         if (!bucket || typeof bucket !== 'object') return {};
         const result = {};
@@ -280,6 +300,22 @@
             if (Number.isFinite(eur) && eur >= 0) result[key] = Math.round(eur);
         }
         return result;
+    }
+
+    // Only the loaded planner knows the snapped platform boundaries for
+    // prices entered before local station keys used saved station order.
+    function migrateStationCosts(scope, matches) {
+        const all = loadObjectCosts();
+        const bucket = all[scope];
+        if (!bucket) return;
+        let changed = false;
+        for (const [chainage, station] of matches) {
+            if (!Object.hasOwn(bucket, chainage) || Object.hasOwn(bucket, station)) continue;
+            bucket[station] = bucket[chainage];
+            delete bucket[chainage];
+            changed = true;
+        }
+        if (changed) writeStorage(OBJECT_COST_STORAGE_KEY, JSON.stringify(all));
     }
 
     function setObjectCost(scope, objectKey, costEur) {
@@ -552,6 +588,41 @@
         };
     }
 
+    // The saved-project bill travels without paths, terrain or catchments.
+    // Station positions in the saved array survive changes in profile snapping.
+    function projectQuantities(data) {
+        const { tracks, stations, transferLinks } = normalizeProjectData(data);
+        const items = tracks.flatMap((track, index) =>
+            detectTrackObjects({ ...track, id: index + 1 }).map(({ key, kind, lengthM }) =>
+                ({ key, kind, lengthM, gauge: track.gauge })));
+        stations.forEach((station, index) => items.push({
+            key: 'station|' + index, kind: 'station', ...station,
+        }));
+        transferLinks.forEach(({ linkType }, index) => items.push({
+            key: 'transfer|' + (index + 1), kind: 'transfer', linkType,
+        }));
+        return items;
+    }
+
+    function repriceProjects(projects, quantities, pricing) {
+        const costs = loadObjectCosts();
+        const rates = new Map(GAUGE_KEYS.map(gauge => [gauge, getObjectRates(gauge, pricing)]));
+        return projects.map(project => {
+            const overrides = getObjectCosts(objectCostScope(project.id), costs);
+            const items = quantities.get(Number(project.id));
+            if (!items?.length) throw new Error('Missing project quantities');
+            const total = Math.round(items.reduce((sum, item) => sum + root.__civilObjects.objectCostEur(
+                item, rates.get(item.gauge || 'g1000'), overrides,
+            ), 0));
+            return {
+                ...project,
+                total_cost_eur: total,
+                cost_per_person: project.total_population > 0 ? total / project.total_population : null,
+                cost_per_job: project.total_jobs > 0 ? total / project.total_jobs : null,
+            };
+        });
+    }
+
     function normalizeBaseMetric(rawValue) {
         const value = Number(rawValue);
         return Number.isFinite(value) && value >= 0 ? value : 0;
@@ -610,6 +681,12 @@
         TRANSFER_FIELDS,
         STATION_KIND_OBJECT,
         clearPricing,
+        usesMyPrices,
+        setPriceMode,
+        activeRates,
+        isPriceChange,
+        projectQuantities,
+        repriceProjects,
         computePolylineLengthKm,
         computeProjectMetrics,
         computeTrackCostEur,
@@ -629,6 +706,7 @@
         // Hand-typed per-object prices (browser-local)
         objectCostScope,
         getObjectCosts,
+        migrateStationCosts,
         setObjectCost,
         clearObjectCost,
         clearObjectCosts,

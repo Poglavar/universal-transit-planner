@@ -409,7 +409,8 @@ let nextLineNumber = 1;
 let nextStationId = 1;
 let nextStationSerial = 1;
 let nextDepotSerial = 1;
-let activePricing = PRICING_API.loadPricing();
+let savedProjectId = null;
+let activePricing = PRICING_API.activeRates();
 
 function generateDefaultStationName(stationType) {
     if (stationType === 'depot') {
@@ -3648,23 +3649,22 @@ window.addEventListener('hashchange', event => {
     if (!isCivilObjectsPanelOpen() || !savedProjectId || projectDirty) return;
     if (!location.hash.startsWith('#prices=') && !new URL(event.oldURL).hash.startsWith('#prices=')) return;
     sharedPrices = window.__structureLink.decode(location.hash, PRICING_API.DEFAULT_PRICING);
-    activePricing = sharedPrices?.rates || PRICING_API.loadPricing();
+    activePricing = sharedPrices?.rates || PRICING_API.activeRates();
     invalidateObjectCostOverrides();
     applyPricingOverrides();
     renderCivilObjectsPanel();
 });
 
 function currentObjectCostScope() {
-    // Read the URL here rather than via the shared `urlParams` const further
-    // down the file: costs are computed during init, before that line runs.
-    return PRICING_API.objectCostScope(
-        new URLSearchParams(window.location.search).get('project'),
-    );
+    // A project switch hydrates the next bill before replacing the URL.
+    return PRICING_API.objectCostScope(savedProjectId);
 }
 
 function currentObjectCostOverrides() {
     if (sharedPrices) return sharedPrices.overrides;
-    if (!objectCostOverrides) objectCostOverrides = PRICING_API.getObjectCosts(currentObjectCostScope());
+    if (!objectCostOverrides) {
+        objectCostOverrides = PRICING_API.usesMyPrices() ? PRICING_API.getObjectCosts(currentObjectCostScope()) : {};
+    }
     return objectCostOverrides;
 }
 
@@ -3678,9 +3678,31 @@ function invalidateObjectCostOverrides() {
 function stationPriceKey(track, mark, overrides) {
     const keyAt = dM0 => window.__civilObjects.objectKey({ kind: 'station', dM0 }, track.id);
     const solved = keyAt(mark.dM0);
+    if (!sharedPrices && mark.stationId != null) return 'station|' + (mark.stationId - 1);
     if (!Number.isFinite(mark.unsnappedDM0) || Object.hasOwn(overrides, solved)) return solved;
     const original = keyAt(mark.unsnappedDM0);
     return Object.hasOwn(overrides, original) ? original : solved;
+}
+
+function migrateLoadedStationPrices() {
+    if (!savedProjectId || sharedPrices) return;
+    const scope = currentObjectCostScope();
+    const keys = Object.keys(PRICING_API.getObjectCosts(scope));
+    const matches = [];
+    for (const track of project.tracks) {
+        const prefix = track.id + '|station|';
+        if (!keys.some(key => key.startsWith(prefix))) continue;
+        for (const mark of trackProfileStationMarks(track)) {
+            if (mark.stationId == null) continue;
+            for (const start of [mark.dM0, mark.unsnappedDM0]) {
+                if (Number.isFinite(start)) matches.push([prefix + Math.round(start), 'station|' + (mark.stationId - 1)]);
+            }
+        }
+    }
+    if (matches.length) {
+        PRICING_API.migrateStationCosts(scope, matches);
+        invalidateObjectCostOverrides();
+    }
 }
 
 function trackBillObjects(track, overrides) {
@@ -3688,7 +3710,10 @@ function trackBillObjects(track, overrides) {
     const objects = PRICING_API.detectTrackObjects(pricingTrackView(track), { stationMarks });
     const keys = new Map(stationMarks.map(mark => [mark.dM0, stationPriceKey(track, mark, overrides)]));
     for (const object of objects) {
-        if (object.kind === 'station' && keys.has(object.dM0)) object.key = keys.get(object.dM0);
+        if (object.kind === 'station' && keys.has(object.dM0)) {
+            object.shareKey = object.key;
+            object.key = keys.get(object.dM0);
+        }
     }
     return objects;
 }
@@ -3775,8 +3800,8 @@ function renderCivilObjectsPanel() {
         priceNote: sharedPrices
             ? ui('These prices came from a link. Copy a new link to keep your changes. Your saved prices and the ranking stay unchanged.',
                 'Cijene su preuzete iz poveznice. Za zadržavanje izmjena kopirajte novu poveznicu. Vaše spremljene cijene i poredak ostaju isti.')
-            : ui('Select a price to edit it. Changes are saved in this browser and included in the copied link. They do not affect the ranking.',
-                'Odaberite cijenu za uređivanje. Izmjene se spremaju u ovom pregledniku i ulaze u kopiranu poveznicu. Ne utječu na poredak.'),
+            : ui('Editing a price switches to My prices. It applies only to this project in this browser and to links you copy. The public ranking stays the same.',
+                'Izmjena cijene uključuje prikaz „Moje cijene”. Vrijedi samo za ovaj projekt u ovom pregledniku i u kopiranim poveznicama. Javni poredak ostaje isti.'),
         // The panel is a third of the screen: the icon says "viaduct" perfectly
         // well, and the word was spending the width that the numbers need.
         compactNames: true,
@@ -3795,6 +3820,8 @@ function renderCivilObjectsPanel() {
                 } else {
                     if (costEur === null) PRICING_API.clearObjectCost(currentObjectCostScope(), key);
                     else PRICING_API.setObjectCost(currentObjectCostScope(), key, costEur);
+                    PRICING_API.setPriceMode(true);
+                    activePricing = PRICING_API.activeRates();
                     invalidateObjectCostOverrides();
                 }
                 applyPricingOverrides();
@@ -5804,11 +5831,16 @@ window.addEventListener('beforeunload', event => {
 });
 
 document.addEventListener('click', event => {
-    if ((!hasDraftLine() && !projectDirty) || event.defaultPrevented || event.button !== 0) return;
+    if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
     const anchor = event.target.closest('a[href]');
-    if (!shouldGuardNavigationLink(anchor)) return;
+    if (anchor && (anchor === leaderboardNavLink || anchor.matches('[data-open-leaderboard]'))) {
+        event.preventDefault();
+        leaderboardDialog.open();
+        return;
+    }
+    if ((!hasDraftLine() && !projectDirty) || !shouldGuardNavigationLink(anchor)) return;
 
     event.preventDefault();
     requestNavigationGuard(() => {
@@ -5880,6 +5912,15 @@ function trackForStation(station) {
 // station marks is expensive, so skip it entirely for ordinary prices.
 function applyManualStationPrices(track) {
     const prices = currentObjectCostOverrides();
+    if (!Object.keys(prices).length) return;
+    if (!sharedPrices) {
+        for (const station of project.stations) {
+            if (station.trackId !== track.id) continue;
+            const key = 'station|' + (station.id - 1);
+            if (Object.hasOwn(prices, key)) station.cost = prices[key];
+        }
+        return;
+    }
     if (!Object.keys(prices).some(key => key.startsWith(`${track.id}|station|`))) return;
     for (const mark of trackProfileStationMarks(track)) {
         const key = stationPriceKey(track, mark, prices);
@@ -5952,9 +5993,11 @@ syncPricingLabels();
 
 if (PRICING_API) {
     window.addEventListener('storage', event => {
-        if (sharedPrices || (event.key && event.key !== PRICING_API.STORAGE_KEY)) return;
-        activePricing = PRICING_API.loadPricing();
+        if (sharedPrices || !PRICING_API.isPriceChange(event.key)) return;
+        activePricing = PRICING_API.activeRates();
+        invalidateObjectCostOverrides();
         applyPricingOverrides();
+        if (isCivilObjectsPanelOpen()) renderCivilObjectsPanel();
     });
 }
 
@@ -15223,7 +15266,6 @@ const openUgtBtn = document.getElementById('openUgt');
 const exportProjectBtn = document.getElementById('exportProject');
 const importProjectBtn = document.getElementById('importProject');
 const importProjectFile = document.getElementById('importProjectFile');
-let savedProjectId = null;
 let loadedParentId = null;
 const leaderboardNavLink = document.getElementById('leaderboardNavLink');
 let leaderboardCount = null;
@@ -15293,12 +15335,23 @@ importProjectFile?.addEventListener('change', async () => {
 
 function updateLeaderboardNavLink() {
     if (!leaderboardNavLink) return;
+    leaderboardDialog.updateLinks();
     leaderboardNavLink.textContent = leaderboardCount !== null
         ? `${ui('Leaderboard', 'Ljestvica')} (${leaderboardCount})`
         : ui('Leaderboard', 'Ljestvica');
 }
 // ─── Leaderboard nav link ─────────────────────────────────────────────────
-// Leaderboard is a separate page (leaderboard.html); clicking the nav link navigates there.
+const leaderboardDialog = window.__plannerLeaderboard.create({
+    link: leaderboardNavLink, ui, language: UI_LANGUAGE,
+    currentId: () => savedProjectId,
+    updateCount(count) {
+        leaderboardCount = count;
+        updateLeaderboardNavLink();
+    },
+    select(id) {
+        requestNavigationGuard(() => loadSavedProject(id, null, { fromLeaderboard: true }));
+    },
+});
 
 let loadedParentAuthorName = null;
 let projectDirty = false;
@@ -15964,6 +16017,8 @@ modalConfirm.onclick = async () => {
         Object.assign(project, PROJECT_LIFECYCLE_API.authoredProjectIdentity());
         for (const track of project.tracks) delete track.reference;
         savedProjectId = result.id;
+        leaderboardDialog.invalidate();
+        invalidateObjectCostOverrides();
         loadedParentId = result.id;
         loadedParentAuthorName = authorName;
         const projectNameLabel = document.getElementById('projectNameLabel');
@@ -15971,7 +16026,12 @@ modalConfirm.onclick = async () => {
         syncMapActionButtons();
         updateLeaderboardNavLink();
         history.replaceState(null, '', preserveWorldParams(`?project=${encodeURIComponent(result.id)}`));
-        if (isCivilObjectsPanelOpen()) syncCivilObjectsLink();
+        // A newly saved version owns a separate object-price scope.
+        applyPricingOverrides();
+        if (isCivilObjectsPanelOpen()) {
+            renderCivilObjectsPanel();
+            syncCivilObjectsLink();
+        }
         const connectionResult = await persistPendingRailConnections(result.id);
         const metricsPending = result.metrics_status === 'pending' || result.metrics_status === 'processing';
         const savedMessage = metricsPending
@@ -15980,7 +16040,7 @@ modalConfirm.onclick = async () => {
                 + 'Projekt će se tada pojaviti na ljestvici.'
             : `Projekt spremljen kao nova verzija #${escapeHtml(String(result.id))}. `
                 + 'Za drugi preglednik upotrijebite trenutačnu adresu. '
-                + '<a href="leaderboard.html">Pogledaj ljestvicu</a>';
+                + '<a href="leaderboard.html" data-open-leaderboard>Pogledaj ljestvicu</a>';
         const connectionMessage = connectionResult.saved > 0
             ? ` Spremljeno spojeva: ${connectionResult.saved}.`
             : '';
@@ -16171,10 +16231,6 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
     loadingDiv.classList.remove('hidden');
     setStatusMessage(options.imported ? ui('Importing project...', 'Uvozim projekt...') : 'Učitavam projekt...');
 
-    // Set early so the ljestvica nav link is correct before the async load completes.
-    savedProjectId = projectId;
-    updateLeaderboardNavLink();
-
     try {
         let saved = null;
         let data = importedData;
@@ -16187,6 +16243,15 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Leaderboard and imported projects can arrive before the planning module.
         // Wait before replacing the draft or classifying any of its stations.
         await window.__stationContractReady;
+        if (options.fromLeaderboard) {
+            closeSidebarOnMobile();
+            if (isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
+            setMode('explore');
+            clearRouteEditUndoHistory();
+            teardownElevationDock();
+            ancestorLinkEl?.classList.add('hidden');
+        }
+        savedProjectId = projectId;
         clearExistingProject();
         if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         invalidateObjectCostOverrides();
@@ -16195,7 +16260,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         sharedPrices = projectId && incoming.searchParams.get('project') === String(projectId)
             && /^[1-9]\d*$/.test(position) && data.tracks[Number(position) - 1]
             ? window.__structureLink.decode(incoming.hash, PRICING_API.DEFAULT_PRICING) : null;
-        activePricing = sharedPrices?.rates || PRICING_API.loadPricing();
+        activePricing = sharedPrices?.rates || PRICING_API.activeRates();
         syncPricingLabels();
         project.purpose = data.purpose || 'proposal';
         project.access = data.access || 'editable';
@@ -16562,6 +16627,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // levels-only numbers, and a loaded project showed a different total
         // than the object bill for the same alignment. Everything the model
         // needs exists by now, so price the whole project once, properly.
+        migrateLoadedStationPrices();
         recomputeProjectCostsFromPricing();
         updateTracksListUI();
         updateProjectSummary();
@@ -16716,10 +16782,8 @@ const initialProjectLoadPromise = (async () => {
 })();
 (async () => {
     try {
-        const resp = await fetch(`${API_BASE_URL}/transit/leaderboard?sort=cost_per_person&view=summary`, { cache: 'no-store' });
-        if (!resp.ok) return;
-        const projects = await resp.json();
-        if (!Array.isArray(projects)) return;
+        if (!APP_CONFIG.capabilities?.persistence || !API_BASE_URL) return;
+        const projects = await window.__leaderboardApi.createClient({ apiBaseUrl: API_BASE_URL }).fetchLeaderboard();
         leaderboardCount = projects.length;
         updateLeaderboardNavLink();
         if (!loadProjectId && !blankProjectRequested && !liveNetworkSceneRequested && !station3DDeepLinkRequested && projects[0]?.id) {

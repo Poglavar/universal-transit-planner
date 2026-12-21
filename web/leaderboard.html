@@ -699,6 +699,7 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-1">
 </head>
 
 <body data-page="leaderboard">
@@ -707,6 +708,10 @@
         <div class="page-actions">
             <!-- href set by leaderboard.js (getPlannerBaseHref, +?from when arrived from a project) -->
             <a id="backToPlannerLink" class="nav-link" href="transit.html">← Planer</a>
+            <div class="price-switch" role="group" id="priceMode">
+                <button id="defaultPrices" type="button" aria-pressed="true"></button>
+                <button id="myPrices" type="button" aria-pressed="false"></button>
+            </div>
             <button id="openPrices" class="secondary-action" type="button">Postavi cijene</button>
             <div class="language-switch" role="group" aria-label="Language">
                 <button type="button" data-language="en" aria-label="Use English">EN</button>
@@ -715,14 +720,17 @@
         </div>
     </div>
 
-    <div class="methodology-note">
+    <details class="board-help" open>
+        <summary id="boardHelpTitle"></summary>
+        <div class="methodology-note">
         Klik na zaglavlje stupca sortira tablicu po tom stupcu. Drugi klik mijenja smjer.
         Kod cjenovnih kriterija niža vrijednost je bolja, a kod popularnosti se gleda razlika pozitivnih i negativnih
-        glasova. Strelice sluze za glasanje.
-        Klik na redak ce prikazati projekt na mapi.
+        glasova. Strelicama možete glasati.
+        Klikom na redak otvarate projekt na karti.
         Preuzmi ZIP izvozi trase i stanice kao 3D GeoJSON te linije i veze kao JSON.
         Svi projekti koriste 10 minuta hodanja do stanica za izračun broja stanovnika i radnih mjesta.
-    </div>
+        </div>
+    </details>
 
     <div id="feedback" class="feedback hidden" aria-live="polite"></div>
 
@@ -730,7 +738,7 @@
         aria-labelledby="pricesModalTitle">
         <div class="prices-modal">
             <h2 id="pricesModalTitle">Lokalne cijene gradnje</h2>
-            <p>Ove cijene vrijede samo u ovom pregledniku. Nakon spremanja ljestvica i omjeri se ponovno racunaju
+            <p>Ove cijene vrijede samo u ovom pregledniku. Nakon spremanja ljestvica i omjeri ponovno se računaju
                 lokalno, bez promjene podataka na serveru.</p>
             <div id="pricesGrid" class="prices-grid"></div>
             <div class="modal-actions">
@@ -784,18 +792,18 @@
     <script src="planner-grade/vertical-profile.js?v=20261217-1"></script>
     <script src="planner-grade/civil-objects.js?v=20260731-1"></script>
     <script src="planner-grade/civil-objects-view.js?v=20261221-2"></script>
-    <script src="transit-pricing.js?v=20261221-1"></script>
+    <script src="transit-pricing.js?v=20261221-4"></script>
     <script src="deployment-config.generated.js"></script>
     <script src="city-config.generated.js"></script>
     <script src="city-capabilities.js?v=20261221-1"></script>
     <script src="runtime-config.js?v=20261221-1"></script>
     <script>window.__transitI18n.boot();</script>
     <script src="city-branding.js"></script>
-    <script src="leaderboard-api.js?v=20261015-1"></script>
+    <script src="leaderboard-api.js?v=20261221-4"></script>
     <script src="leaderboard-format.js?v=20260803-1"></script>
     <script src="project-export.js?v=20261219-1"></script>
     <script src="network-thumbnail.js?v=20261219-1"></script>
-    <script src="leaderboard.js?v=20261221-1"></script>
+    <script src="leaderboard.js?v=20261221-4"></script>
 </body>
 
 </html>

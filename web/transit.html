@@ -40,6 +40,7 @@
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
     <link rel="stylesheet" href="transit.css?v=20261221-2">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261221-2">
+    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-1">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
          a 3D deep link shows the loading curtain below as soon as transit.js runs, long
          before the loader at the end of <body> would add them, and the unstyled curtain
@@ -48,11 +49,18 @@
 </head>
 
 <body data-page="planner">
+    <dialog id="leaderboardDialog" class="leaderboard-dialog" aria-labelledby="leaderboardHeading">
+        <header>
+            <h2 id="leaderboardHeading"></h2>
+            <a id="leaderboardPage" href="leaderboard.html" target="_blank" rel="noopener">↗</a>
+            <button type="button" id="closeLeaderboard" autofocus>×</button>
+        </header>
+    </dialog>
     <div id="controlsScrim" class="hidden" aria-hidden="true"></div>
 
     <div id="controls">
         <div class="nav-row">
-            <a href="leaderboard.html" id="leaderboardNavLink" class="nav-pill"
+            <a href="leaderboard.html" id="leaderboardNavLink" class="nav-pill" aria-haspopup="dialog" aria-controls="leaderboardDialog"
                 data-requires-capability="persistence">Ljestvica</a>
             <div class="language-switch" role="group" aria-label="Language">
                 <button type="button" data-language="en" aria-label="Use English">EN</button>
@@ -624,7 +632,7 @@
     <script src="vendor/leaflet-heat/leaflet-heat.js"></script>
     <script src="vendor/turf/turf.min.js"></script>
     <script src="vendor/html2canvas/html2canvas.min.js"></script>
-    <script src="transit-pricing.js?v=20261221-1"></script>
+    <script src="transit-pricing.js?v=20261221-4"></script>
     <script src="passenger-demand.js"></script>
     <script src="city-config.generated.js"></script>
     <script src="city-capabilities.js?v=20261221-1"></script>
@@ -657,7 +665,7 @@
     <script src="route-edit.js?v=20261219-1"></script>
     <script src="work-bar-state.js?v=20261217-4"></script>
     <script src="delete-confirmation.js?v=20261217-1"></script>
-    <script src="structure-link.js?v=20261221-1"></script>
+    <script src="structure-link.js?v=20261221-4"></script>
     <script src="station-parcels.js?v=20261221-2"></script>
     <!-- window.__domPatch: re-render a panel by replacing only what changed -->
     <script src="dom-patch.js?v=20261217-1"></script>
@@ -715,7 +723,9 @@
          reads saved lines with, and before transit.js, which reads its figures while it loads. -->
     <script src="line-services.js?v=20261217-1"></script>
     <script src="ugt-link.js?v=20261220-1"></script>
-    <script src="transit.js?v=20261221-3"></script>
+    <script src="leaderboard-api.js?v=20261221-4"></script>
+    <script src="planner-leaderboard.js?v=20261221-1"></script>
+    <script src="transit.js?v=20261221-4"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
