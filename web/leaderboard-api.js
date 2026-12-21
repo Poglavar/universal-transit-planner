@@ -27,10 +27,16 @@
             return value;
         }
 
-        async function readPages(path) {
+        async function readPages(path, retry = true) {
             const all = [];
             for (let offset = 0; offset <= maxOffset; offset += pageLimit) {
                 const page = await readList(base + '/transit/' + path + '&limit=' + pageLimit + '&offset=' + offset);
+                // An atomic publication can fall between two HTTP requests.
+                // Discard those pages and restart once rather than mixing rankings.
+                if (all.length && page.length && page[0].leaderboard_calculated_at !== all[0].leaderboard_calculated_at) {
+                    if (retry) return readPages(path, false);
+                    throw new Error('Ranking changed during pagination.');
+                }
                 all.push(...page);
                 if (page.length < pageLimit) return all;
             }

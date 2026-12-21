@@ -749,9 +749,9 @@
         Lower cost metrics rank better, while popularity is the difference between positive and negative votes.
         Click a row to open the project on the map. Download ZIP exports tracks and stations as 3D GeoJSON,
         with service lines and connections as JSON.
-        The leaderboard shows resident and job counts from each project's last calculation.
-        Walking times can vary by project. Catchment on the map uses the latest estimates and the selected walking time,
-        so the counts may differ. Both views count overlaps only once.`;
+        When resident or job estimates change, the leaderboard updates in the background.
+        The previous results stay visible until the calculation finishes. Rankings use each project's saved
+        walking time. Catchment on the map uses the selected walking time. Both views count overlaps only once.`;
 
     function normalizeLanguage(value) {
         const language = String(value || '').trim().toLowerCase().split('-')[0];

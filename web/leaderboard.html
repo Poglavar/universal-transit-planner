@@ -9,7 +9,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261221-5"></script>
+    <script src="i18n.js?v=20261221-6"></script>
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <!-- The 📋 object-bill table, shared with transit.html -->
@@ -699,7 +699,7 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-1">
+    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-2">
 </head>
 
 <body data-page="leaderboard">
@@ -721,16 +721,19 @@
     </div>
 
     <details class="board-help" open>
-        <summary id="boardHelpTitle"></summary>
+        <summary>
+            <span id="boardHelpTitle"></span>
+            <time id="boardCalculatedAt" hidden></time>
+        </summary>
         <div class="methodology-note">
         Klik na zaglavlje stupca sortira tablicu po tom stupcu. Drugi klik mijenja smjer.
         Kod cjenovnih kriterija niža vrijednost je bolja, a kod popularnosti se gleda razlika pozitivnih i negativnih
         glasova. Strelicama možete glasati.
         Klikom na redak otvarate projekt na karti.
         Preuzmi ZIP izvozi trase i stanice kao 3D GeoJSON te linije i veze kao JSON.
-        Ljestvica prikazuje podatke o stanovnicima i radnim mjestima iz zadnjeg izračuna za svaki projekt.
-        Vrijeme hodanja može se razlikovati među projektima. Doseg na karti koristi najnovije procjene i odabrano
-        vrijeme hodanja pa se brojke mogu razlikovati. Preklapanja se u oba prikaza broje samo jednom.
+        Kad se promijene procjene broja stanovnika ili radnih mjesta, ljestvica se ažurira u pozadini.
+        Do završetka izračuna prikazuju se prethodni rezultati. Za svaki se projekt koristi spremljeno vrijeme hodanja.
+        Doseg na karti koristi odabrano vrijeme hodanja. Preklapanja se u oba prikaza broje samo jednom.
         </div>
     </details>
 
@@ -801,11 +804,11 @@
     <script src="runtime-config.js?v=20261221-1"></script>
     <script>window.__transitI18n.boot();</script>
     <script src="city-branding.js"></script>
-    <script src="leaderboard-api.js?v=20261221-4"></script>
+    <script src="leaderboard-api.js?v=20261221-5"></script>
     <script src="leaderboard-format.js?v=20260803-1"></script>
     <script src="project-export.js?v=20261219-1"></script>
     <script src="network-thumbnail.js?v=20261219-1"></script>
-    <script src="leaderboard.js?v=20261221-4"></script>
+    <script src="leaderboard.js?v=20261221-5"></script>
 </body>
 
 </html>

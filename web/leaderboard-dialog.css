@@ -78,6 +78,21 @@
 .board-help { width: min(100%, var(--content-max-width)); margin: 0 auto 12px; }
 .board-help summary { color: var(--board-accent); font-size: .85rem; cursor: pointer; }
 .board-help .methodology-note { margin: 8px 0 0; }
+#boardCalculatedAt {
+    float: right;
+    margin-inline-start: 18px;
+    color: #52657b;
+    font-size: .79rem;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+    #boardCalculatedAt:not([hidden]) {
+        display: block;
+        float: none;
+        margin: 4px 0 0 1.05rem;
+    }
+}
 tr.project-row[aria-current="true"] { background: var(--board-tint); box-shadow: inset 4px 0 var(--board-accent); }
 tr.project-row[aria-current="true"] .project-link { color: var(--board-accent); font-weight: bold; }
 .current-marker { font-size: .74rem; font-weight: 600; margin-left: 6px; color: var(--board-accent); }
@@ -105,7 +120,7 @@ body.board-embedded {
 .board-embedded .table-scroll .rank { min-width: 24px; width: auto; }
 .board-embedded .table-scroll .popularity-cell { min-width: 94px; }
 .board-embedded .table-scroll .author-cell { min-width: 110px; }
-@media (min-width: 701px) {
+@media (min-width: 930px) {
     .board-embedded .board-help:not([open]) {
         position: absolute;
         width: auto;

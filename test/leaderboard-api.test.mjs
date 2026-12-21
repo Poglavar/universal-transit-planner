@@ -41,6 +41,26 @@ test('ranked pagination includes later proposals and reuses compact bills across
     assert.match(calls[3], /ids=101,102$/);
 });
 
+test('a publication between leaderboard pages restarts the read without mixing counts', async () => {
+    let calls = 0;
+    const api = createClient({ apiBaseUrl: '/api', pageLimit: 1, fetchImpl: async path => {
+        const offset = Number(new URL(path, 'https://example.test').searchParams.get('offset'));
+        calls++;
+        return json(offset === 2 ? [] : [{ id: offset + 1, leaderboard_calculated_at: calls === 1 ? 'prior' : 'latest' }]);
+    } });
+    const rows = await api.fetchLeaderboard();
+    assert.equal(calls, 5);
+    assert.deepEqual([...rows].map(row => row.leaderboard_calculated_at), ['latest', 'latest']);
+});
+
+test('a repeatedly changing leaderboard fails after one retry', async () => {
+    let calls = 0;
+    const api = createClient({ apiBaseUrl: '/api', pageLimit: 1,
+        fetchImpl: async () => json([{ id: 1, leaderboard_calculated_at: String(++calls) }]) });
+    await assert.rejects(api.fetchLeaderboard(), /changed during pagination/);
+    assert.equal(calls, 4);
+});
+
 test('missing bills fail explicitly and retry without a full geometry fallback', async () => {
     let calls = 0;
     const api = createClient({ apiBaseUrl: '/api', fetchImpl: async () =>

@@ -30,6 +30,16 @@
     const defaultPrices = document.getElementById('defaultPrices');
     const myPrices = document.getElementById('myPrices');
     const priceMode = document.getElementById('priceMode');
+    const calculatedAt = document.getElementById('boardCalculatedAt');
+    function showCalculationTime(value) {
+        const at = timestampValue(value);
+        calculatedAt.hidden = at === null;
+        if (at === null) return;
+        const date = new Date(at);
+        calculatedAt.dateTime = date.toISOString();
+        calculatedAt.textContent = ui('Last calculated', 'Zadnji izračun') + ' · '
+            + date.toLocaleString(UI_LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+    }
     document.body.classList.toggle('board-embedded', Boolean(host));
     document.querySelector('.board-help').open = !host;
     document.getElementById('boardHelpTitle').textContent = ui('How rankings work', 'Kako se računa poredak');
@@ -629,6 +639,7 @@
         }
         contentDiv.removeAttribute('aria-busy');
         currentProjects = next;
+        showCalculationTime(projects[0]?.leaderboard_calculated_at);
         renderLeaderboard();
     }
 
@@ -706,6 +717,7 @@
         contentDiv.removeAttribute('aria-busy');
         showFeedback('');
         syncTabLinks();
+        calculatedAt.hidden = true;
         if (activeTab === 'unranked') loadUnranked();
         else if (activeTab === 'existing') loadExisting();
         else loadLeaderboard();
@@ -1232,6 +1244,7 @@
         });
     }
 
+    let previousSummary;
     async function loadLeaderboard({ preserveContent = false } = {}) {
         const revision = ++listRevision;
         if (!preserveContent) {
@@ -1242,11 +1255,22 @@
             // Column sorting is local. It must not change ranked membership.
             const payload = await leaderboardDataApi.fetchLeaderboard();
             if (revision !== listRevision) return;
+            // Keep the table, focused row and active pricing scenario intact if
+            // the stored ranking has not changed since the last visible visit.
+            const summary = JSON.stringify(payload);
+            if (preserveContent && summary === previousSummary && serverProjects.length) return;
+            previousSummary = summary;
             serverProjects = payload.map(applyCachedProjectDetail);
             updateTabCount('ranked', serverProjects.length);
             await rebuildCurrentProjects();
         } catch (error) {
             if (revision !== listRevision) return;
+            if (preserveContent && contentDiv.querySelector('.project-row')) {
+                showFeedback(ui('Could not refresh the ranking. Showing the previous results.',
+                    'Ažuriranje ljestvice nije uspjelo. Prikazani su prethodni rezultati.'), true);
+                previousSummary = null;
+                return;
+            }
             contentDiv.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
             showFeedback(ui('Unable to load the leaderboard.', 'Učitavanje ljestvice nije uspjelo.'), true);
         }
@@ -1288,9 +1312,21 @@
             if (stale) {
                 setActiveTab(activeTab);
                 prefetchInactiveTabCounts();
+            } else if (activeTab === 'ranked') {
+                loadLeaderboard({ preserveContent: true });
             }
         });
     }
+
+    // The map keeps its iframe mounted between visits. Never poll a closed
+    // dialog or a hidden page. A long-lived visible board also picks up changes.
+    function refreshVisibleBoard() {
+        if (document.hidden || activeTab !== 'ranked' || pendingVotes.size) return;
+        if (host && !window.frameElement?.closest('dialog')?.open) return;
+        loadLeaderboard({ preserveContent: true });
+    }
+    document.addEventListener('visibilitychange', refreshVisibleBoard);
+    window.setInterval(refreshVisibleBoard, 5 * 60 * 1000);
 
     openPricesBtn?.addEventListener('click', () => openPricesModal());
     cancelPricesBtn?.addEventListener('click', () => closePricesModal());

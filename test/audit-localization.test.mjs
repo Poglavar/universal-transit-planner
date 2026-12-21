@@ -119,10 +119,10 @@ test('heatmap activity and leaderboard loading/disabled values use named message
     assert.match(leaderboard, /const lockedValue = isFixed \? `×\$\{field.fixedValue\}` : i18n.t\('comingSoon'\)/);
 });
 
-test('ranking help distinguishes saved counts from live walking estimates in both languages', () => {
+test('ranking help explains background updates and saved walking times in both languages', () => {
     assert.doesNotMatch(html, /Svi projekti koriste 10 minuta/);
-    assert.match(html, /zadnjeg izračuna[\s\S]*najnovije procjene/);
-    assert.match(catalogue, /last calculation[\s\S]*latest estimates/);
+    assert.match(html, /ažurira u pozadini[\s\S]*spremljeno vrijeme hodanja/);
+    assert.match(catalogue, /updates in the background[\s\S]*saved\s+walking time/);
 });
 
 // Both pages ask for the same revision of the message catalogue, and every script that uses it is
