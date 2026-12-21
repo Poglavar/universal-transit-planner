@@ -48,7 +48,7 @@
 
         const area = mode === 'area';
         const rows = [
-            ['all', ui('All parcels', 'Ukupno parcela')],
+            ['all', area ? ui('Total area', 'Ukupna površina') : ui('All parcels', 'Ukupno parcela')],
             ['upToFive', ui('Up to 5 owners', 'Do 5 suvlasnika')],
             ['upToThree', ui('Up to 3 owners', 'Do 3 suvlasnika')],
             ['sole', ui('One owner', 'Jedan vlasnik')],

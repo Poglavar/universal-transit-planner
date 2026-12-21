@@ -239,7 +239,7 @@ function getAudioCtx() {
     return _audioCtx;
 }
 function playArrivalBeep() {
-    if (!_audioAllowed || isStation3DMapSuspended()) return;
+    if (window.plannerMuted || !_audioAllowed || isStation3DMapSuspended()) return;
     try {
         const ctx = getAudioCtx();
         const osc = ctx.createOscillator();
@@ -312,12 +312,12 @@ const STATION_ORDER_GAP_M = 1;
 const HEATMAP_CONFIG = {
     residents: {
         label: 'stanovnika',
-        gradient: { 0.1: '#4dabf7', 0.3: '#3b5bdb', 0.6: '#7048e8', 1.0: '#c2255c' },
+        gradient: { 0.1: '#4cdec9', 0.3: '#00bfb9', 0.6: '#009eb5', 1.0: '#00648f' },
         max: 300,
     },
     jobs: {
         label: 'radnih mjesta',
-        gradient: { 0.1: '#2b8a3e', 0.3: '#f59f00', 0.6: '#e8590c', 1.0: '#c92a2a' },
+        gradient: { 0.1: '#ff92ab', 0.3: '#f25a9a', 0.6: '#e23191', 1.0: '#c10970' },
         max: 200,
     },
 };
@@ -507,10 +507,7 @@ let previewStationDistanceLayer = null;
 let previewStationDistanceLineId = null;
 let previewStationSpacingSummary = null;
 let stationCatchmentRefreshToken = 0;
-let heatmapLayer = null;
-let activeHeatmapField = null;
-let heatmapRequestToken = 0;
-let heatmapLoadingField = null;
+let heatmapRefreshTimer = null;
 let railStationsLayer = null;
 let railStationsLoading = false;
 let railStationsVisible = false;
@@ -572,8 +569,10 @@ const toggleBtn = document.getElementById('toggleControls');
 const controlsScrim = document.getElementById('controlsScrim');
 const lineControlsDiv = document.getElementById('lineControls');
 const walkTimeOptions = Array.from(document.querySelectorAll('input[name="walkTime"]'));
-const togglePopulationHeatmapBtn = document.getElementById('togglePopulationHeatmap');
-const toggleJobsHeatmapBtn = document.getElementById('toggleJobsHeatmap');
+const heatmaps = {
+    residents: { input:document.getElementById('togglePopulationHeatmap'), enabled:false, layer:null, request:null, count:0 },
+    jobs: { input:document.getElementById('toggleJobsHeatmap'), enabled:false, layer:null, request:null, count:0 }
+};
 const toggleTrackDrawingBtn = document.getElementById('toggleTrackDrawing');
 const toggleStationPlacementBtn = document.getElementById('toggleStationPlacement');
 const toggleRouteEditingBtn = document.getElementById('toggleRouteEditing');
@@ -632,11 +631,11 @@ function updateParcelHelp() {
     section.hidden = !stationParcels;
     if (!stationParcels) return;
     const station = selectedObject?.type === 'station' && selectedObject.ref;
-    const data = station && stationParcels.read(station.catchmentPolygon);
+    const data = station ? stationParcels.read(station.catchmentPolygon) : window.networkParcelData?.();
     const coverage = section.querySelector('[data-coverage]');
     coverage.hidden = !data;
     if (data) {
-        const name = getStationDisplayName(station);
+        const name = station ? getStationDisplayName(station) : ui('Whole network', 'Cijela mreža');
         const ratio = formatNumber(data.covered) + ' / ' + formatNumber(data.all.count);
         coverage.textContent = name + ' · ' + ui(`Ownership recorded for ${ratio} parcels.`, `Poznato vlasništvo za ${ratio} parcela.`);
     }
@@ -919,6 +918,7 @@ function syncWalkTimeControls(nextValue, { persist = false } = {}) {
     walkTimeOptions.forEach(option => {
         option.checked = option.value === walkMinutes;
     });
+    window.syncProjectReach?.();
     if (persist) {
         persistWalkTime(walkMinutes);
     }
@@ -3904,6 +3904,29 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
     }
 }
 
+// The sidebar shortcut and shared links open the same view. Keep the active
+// editing session when reopening the panel from the sidebar.
+function openStructuresWithProfile(track) {
+    hidePlannerCabHint();
+    if (currentMode === 'edit' && elevationDockTargetTrack() === track) {
+        setElevationDockExpanded(true);
+    } else {
+        startHeightEditing(track);
+    }
+    openCivilObjectsPanel();
+    requestAnimationFrame(() => {
+        if (isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
+            fitCivilObjectBounds(L.latLngBounds(track.latlngs), false);
+        }
+    });
+}
+
+function openSidebarStructures() {
+    if (!CAPABILITIES.terrain || !project.tracks.length) return;
+    if (hasDraftLine()) return setStatusMessage(I18N.t('finishTrackHint'));
+    openStructuresWithProfile(chainageTrack() || project.tracks[0]);
+}
+
 function openCivilObjectsPanel() {
     const panel = document.getElementById('civilObjectsPanel');
     if (!panel) return;
@@ -3925,7 +3948,7 @@ function openCivilObjectsPanel() {
     renderCivilObjectsPanel();
     panel.classList.remove('hidden');
     document.body.classList.add('objects-panel-open');
-    document.querySelector('.elevation-dock-objects').setAttribute('aria-expanded', 'true');
+    document.querySelectorAll('[aria-controls="civilObjectsPanel"]').forEach(button => button.setAttribute('aria-expanded', 'true'));
     syncCivilObjectsLink();
     syncViewportChrome();
 }
@@ -3934,7 +3957,7 @@ function closeCivilObjectsPanel() {
     const panel = document.getElementById('civilObjectsPanel');
     if (panel) panel.classList.add('hidden');
     document.body.classList.remove('objects-panel-open');
-    document.querySelector('.elevation-dock-objects').setAttribute('aria-expanded', 'false');
+    document.querySelectorAll('[aria-controls="civilObjectsPanel"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
     syncCivilObjectsLink();
     syncViewportChrome();
     clearCivilObjectLocate();
@@ -6005,107 +6028,9 @@ function getLineStopDwellSeconds(line) {
     return LINE_STOP_DWELL_SECONDS[normalizeGauge(line.gauge)];
 }
 
-function featureFromGeometry(geometry) {
-    return geometry ? turf.feature(geometry) : null;
-}
-
-function unionPolygonFeatures(firstFeature, secondFeature) {
-    if (!firstFeature) return secondFeature;
-    if (!secondFeature) return firstFeature;
-
-    const merged = turf.union(turf.featureCollection([firstFeature, secondFeature]));
-    return merged || firstFeature;
-}
-
-function intersectPolygonFeatures(firstFeature, secondFeature) {
-    if (!firstFeature || !secondFeature) return null;
-    return turf.intersect(turf.featureCollection([firstFeature, secondFeature]));
-}
-
-function buildProjectCoverageGeometries() {
-    const stationFeatures = project.stations
-        .map(station => featureFromGeometry(station.catchmentPolygon))
-        .filter(Boolean);
-
-    if (stationFeatures.length === 0) {
-        return { uniqueGeometry: null, multiCoverageGeometry: null };
-    }
-
-    let uniqueCoverageFeature = null;
-    let multiCoverageFeature = null;
-
-    for (const stationFeature of stationFeatures) {
-        if (!uniqueCoverageFeature) {
-            uniqueCoverageFeature = stationFeature;
-            continue;
-        }
-
-        const overlapFeature = intersectPolygonFeatures(uniqueCoverageFeature, stationFeature);
-        if (overlapFeature) {
-            multiCoverageFeature = unionPolygonFeatures(multiCoverageFeature, overlapFeature);
-        }
-
-        uniqueCoverageFeature = unionPolygonFeatures(uniqueCoverageFeature, stationFeature);
-    }
-
-    return {
-        uniqueGeometry: uniqueCoverageFeature ? uniqueCoverageFeature.geometry : null,
-        multiCoverageGeometry: multiCoverageFeature ? multiCoverageFeature.geometry : null,
-    };
-}
-
-async function computeProjectCoverageStats() {
-    const rawPopulation = project.stations.reduce((sum, station) => sum + station.catchmentPopulation, 0);
-    const rawJobs = project.stations.reduce((sum, station) => sum + station.catchmentJobs, 0);
-
-    if (project.stations.length <= 1) {
-        return {
-            uniquePopulation: rawPopulation,
-            uniqueJobs: rawJobs,
-            multiPopulation: 0,
-            multiJobs: 0,
-            rawPopulation,
-            rawJobs,
-        };
-    }
-
-    const { uniqueGeometry, multiCoverageGeometry } = buildProjectCoverageGeometries();
-    if (!uniqueGeometry) {
-        return {
-            uniquePopulation: rawPopulation,
-            uniqueJobs: rawJobs,
-            multiPopulation: 0,
-            multiJobs: 0,
-            rawPopulation,
-            rawJobs,
-        };
-    }
-
-    try {
-        const [uniqueStats, multiStats] = await Promise.all([
-            fetchCatchmentStats(uniqueGeometry),
-            multiCoverageGeometry ? fetchCatchmentStats(multiCoverageGeometry) : Promise.resolve(null),
-        ]);
-
-        return {
-            uniquePopulation: uniqueStats.catchment_population ?? rawPopulation,
-            uniqueJobs: uniqueStats.catchment_jobs ?? rawJobs,
-            multiPopulation: multiStats?.catchment_population ?? 0,
-            multiJobs: multiStats?.catchment_jobs ?? 0,
-            rawPopulation,
-            rawJobs,
-        };
-    } catch (error) {
-        console.error('Project coverage dedupe error:', error);
-        return {
-            uniquePopulation: rawPopulation,
-            uniqueJobs: rawJobs,
-            multiPopulation: 0,
-            multiJobs: 0,
-            rawPopulation,
-            rawJobs,
-        };
-    }
+function computeProjectCoverageStats() {
+    return window.__networkReach.calculate(project.stations, getCurrentWalkMinutes(), polygons =>
+        fetchJson(apiEndpoint('/transit/project-catchment'), { polygons }));
 }
 
 function normalizeLatLngTuple(value) {
@@ -9284,23 +9209,99 @@ function showDisabledCatchmentStatsPanel() {
 }
 
 function updateHeatmapButtons() {
-    togglePopulationHeatmapBtn.classList.toggle('active', activeHeatmapField === 'residents');
-    toggleJobsHeatmapBtn.classList.toggle('active', activeHeatmapField === 'jobs');
+    for (const [field, state] of Object.entries(heatmaps)) {
+        const input = state.input;
+        input.checked = state.enabled;
+        const label = input.closest('label');
+        label.setAttribute('aria-busy', String(!!state.request));
+        label.classList.toggle('is-loading', !!state.request);
+        label.querySelector('small').textContent = state.request
+            ? ui('Loading…', 'Učitavanje…')
+            : '';
+        label.querySelector('.compact-toggle-label').textContent = field === 'residents' ? ui('Residents', 'Stanovnici') : ui('Jobs', 'Radna mjesta');
+        label.title = state.layer ? I18N.t(field === 'residents' ? 'heatmapPopulationStatus' : 'heatmapJobsStatus', { count: state.count.toLocaleString(UI_LOCALE) }) : '';
+    }
+    const key = document.getElementById('b-heat-mix');
+    key.hidden = !(heatmaps.residents.enabled && heatmaps.jobs.enabled);
+}
 
-    const isLoading = heatmapLoadingField !== null;
-    togglePopulationHeatmapBtn.disabled = isLoading;
-    toggleJobsHeatmapBtn.disabled = isLoading;
+function clearHeatmapLayer(field) {
+    const state = heatmaps[field];
+    state.enabled = false;
+    state.request?.abort();
+    state.request = null;
+    if (state.layer) map.removeLayer(state.layer);
+    state.layer = null;
+    state.count = 0;
+    updateHeatmapButtons();
+}
 
-    togglePopulationHeatmapBtn.textContent = heatmapLoadingField === 'residents'
-        ? ui('Loading…', 'Učitavanje...') : ui('Population', 'Stanovnici');
-    toggleJobsHeatmapBtn.textContent = heatmapLoadingField === 'jobs'
-        ? ui('Loading…', 'Učitavanje...') : ui('Jobs', 'Radna mjesta');
+async function loadHeatmap(field) {
+    const state = heatmaps[field];
+    if (!state.enabled) return;
+    state.request?.abort();
+    const controller = new AbortController();
+    state.request = controller;
+    updateHeatmapButtons();
+    const bounds = map.getBounds();
+    const bbox = [bounds.getWest(),bounds.getSouth(),bounds.getEast(),bounds.getNorth()].join(',');
+    try {
+        const response = await fetch(BUILDINGS_HEATMAP_URL+'?bbox='+bbox+'&field='+field, {signal:controller.signal});
+        if (!response.ok) throw new Error('HTTP '+response.status);
+        const points = await response.json();
+        if (state.request !== controller || !state.enabled) return;
+        const config = HEATMAP_CONFIG[field];
+        const positions = points.map(p=>[p.lat,p.lng,p.value]);
+        if (state.layer) {
+            state.layer.setLatLngs(positions);
+        } else {
+            const layer = L.heatLayer(positions, {
+                radius: 18, blur: 22, maxZoom: 17,
+                max: config.max, gradient: config.gradient,
+            });
+            layer.addTo(map);
+            layer._canvas.dataset.density=field;
+            state.layer = layer;
+        }
+        state.count = points.length;
+    } catch (error) {
+        if (state.request !== controller || controller.signal.aborted) return;
+        clearHeatmapLayer(field);
+        const name = field==='residents' ? ui('residents','stanovnika') : ui('jobs','radnih mjesta');
+        setStatusMessage(ui('Unable to load the '+name+' layer.', 'Učitavanje sloja '+name+' nije uspjelo.'),true);
+    } finally {
+        if (state.request === controller) {
+            state.request=null;
+            updateHeatmapButtons();
+        }
+    }
+}
+
+function toggleHeatmap(field) {
+    const state = heatmaps[field];
+    if (!state.input.checked) return clearHeatmapLayer(field);
+    state.enabled = true;
+    return loadHeatmap(field);
+}
+
+function refreshVisibleHeatmaps() {
+    for (const [field, state] of Object.entries(heatmaps)) {
+        if (!state.enabled) continue;
+        state.request?.abort();
+        state.request = null;
+    }
+    clearTimeout(heatmapRefreshTimer);
+    heatmapRefreshTimer = setTimeout(() => {
+        for (const field of Object.keys(heatmaps)) {
+            if (heatmaps[field].enabled && !heatmaps[field].request) loadHeatmap(field);
+        }
+    }, 140);
 }
 
 function updateRailStationsButton() {
     toggleRailStationsBtn.checked = railStationsVisible;
     toggleRailStationsBtn.disabled = railStationsLoading;
-    toggleRailStationsText.textContent = railStationsLoading ? ui('Loading…', 'Učitavanje...') : ui('Rail', 'Vlak');
+    toggleRailStationsText.textContent = railStationsLoading ? ui('Loading…', 'Učitavanje...') : ui('Rail simulation', 'Simulacija vlakova');
 }
 
 function updateReferenceRailProjectsButton() {
@@ -9310,14 +9311,14 @@ function updateReferenceRailProjectsButton() {
     if (toggleReferenceRailProjectsText) {
         toggleReferenceRailProjectsText.textContent = referenceRailLoading
             ? ui('Loading…', 'Učitavanje...')
-            : ui('Other railways', 'Ostale pruge');
+            : ui('Rail tracks', 'Željezničke pruge');
     }
 }
 
 function updateTramStopsButton() {
     toggleTramStopsBtn.checked = tramStopsVisible;
     toggleTramStopsBtn.disabled = tramStopsLoading;
-    toggleTramStopsText.textContent = tramStopsLoading ? ui('Loading…', 'Učitavanje...') : ui('Tram', 'Tramvaj');
+    toggleTramStopsText.textContent = tramStopsLoading ? ui('Loading…', 'Učitavanje...') : ui('Tram simulation', 'Simulacija tramvaja');
 }
 
 function updateTerrainMapButton() {
@@ -9386,16 +9387,6 @@ function setTerrainMapVisible(visible) {
         closeWalkPopup();
     }
     updateTerrainMapButton();
-}
-
-function clearHeatmapLayer() {
-    if (heatmapLayer) {
-        map.removeLayer(heatmapLayer);
-        heatmapLayer = null;
-    }
-    activeHeatmapField = null;
-    heatmapLoadingField = null;
-    updateHeatmapButtons();
 }
 
 function clearRailStationsLayer() {
@@ -9494,59 +9485,6 @@ async function loadTramStopsData() {
     return tramStopsDataPromise;
 }
 
-async function loadHeatmap(field, options = {}) {
-    const { preserveStatus = false } = options;
-    const config = HEATMAP_CONFIG[field];
-    if (!config) return;
-    if (typeof L.heatLayer !== 'function') {
-        throw new Error('Heatmap plugin nije učitan.');
-    }
-
-    const token = ++heatmapRequestToken;
-    heatmapLoadingField = field;
-    updateHeatmapButtons();
-
-    const bounds = map.getBounds();
-    const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`;
-
-    try {
-        const response = await fetch(`${BUILDINGS_HEATMAP_URL}?bbox=${bbox}&field=${field}`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const points = await response.json();
-        if (token !== heatmapRequestToken) return;
-
-        if (heatmapLayer) map.removeLayer(heatmapLayer);
-        heatmapLayer = L.heatLayer(
-            points.map(point => [point.lat, point.lng, point.value]),
-            {
-                radius: 18,
-                blur: 22,
-                maxZoom: 17,
-                max: config.max,
-                gradient: config.gradient,
-            }
-        ).addTo(map);
-
-        activeHeatmapField = field;
-        if (!preserveStatus) {
-            setStatusMessage(I18N.t(field === 'residents' ? 'heatmapPopulationStatus' : 'heatmapJobsStatus', {
-                count: points.length.toLocaleString(UI_LOCALE),
-            }));
-        }
-    } catch (error) {
-        if (token !== heatmapRequestToken) return;
-        if (!preserveStatus) {
-            setStatusMessage(error.message, true);
-        }
-        throw error;
-    } finally {
-        if (token === heatmapRequestToken) {
-            heatmapLoadingField = null;
-            updateHeatmapButtons();
-        }
-    }
-}
-
 async function toggleRailStations() {
     if (railStationsVisible) {
         clearRailStationsLayer();
@@ -9570,6 +9508,7 @@ async function toggleRailStations() {
         }
         railStationsVisible = true;
         if (window.railwaySim) window.railwaySim.setEnabled(simulationAvailable);
+        if (simulationAvailable && !referenceRailVisible && !referenceRailLoading) void toggleReferenceRailProjects({keepView:true});
         setStatusMessage(stations.length > 0
             ? `Prikazano ${formatNumber(stations.length)} postojećih željezničkih stanica.`
             : 'Prikazan je željeznički promet.');
@@ -9582,7 +9521,7 @@ async function toggleRailStations() {
     }
 }
 
-async function toggleReferenceRailProjects() {
+async function toggleReferenceRailProjects({keepView=false} = {}) {
     if (referenceRailLoading) return;
     if (referenceRailVisible) {
         referenceRailVisible = false;
@@ -9605,7 +9544,7 @@ async function toggleReferenceRailProjects() {
         if (count === null) {
             throw new Error('reference-project geometry endpoint unavailable');
         }
-        fitMapToConnectedReferenceRailContext();
+        if (!keepView) fitMapToConnectedReferenceRailContext();
         setStatusMessage(count > 0
             ? `Prikazano ${formatNumber(count)} dionica drugih projekata na karti i u 3D prikazu.`
             : 'Za ovo područje nema pripremljenih drugih željezničkih projekata.');
@@ -9641,6 +9580,7 @@ async function toggleTramStops() {
         tramStopsLayer.addTo(map);
         tramStopsVisible = true;
         if (window.tramSim) window.tramSim.setEnabled(true);
+        window.setTramTrackVisibility?.(true);
         setStatusMessage(`Prikazano ${formatNumber(stops.length)} postojećih tramvajskih stanica.`);
     } catch (error) {
         console.error('Tram stops load error:', error);
@@ -10166,35 +10106,16 @@ async function applySharedTram3DLink(options = {}) {
     setStatusMessage(`Otvorena podijeljena 3D vožnja: ${routeLabel}, od ${startLabel} prema ${goalLabel}.`);
 }
 
-async function toggleHeatmap(field) {
-    if (activeHeatmapField === field) {
-        clearHeatmapLayer();
-        closeSidebarOnMobile();
-        updateStatus();
-        return;
-    }
-
-    closeSidebarOnMobile();
-    showMapLoader('Učitavanje...');
-    try {
-        await loadHeatmap(field);
-    } catch (error) {
-        console.error('Heatmap load error:', error);
-    } finally {
-        hideMapLoader();
-    }
+for (const [field,state] of Object.entries(heatmaps)) {
+    state.input.onchange=()=>toggleHeatmap(field);
 }
-
-togglePopulationHeatmapBtn.onclick = () => toggleHeatmap('residents');
-toggleJobsHeatmapBtn.onclick = () => toggleHeatmap('jobs');
-toggleRailStationsBtn.onchange = () => { closeSidebarOnMobile(); toggleRailStations(); };
+toggleRailStationsBtn.onchange = () => { toggleRailStations(); };
 if (toggleReferenceRailProjectsBtn) {
     toggleReferenceRailProjectsBtn.onchange = () => {
-        closeSidebarOnMobile();
         toggleReferenceRailProjects();
     };
 }
-toggleTramStopsBtn.onchange = () => { closeSidebarOnMobile(); toggleTramStops(); };
+toggleTramStopsBtn.onchange = () => { toggleTramStops(); };
 if (toggleTerrainMapInput) {
     toggleTerrainMapInput.onchange = () => {
         closeSidebarOnMobile();
@@ -10219,10 +10140,6 @@ if (toggleDemandLabelsInput) {
         if (!toggleDemandLabelsInput.checked) clearDemandLabels();
     };
 }
-// Walk-time changes also auto-close sidebar so the catchment is visible
-walkTimeOptions.forEach(radio => {
-    radio.addEventListener('change', () => closeSidebarOnMobile());
-});
 updateHeatmapButtons();
 updateRailStationsButton();
 updateTramStopsButton();
@@ -13836,12 +13753,7 @@ map.on('dblclick', function (e) {
     }
 });
 
-map.on('moveend', function () {
-    if (!activeHeatmapField || heatmapLoadingField) return;
-    loadHeatmap(activeHeatmapField, { preserveStatus: true }).catch(error => {
-        console.error('Heatmap refresh error:', error);
-    });
-});
+map.on('moveend', refreshVisibleHeatmaps);
 
 // Disable default double-click zoom when drawing
 map.doubleClickZoom.disable();
@@ -14573,12 +14485,15 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
     }
 
     const stationLabel = stations.length === 1 ? 'stanice' : 'stanica';
+    const inform = message => {
+        if (!sidebarOpen || !document.querySelector('#group-doseg[open]')) setStatusMessage(message);
+    };
 
-    loadingDiv.classList.remove('hidden');
+    // Leave the map and walking controls usable during the network refresh.
     if (walkMinutes <= 0) {
-        setStatusMessage(`Ažuriram doseg ${stationLabel} (isključen)...`);
+        inform(`Ažuriram doseg ${stationLabel} (isključen)...`);
     } else {
-        setStatusMessage(`Ponovno računam doseg ${stationLabel} za ${walkMinutes} min hodanja...`);
+        inform(`Ponovno računam doseg ${stationLabel} za ${walkMinutes} min hodanja...`);
     }
 
     try {
@@ -14590,7 +14505,8 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
                 if (refreshToken !== stationCatchmentRefreshToken) return;
                 const data = walkMinutes <= 0
                     ? { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 }
-                    : await fetchCachedStationCatchment(priorityStation.latlng[0], priorityStation.latlng[1], walkMinutes);
+                    : window.__networkReach.original(priorityStation, walkMinutes)
+                        || await fetchCachedStationCatchment(priorityStation.latlng[0], priorityStation.latlng[1], walkMinutes);
                 if (refreshToken !== stationCatchmentRefreshToken) return;
                 applyStationCatchmentData(priorityStation, data, walkMinutes);
                 if (selectedStationId === priorityStationId) refreshSelectedObjectDetails();
@@ -14604,7 +14520,8 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
                 if (walkMinutes <= 0) {
                     return Promise.resolve({ catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 });
                 }
-                return fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
+                return window.__networkReach.original(station, walkMinutes)
+                    || fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
             }));
             if (refreshToken !== stationCatchmentRefreshToken) return;
             remaining.forEach((station, i) => applyStationCatchmentData(station, results[i], walkMinutes));
@@ -14621,18 +14538,15 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
 
         updateProjectSummary();
         if (walkMinutes <= 0) {
-            setStatusMessage('Doseg isključen.');
+            inform('Doseg isključen.');
         } else {
-            setStatusMessage(`Doseg ${stationLabel} ažuriran: ${walkMinutes} min hodanja.`);
+            inform(`Doseg ${stationLabel} ažuriran: ${walkMinutes} min hodanja.`);
         }
     } catch (err) {
         if (refreshToken !== stationCatchmentRefreshToken) return;
+        updateProjectSummary();
         console.error('Station catchment refresh error:', err);
         setStatusMessage(err.message, true);
-    } finally {
-        if (refreshToken === stationCatchmentRefreshToken) {
-            loadingDiv.classList.add('hidden');
-        }
     }
 }
 
@@ -15201,12 +15115,13 @@ function markProjectDirty() {
 }
 
 function applyCoverageStats(coverageStats, totalCost) {
-    sumPopulationEl.textContent = formatNumber(coverageStats.uniquePopulation);
-    sumMultiPopulationEl.textContent = formatNumber(coverageStats.multiPopulation);
-    sumJobsEl.textContent = formatNumber(coverageStats.uniqueJobs);
-    sumMultiJobsEl.textContent = formatNumber(coverageStats.multiJobs);
-    sumCostPerPersonEl.textContent = coverageStats.uniquePopulation > 0 ? formatCost(totalCost / coverageStats.uniquePopulation) : '\u2014';
-    sumCostPerJobEl.textContent = coverageStats.uniqueJobs > 0 ? formatCost(totalCost / coverageStats.uniqueJobs) : '\u2014';
+    const number = value => Number.isFinite(value) ? formatNumber(value) : '—';
+    sumPopulationEl.textContent = number(coverageStats.uniquePopulation);
+    sumMultiPopulationEl.textContent = number(coverageStats.multiPopulation);
+    sumJobsEl.textContent = number(coverageStats.uniqueJobs);
+    sumMultiJobsEl.textContent = number(coverageStats.multiJobs);
+    sumCostPerPersonEl.textContent = coverageStats.uniquePopulation > 0 ? formatCost(totalCost / coverageStats.uniquePopulation) : '—';
+    sumCostPerJobEl.textContent = coverageStats.uniqueJobs > 0 ? formatCost(totalCost / coverageStats.uniqueJobs) : '—';
 }
 
 function updateProjectSummary({ pricesOnly = false } = {}) {
@@ -15225,11 +15140,13 @@ function updateProjectSummary({ pricesOnly = false } = {}) {
     document.getElementById('sumCost').textContent = formatCost(summaryCost);
     document.getElementById('sumStations').textContent = String(project.stations.length);
 
-    if (pricesOnly) {
+    if (pricesOnly || (lastCoverage?.uniquePopulation != null && lastCoverage?.uniqueJobs != null
+        && window.__networkReach.matches(lastCoverage, project.stations, getCurrentWalkMinutes()))) {
         if (lastCoverage) applyCoverageStats(lastCoverage, summaryCost);
         return;
     }
     lastCoverage = null;
+    window.syncProjectReach?.();
     // Show loading indicators and debounce the expensive coverage stats API call
     if (project.stations.length > 0) {
         sumPopulationEl.textContent = '...';
@@ -15244,6 +15161,20 @@ function updateProjectSummary({ pricesOnly = false } = {}) {
     coverageDebounceTimer = setTimeout(() => {
         computeProjectCoverageStats().then(coverageStats => {
             if (requestToken !== projectSummaryRequestToken) return;
+            if (coverageStats.minutes !== getCurrentWalkMinutes()) return;
+            if (coverageStats.complete && !window.__networkReach.matches(coverageStats, project.stations, coverageStats.minutes)) return;
+            if (coverageStats.stationStats?.length === project.stations.length) {
+                let changed = false;
+                coverageStats.stationStats.forEach(([people, jobs], index) => {
+                    const station = project.stations[index];
+                    if (station.catchmentPopulation === people && station.catchmentJobs === jobs) return;
+                    station.catchmentPopulation = people;
+                    station.catchmentJobs = jobs;
+                    changed = true;
+                });
+                if (changed && typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
+                if (changed && selectedObject?.type === 'station') refreshSelectedObjectDetails();
+            }
             lastCoverage = coverageStats;
             applyCoverageStats(coverageStats, summaryCost);
         });
@@ -16284,7 +16215,6 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         const effectiveWalkTime = normalizeWalkTimeValue(storedWalkTime || data.walkMinutes);
         const effectiveWalkMinutes = parseInt(effectiveWalkTime, 10);
         const canReuseSavedCatchments = !savedMetricsPending
-            && !storedWalkTime
             && Number(saved?.project_data?.walkMinutes) === effectiveWalkMinutes;
         const runtimeLineIds = [];
         const derivedStationHydrationJobs = [];
@@ -16343,7 +16273,8 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
                 ? getInterpolatedLevel(track, stationAnchor.segmentIndex, stationAnchor.t)
                 : 0;
             const stationType = stData.stationType;
-            const cachedStation = canReuseSavedCatchments ? getSavedComputedStationData(saved, index) : null;
+            const savedStation = !savedMetricsPending && getSavedComputedStationData(saved, index);
+            const cachedStation = canReuseSavedCatchments && savedStation?.catchmentPolygon ? savedStation : null;
             const stationIcon = L.divIcon({
                 className: getStationMarkerClass(trackGauge, stationType, stationLevel),
                 iconSize: [16, 16], iconAnchor: [8, 8],
@@ -16374,6 +16305,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
                 markerLayer,
             };
 
+            window.__networkReach.remember(station, Number(saved?.project_data?.walkMinutes), savedStation);
             runtimeStationIds.push(station.id);
             project.stations.push(station);
             attachStationClickHandler(station);
@@ -16642,7 +16574,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             const bounds = L.latLngBounds(allPoints);
             // Finish this fit synchronously for a structures link. Otherwise
             // Leaflet's pending zoom can overwrite the focused profile fit.
-            map.fitBounds(bounds, { padding: [50, 50], ...(urlParams.has('structures') ? { animate: false } : {}) });
+            map.fitBounds(bounds, { paddingTopLeft: [50,50], paddingBottomRight: [sidebarOpen && !mobileSidebarMedia.matches ? 395 : 50,50], ...(urlParams.has('structures') ? { animate: false } : {}) });
         }
 
         if (options.imported) {
@@ -16888,13 +16820,7 @@ const initialProjectLoadPromise = (async () => {
     const track = loaded && CAPABILITIES.terrain && /^[1-9]\d*$/.test(structures)
         && project.tracks[Number(structures) - 1];
     if (track) {
-        startHeightEditing(track);
-        openCivilObjectsPanel();
-        requestAnimationFrame(() => {
-            if (isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
-                fitCivilObjectBounds(L.latLngBounds(track.latlngs), false);
-            }
-        });
+        openStructuresWithProfile(track);
     } else if (loadProjectId) {
         showPlannerCabHint();
     }

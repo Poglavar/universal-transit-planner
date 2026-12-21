@@ -17,7 +17,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261221-3"></script>
+    <script src="i18n.js?v=20261221-4"></script>
     <script src="corridor-format.js?v=20261219-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
@@ -46,6 +46,7 @@
          before the loader at the end of <body> would add them, and the unstyled curtain
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
+    <link href="planner-sidebar.css?v=20261221-1" rel="stylesheet">
 </head>
 
 <body data-page="planner">
@@ -85,10 +86,23 @@
         <button id="openUgt" class="control-group sidebar-secondary-btn" type="button" data-i18n="openUgt" hidden disabled>Otvori u UGT-u ↗</button>
 
         <div class="control-group heatmap-buttons">
-            <button id="togglePopulationHeatmap" class="heatmap-btn" type="button"
-                data-requires-capability="population">Stanovnici</button>
-            <button id="toggleJobsHeatmap" class="heatmap-btn" type="button"
-                data-requires-capability="jobs">Radna mjesta</button>
+            <label class="compact-toggle" for="togglePopulationHeatmap" data-requires-capability="population">
+                <span class="compact-toggle-switch">
+                    <input id="togglePopulationHeatmap" class="compact-toggle-input" type="checkbox">
+                    <span class="compact-toggle-track" aria-hidden="true"></span>
+                </span>
+                <span class="compact-toggle-label">Stanovnici</span>
+                <small aria-live="polite"></small>
+            </label>
+            <label class="compact-toggle" for="toggleJobsHeatmap" data-requires-capability="jobs">
+                <span class="compact-toggle-switch">
+                    <input id="toggleJobsHeatmap" class="compact-toggle-input" type="checkbox">
+                    <span class="compact-toggle-track" aria-hidden="true"></span>
+                </span>
+                <span class="compact-toggle-label">Radna mjesta</span>
+                <small aria-live="polite"></small>
+            </label>
+            <div id="b-heat-mix" hidden></div>
         </div>
 
         <div class="control-group reference-toggle-group">
@@ -666,7 +680,8 @@
     <script src="work-bar-state.js?v=20261217-4"></script>
     <script src="delete-confirmation.js?v=20261217-1"></script>
     <script src="structure-link.js?v=20261221-4"></script>
-    <script src="station-parcels.js?v=20261221-2"></script>
+    <script src="station-parcels.js?v=20261221-3"></script>
+    <script src="network-reach.js?v=20261221-1"></script>
     <!-- window.__domPatch: re-render a panel by replacing only what changed -->
     <script src="dom-patch.js?v=20261217-1"></script>
     <script src="work-bar.js?v=20261217-4"></script>
@@ -725,7 +740,7 @@
     <script src="ugt-link.js?v=20261220-1"></script>
     <script src="leaderboard-api.js?v=20261221-4"></script>
     <script src="planner-leaderboard.js?v=20261221-1"></script>
-    <script src="transit.js?v=20261221-4"></script>
+    <script src="transit.js?v=20261221-5"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
@@ -735,6 +750,7 @@
          The dependency-free facade still defers the renderer graph until use. -->
     <script src="station3d-planner.js"></script>
     <script src="vendor/station3d/loader.js"></script>
+    <script src="planner-sidebar.js?v=20261221-1"></script>
 </body>
 
 </html>

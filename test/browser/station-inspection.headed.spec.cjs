@@ -154,7 +154,9 @@ test('shared prices reopen without changing the saved project or local prices', 
     value: { writeText: async url => { window.copiedUrl = url; } },
   }));
   await openSaved(page, '&structures=1');
-  const station = page.locator('.civil-objects-cost[data-key*="|station|"]').first();
+  // Local prices follow a station's index. Shared links retain track and chainage.
+  const station = page.locator('.civil-objects-cost[data-key="station|0"], .civil-objects-cost[data-key*="|station|"]').first();
+  await expect(station).toHaveAttribute('data-key', 'station|0');
   const surface = page.locator('.civil-objects-cost[data-key="1|at-grade"]');
   const edit = async (target, price) => {
     await target.click();
@@ -175,6 +177,7 @@ test('shared prices reopen without changing the saved project or local prices', 
   await expect(station).toHaveAttribute('data-cost', '7500000');
   await expect(surface).toHaveAttribute('data-cost', '12000000');
   const key = await station.getAttribute('data-key');
+  expect(key).toMatch(/^1\|station\|\d+$/);
   expect(new URLSearchParams(new URL(url).hash.slice(1)).get(key)).toBe('7500000');
   await page.reload();
   await expect(station).toBeVisible();
@@ -189,6 +192,7 @@ test('shared prices reopen without changing the saved project or local prices', 
   await page.locator('#closeCivilObjects').click();
   expect(new URL(page.url()).hash).toBe('');
   await page.goto('/transit.html?project=88&lang=hr&structures=1');
+  await expect(station).toHaveAttribute('data-key', 'station|0');
   await expect(station).toHaveAttribute('data-cost', '9000000');
 });
 

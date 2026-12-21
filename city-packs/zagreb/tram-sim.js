@@ -1449,6 +1449,7 @@
 
     // ─── Track Layer ──────────────────────────────────────────────────────
 
+    let displayTracks = false;
     function showTracks() {
         if (trackLayer) map.removeLayer(trackLayer);
         trackLayer = L.geoJSON({ type: 'FeatureCollection', features: trackFeatures }, {
@@ -1474,7 +1475,6 @@
         ensureScheduleLoaded().catch(() => {});
         if (simEnabled) return;
         simEnabled = true;
-        showTracks();
         updateTrams();
         window.simClock.setSimActive('tram', true);
     }
@@ -1482,7 +1482,6 @@
     function disableSim() {
         if (!simEnabled) return;
         simEnabled = false;
-        hideTracks();
         for (const [, marker] of tramMarkers) {
             if (map.hasLayer(marker)) map.removeLayer(marker);
         }
@@ -1495,6 +1494,13 @@
     }
 
     window.tramSim = {
+        setTrackVisibility(value) {
+            displayTracks = value;
+            if (!value) return hideTracks();
+            ensureInitialized();
+            if (trackFeatures.length) showTracks();
+        },
+        tracksVisible: () => !!trackLayer && map.hasLayer(trackLayer),
         setEnabled: setSimEnabled,
         isEnabled: () => simEnabled,
         whenReady: () => {
@@ -1562,7 +1568,7 @@
                 0
             );
             console.log(`Tram sim light: ${trackFeatures.length} track features, ${osmTrackFeatures.length} OSM features, ${Object.keys(routedSegments).length} routed pairs loaded, ${switchRuleCount} switch rules`);
-            if (simEnabled) showTracks();
+            if (displayTracks) showTracks();
             resolveLightReady?.();
             window.dispatchEvent(new CustomEvent('tramSim:light-ready'));
         } catch (err) {
