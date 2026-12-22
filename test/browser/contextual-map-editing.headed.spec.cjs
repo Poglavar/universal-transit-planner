@@ -78,6 +78,61 @@ test.describe('contextual map-click editing', () => {
     await expect(sheet(page).locator('.sel-inline-spinner')).toHaveCount(0);
   });
 
+  test('clicking a station emphasizes its own catchment border and softens neighboring catchments', async ({ page }) => {
+    const polyFor = (lng, lat) => ({
+      type: 'Polygon',
+      coordinates: [[[lng - 0.008, lat - 0.006], [lng + 0.008, lat - 0.006], [lng + 0.008, lat + 0.006], [lng - 0.008, lat + 0.006], [lng - 0.008, lat - 0.006]]],
+    });
+    await page.route('**/api/transit/station-catchment', route => {
+      const body = route.request().postDataJSON?.() || {};
+      return route.fulfill({
+        json: {
+          catchmentPolygon: polyFor(body.lng ?? 15.97, body.lat ?? 45.81),
+          catchmentPopulation: 1500,
+          catchmentJobs: 700,
+        },
+      });
+    });
+
+    await drawRoute(page, [[0.30, 0.50], [0.62, 0.50]]);
+    await clickRoute(page, 0, 0.30);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
+
+    await clickRoute(page, 0, 0.70);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(2);
+
+    const readStyles = () => page.evaluate(() => project.stations.map(s => {
+      const child = Object.values(s.catchmentLayer?._layers || {})[0];
+      return child ? { weight: child.options.weight, color: child.options.color, opacity: child.options.opacity } : null;
+    }));
+
+    // Idle: both catchments have weight 1.
+    expect((await readStyles()).map(s => s.weight)).toEqual([1, 1]);
+
+    // Click station 0: station 0 border is emphasized (weight 3.5), station 1 is dimmed.
+    const st0 = await stationSpot(page, 0);
+    await page.mouse.click(st0.x, st0.y);
+    await expect(sheet(page)).toBeVisible();
+    const after0 = await readStyles();
+    expect(after0[0].weight).toBe(3.5);
+    expect(after0[0].color).toBe('#312e81');
+    expect(after0[1].weight).toBe(1);
+    expect(after0[1].opacity).toBeLessThan(0.6);
+
+    // Click station 1: emphasis moves cleanly to station 1.
+    const st1 = await stationSpot(page, 1);
+    await page.mouse.click(st1.x, st1.y);
+    const after1 = await readStyles();
+    expect(after1[1].weight).toBe(3.5);
+    expect(after1[0].weight).toBe(1);
+
+    // Close station dialog: both catchments return to normal style.
+    await sheet(page).locator('.popup-close').click();
+    expect((await readStyles()).map(s => s.weight)).toEqual([1, 1]);
+  });
+
   test('choosing a gauge on bare map places node 1 in that gauge, shows floating Undo, and draws a track without an edit bar', async ({ page }) => {
     await clickMap(page, 0.36, 0.48);
     const start1000 = page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]');

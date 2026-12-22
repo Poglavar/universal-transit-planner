@@ -58,6 +58,10 @@ const PUBLIC_LAND_PANE = 'public-land-pane';
 const publicLandPane = map.createPane(PUBLIC_LAND_PANE);
 publicLandPane.style.zIndex = '365';
 publicLandPane.style.pointerEvents = 'none';
+const STATION_CATCHMENT_PANE = 'station-catchment-pane';
+const stationCatchmentPane = map.createPane(STATION_CATCHMENT_PANE);
+stationCatchmentPane.style.zIndex = '380';
+stationCatchmentPane.style.pointerEvents = 'none';
 const TRACK_LEVEL_PANE = 'track-level-pane';
 const trackLevelPane = map.createPane(TRACK_LEVEL_PANE);
 trackLevelPane.style.zIndex = '455';
@@ -6333,12 +6337,50 @@ async function computeStationCatchmentData(latlng, walkMinutes, options = {}) {
     };
 }
 
+const STATION_CATCHMENT_STYLE = Object.freeze({
+    color: STATION_CATCHMENT_COLOR,
+    fillColor: STATION_CATCHMENT_COLOR,
+    fillOpacity: 0.15,
+    weight: 1,
+    opacity: 0.85,
+});
+const STATION_CATCHMENT_SELECTED_STYLE = Object.freeze({
+    color: '#312e81',
+    fillColor: STATION_CATCHMENT_COLOR,
+    fillOpacity: 0.24,
+    weight: 3.5,
+    opacity: 1,
+});
+const STATION_CATCHMENT_DIMMED_STYLE = Object.freeze({
+    color: STATION_CATCHMENT_COLOR,
+    fillColor: STATION_CATCHMENT_COLOR,
+    fillOpacity: 0.10,
+    weight: 1,
+    opacity: 0.45,
+});
+
 function createStationCatchmentLayer(geometry) {
     if (!geometry) return null;
     return L.geoJSON(geometry, {
-        style: { color: STATION_CATCHMENT_COLOR, fillColor: STATION_CATCHMENT_COLOR, fillOpacity: 0.15, weight: 1 },
+        pane: STATION_CATCHMENT_PANE,
+        style: STATION_CATCHMENT_STYLE,
         interactive: false,
     }).addTo(map);
+}
+
+function syncSelectedStationCatchmentHighlight() {
+    const selectedStation = selectedObject?.type === 'station' ? selectedObject.ref : null;
+    for (const station of project.stations) {
+        if (!station.catchmentLayer) continue;
+        if (!selectedStation) {
+            station.catchmentLayer.setStyle(STATION_CATCHMENT_STYLE);
+        } else if (station === selectedStation) {
+            station.catchmentLayer.setStyle(STATION_CATCHMENT_SELECTED_STYLE);
+            station.catchmentLayer.bringToFront();
+        } else {
+            station.catchmentLayer.setStyle(STATION_CATCHMENT_DIMMED_STYLE);
+        }
+    }
 }
 
 // ─── Station Graph Traversal (for line building) ────────────────────────
@@ -10743,6 +10785,7 @@ async function refreshTrackStationCatchments(track) {
                 station.catchmentPopulation = data.catchmentPopulation;
                 station.catchmentJobs = data.catchmentJobs;
                 station.catchmentLayer = createStationCatchmentLayer(data.catchmentPolygon);
+                syncSelectedStationCatchmentHighlight();
             } catch (err) {
                 if (station._catchmentRefreshId !== tokens.get(station)) continue;
                 station.catchmentPolygon = null;
@@ -11782,6 +11825,7 @@ function deselectObject({ keepMode = false } = {}) {
     pendingPanClearTarget = null;
     selectedObject = null;
     editingStationTitleId = null;
+    syncSelectedStationCatchmentHighlight();
 
     if (wasEditing) setMode('explore');
     syncExclusiveEditInteractivity();
@@ -11828,6 +11872,7 @@ function selectObject(type, id, ref, clickLatLng) {
             const el = station.markerLayer.getElement();
             if (el) el.classList.add('station-marker-selected');
         }
+        syncSelectedStationCatchmentHighlight();
     } else if (type === 'train') {
         const { train, line } = ref;
         if (train?.marker) {
@@ -15147,6 +15192,7 @@ function applyStationCatchmentData(station, derivedData, walkMinutes) {
         map.removeLayer(station.catchmentLayer);
     }
     station.catchmentLayer = createStationCatchmentLayer(derivedData.catchmentPolygon);
+    syncSelectedStationCatchmentHighlight();
     // Catchment population/jobs affect gravity model attraction weights
     if (typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
 }
