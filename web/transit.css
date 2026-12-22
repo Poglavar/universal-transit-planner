@@ -1144,11 +1144,69 @@ body.sidebar-open .map-action-toolbar {
     color: #084298;
 }
 
-/* --- Misc --- */
+/* --- Unified loading spinner --- */
+:root {
+    --spinner-size: 16px;
+    --spinner-border: 2px;
+    --spinner-track: #cbd5e1;
+    --spinner-accent: #2563eb;
+    --spinner-duration: 0.75s;
+}
 .hidden { display: none !important; }
-#loading { display: flex; align-items: center; margin-top: 10px; color: #007bff; }
-.spinner { border: 3px solid #f3f3f3; border-top: 3px solid #007bff; border-radius: 50%; width: 15px; height: 15px; animation: spin 1s linear infinite; margin-right: 8px; }
+#loading { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: #334155; font-size: 13px; font-weight: 600; }
+.ui-spinner,
+.spinner,
+.sel-inline-spinner,
+.sel-popup-btn-loader,
+.elevation-dock-loading-spinner {
+    display: inline-block;
+    box-sizing: border-box;
+    flex: none;
+    width: var(--spinner-size);
+    height: var(--spinner-size);
+    border: var(--spinner-border) solid var(--spinner-track);
+    border-top-color: var(--spinner-accent);
+    border-radius: 50%;
+    animation: ui-spin var(--spinner-duration) linear infinite;
+}
+.ui-spinner--sm,
+.sel-inline-spinner {
+    --spinner-size: 12px;
+    --spinner-border: 2px;
+}
+.ui-spinner--lg,
+.elevation-dock-loading-spinner {
+    --spinner-size: 28px;
+    --spinner-border: 3px;
+}
+.ui-spinner--inverse,
+.sel-popup-btn-loader {
+    --spinner-size: 12px;
+    --spinner-border: 2px;
+    --spinner-track: rgba(255, 255, 255, 0.42);
+    --spinner-accent: #ffffff;
+}
+@keyframes ui-spin { to { transform: rotate(360deg); } }
 @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .ui-spinner,
+    .spinner,
+    .sel-inline-spinner,
+    .sel-popup-btn-loader,
+    .elevation-dock-loading-spinner { animation-duration: 1.8s; }
+}
+.sel-station-parcels { position: relative; }
+.sel-parcel-loading-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.52);
+    border-radius: 8px;
+    z-index: 2;
+}
+.sel-station-parcels:has(.sel-parcel-loading-overlay) > :not(.sel-parcel-loading-overlay) { opacity: 0.42; }
 .snap-marker { width: 14px; height: 14px; background: #007bff; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.4); opacity: 0.8; }
 .snap-marker-transfer { width: 18px; height: 18px; background: #f59f00; border: 2px solid white; box-shadow: 0 0 8px rgba(245,159,0,0.6); }
 .snap-marker-junction { width: 18px; height: 18px; background: #6b7280; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 8px rgba(107,114,128,0.7); }
@@ -1813,21 +1871,6 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     opacity: 0.5;
     cursor: wait;
 }
-.elevation-dock-loading-spinner {
-    width: 30px;
-    height: 30px;
-    box-sizing: border-box;
-    border: 4px solid rgba(71, 85, 105, 0.24);
-    border-top-color: #2563eb;
-    border-radius: 50%;
-    animation: elevation-dock-spin 0.8s linear infinite;
-}
-@keyframes elevation-dock-spin {
-    to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-    .elevation-dock-loading-spinner { animation-duration: 1.8s; }
-}
 @media (max-width: 768px) {
     .elevation-dock {
         bottom: 44px;                    /* above the bottom drag-handle bar */
@@ -2267,26 +2310,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .draft-finish-btn,
     .draft-cancel-node-btn { width: 38px; height: 38px; }
 }
-.sel-popup-btn-loader {
-    display: inline-block;
-    flex: 0 0 auto;
-    width: 12px;
-    height: 12px;
-    border: 2px solid rgba(255, 255, 255, 0.42);
-    border-top-color: #ffffff;
-    border-radius: 50%;
-    animation: spin 0.75s linear infinite;
-}
 .sel-inline-spinner {
-    display: inline-block;
-    width: 11px;
-    height: 11px;
-    margin-right: 4px;
     vertical-align: -1px;
-    border: 2px solid #cbd5e1;
-    border-top-color: #2563eb;
-    border-radius: 50%;
-    animation: spin 0.75s linear infinite;
 }
 
 /* --- Service-line details inside the shared bottom panel --- */

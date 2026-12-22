@@ -402,10 +402,29 @@
         }
 
         .loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
             text-align: center;
             padding: 40px;
-            color: #666;
+            color: #475569;
+            font-weight: 600;
         }
+        .loading::before {
+            content: "";
+            display: inline-block;
+            box-sizing: border-box;
+            flex: none;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #cbd5e1;
+            border-top-color: #2563eb;
+            border-radius: 50%;
+            animation: ui-spin 0.75s linear infinite;
+        }
+        @keyframes ui-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .loading::before { animation-duration: 1.8s; } }
 
         .error {
             text-align: center;
@@ -777,14 +796,14 @@
 
     <div class="leaderboard-tabs" role="tablist">
         <a id="tabRanked" class="lb-tab active" href="?tab=ranked" role="tab"
-            aria-selected="true">Rangirani <span class="lb-tab-count">…</span></a>
+            aria-selected="true">Rangirani <span class="lb-tab-count"></span></a>
         <a id="tabUnranked" class="lb-tab" href="?tab=unranked" role="tab"
-            aria-selected="false">Nerangirani <span class="lb-tab-count">…</span></a>
+            aria-selected="false">Nerangirani <span class="lb-tab-count"></span></a>
         <!-- Reconstructed EXISTING lines stored as ordinary projects. Tabs are not
              mutually exclusive: these also appear under Nerangirani when they
              have no ridership metrics. -->
         <a id="tabExisting" class="lb-tab" href="?tab=existing" role="tab"
-            aria-selected="false">Postojeće <span class="lb-tab-count">…</span></a>
+            aria-selected="false">Postojeće <span class="lb-tab-count"></span></a>
     </div>
 
     <div id="walkTimeBar" class="walk-time-bar" hidden>

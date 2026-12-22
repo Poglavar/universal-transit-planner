@@ -183,12 +183,12 @@
   }
   const measuresOverlay = make('div', 'b-reach-busy-overlay');
   measuresOverlay.setAttribute('aria-hidden', 'true');
-  measuresOverlay.innerHTML = '<span class="b-reach-spinner"></span>';
+  measuresOverlay.innerHTML = '<span class="ui-spinner b-reach-spinner"></span>';
   measuresOverlay.hidden = true;
   measures.append(grid,parcelRows,measuresOverlay);
   reach.append(catchment,notice,measures);
   const reachGroup=groups.doseg;
-  const reachSummarySpinner = make('span', 'b-reach-spinner b-reach-summary-spinner');
+  const reachSummarySpinner = make('span', 'ui-spinner ui-spinner--sm b-reach-spinner b-reach-summary-spinner');
   reachSummarySpinner.setAttribute('aria-hidden', 'true');
   reachSummarySpinner.hidden = true;
   const reachSubRow = make('span', 'b-reach-sub-row');
@@ -246,9 +246,10 @@
       displayedWalkTime=mins;
       showMinutes(mins);
     }
-    reachGroup.details.classList.toggle('is-recalculating', busy);
-    reachGroup.details.setAttribute('aria-busy', String(busy));
-    reachSummarySpinner.hidden = !busy;
+    const pendingMeasures = busy || (active && !ready);
+    reachGroup.details.classList.toggle('is-recalculating', pendingMeasures);
+    reachGroup.details.setAttribute('aria-busy', String(pendingMeasures));
+    reachSummarySpinner.hidden = !pendingMeasures;
     walkSlider.disabled = busy;
     choices.forEach(input => { input.disabled = busy; });
     catchment.classList.toggle('is-disabled', busy);
@@ -257,8 +258,8 @@
     const population=included ? formatNumber(lastCoverage.uniquePopulation)+' '+ui('residents','stan.') : '';
     const jobs=ready && Number.isFinite(lastCoverage.uniqueJobs) ? formatNumber(lastCoverage.uniqueJobs)+' '+ui('jobs','rad. mj.') : '';
     const overview=!mins ? ui('Walking off','Hodanje isključeno') : join([walkText(mins),population,jobs]);
-    text(reachGroup.sub, busy
-      ? ui('Recalculating catchment…', 'Računam doseg…')
+    text(reachGroup.sub, pendingMeasures
+      ? ui('Recalculating catchment', 'Računam doseg')
       : open && active && project.stations.length>1 ? ui('Overlaps are counted once','Preklapanja se broje samo jednom') : overview);
     if(!available) parcelBoundary=null;
     else if(open && networkInspector) {
@@ -267,16 +268,16 @@
     }
     networkInspector?.select(open ? parcelBoundary : null);
     measures.hidden=!active;
-    measures.classList.toggle('is-busy', busy);
-    measures.setAttribute('aria-busy', String(busy));
-    measuresOverlay.hidden = !busy;
+    measures.classList.toggle('is-busy', pendingMeasures);
+    measures.setAttribute('aria-busy', String(pendingMeasures));
+    measuresOverlay.hidden = !pendingMeasures;
     notice.hidden=active && (!ready || Number.isFinite(lastCoverage.uniquePopulation));
     text(notice,!mins ? ui('Set a walking time to see the catchment.','Odaberite vrijeme hodanja za prikaz dosega.')
       : !project.stations.length ? ui('Add a station to see the network catchment.','Dodajte stanicu za prikaz dosega mreže.')
       : available ? ui('Building statistics unavailable.','Podaci o stanovnicima i radnim mjestima nisu dostupni.')
       : ui('The full walking boundary is unavailable.','Nije dostupan doseg svih stanica.'));
     grid.hidden=!!(active && ready && !available);
-    grid.classList.toggle('b-pending',!ready || busy);
+    grid.classList.toggle('b-pending', pendingMeasures);
     parcelRows.hidden=!networkInspector || !active || !!(ready && !available);
     if(!open || parcelRows.hidden) return;
     const data=available ? networkInspector.read(parcelBoundary) : undefined;
@@ -316,8 +317,9 @@
   const footer = id('saveSection');
   const actions=footer.querySelector('.save-actions');
   actions.append(id('discardChanges'),id('shareProject'),id('saveProject'));
-  main.append(projectCard,draw,pointStats,settingsHead);
-  root.append(top,nav,main,footer,id('loading'));
+  const loadingCard = id('loading');
+  main.append(loadingCard,projectCard,draw,pointStats,settingsHead);
+  root.append(top,nav,main,footer);
   q('.reference-toggle-group').remove();
   q('.compact-toggle-group').remove();
   const simTram=id('toggleTramStops'), simRail=id('toggleRailStations');
@@ -358,7 +360,8 @@
       tab.setAttribute('aria-pressed',String(tab.classList.contains('active')));
     }
     text(projectNumber,savedProjectId ? ui('Project ','Projekt ')+savedProjectId:ui('Draft','Skica'));
-    projectCard.hidden=projectBox.classList.contains('hidden') && list.classList.contains('hidden');
+    const projectLoading = !loadingCard.classList.contains('hidden');
+    projectCard.hidden = projectLoading || (projectBox.classList.contains('hidden') && list.classList.contains('hidden'));
     const neat=label.textContent.replace(/\s+—\s*$/,'').trim();
     if(neat!==label.textContent) label.textContent=neat;
     label.hidden=!neat;

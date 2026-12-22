@@ -60,20 +60,24 @@
             return '<div class="sel-row"><span class="sel-label">' + label +
                 '</span><span class="sel-value">' + value + '</span></div>';
         }
-        const owners = data === undefined ? '…' : data.distinctOwners == null ? '—'
+        const loading = data === undefined;
+        const owners = loading ? '' : data.distinctOwners == null ? '—'
             : (data.estimated ? '≈ ' : '') + format(data.distinctOwners);
         const toggle = (id, label) => '<button type="button" data-parcel-mode="' + id +
             '" aria-pressed="' + (mode === id) + '">' + label + '</button>';
         const measures = rows.map(([key, label]) => {
-            if (!data) return row(label, '…');
+            if (loading) return row(label, '');
             if (key !== 'all' && !data.covered) return row(label, '—');
             const total = data[key];
             return row(label, area ? format(total.areaM2) + ' m²' : format(total.count));
         }).join('');
+        const spinner = loading
+            ? '<div class="sel-parcel-loading-overlay" aria-hidden="true"><span class="ui-spinner"></span></div>'
+            : '';
         return row(ui('Distinct owners', 'Suvlasnika'), owners) +
             '<div class="sel-parcel-header"><strong>' + heading + '</strong>' +
             '<div role="group" aria-label="' + heading + '">' + toggle('count', ui('Count', 'Broj')) +
-            toggle('area', ui('Area', 'Površina')) + '</div></div>' + measures;
+            toggle('area', ui('Area', 'Površina')) + '</div></div>' + measures + spinner;
     }
 
     root.__stationParcels = { createInspector, markup };

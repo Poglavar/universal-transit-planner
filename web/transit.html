@@ -38,7 +38,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261222-13">
+    <link rel="stylesheet" href="transit.css?v=20261222-14">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261222-1">
     <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
@@ -46,7 +46,7 @@
          before the loader at the end of <body> would add them, and the unstyled curtain
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
-    <link href="planner-sidebar.css?v=20261222-6" rel="stylesheet">
+    <link href="planner-sidebar.css?v=20261222-7" rel="stylesheet">
 </head>
 
 <body data-page="planner">
@@ -339,9 +339,9 @@
             </div>
         </div>
 
-        <div id="loading" class="hidden">
-            <div class="spinner"></div>
-            <span>Računam...</span>
+        <div id="loading" class="hidden" role="status" aria-live="polite">
+            <span class="ui-spinner" aria-hidden="true"></span>
+            <span id="loadingText">Učitavam projekt</span>
         </div>
 
     </div>
@@ -673,7 +673,7 @@
     <script src="delete-confirmation.js?v=20261217-1"></script>
     <script src="structure-link.js?v=20261221-4"></script>
     <script src="map-layers-url.js?v=20261222-3"></script>
-    <script src="station-parcels.js?v=20261221-3"></script>
+    <script src="station-parcels.js?v=20261222-1"></script>
     <script src="network-reach.js?v=20261221-1"></script>
     <!-- window.__domPatch: re-render a panel by replacing only what changed -->
     <script src="dom-patch.js?v=20261217-1"></script>
@@ -734,7 +734,7 @@
     <script src="leaderboard-api.js?v=20261221-4"></script>
     <script src="planner-leaderboard.js?v=20261221-1"></script>
     <script src="density-layer.js?v=20261222-3"></script>
-    <script src="transit.js?v=20261222-24"></script>
+    <script src="transit.js?v=20261222-25"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
@@ -744,7 +744,7 @@
          The dependency-free facade still defers the renderer graph until use. -->
     <script src="station3d-planner.js"></script>
     <script src="vendor/station3d/loader.js"></script>
-    <script src="planner-sidebar.js?v=20261222-5"></script>
+    <script src="planner-sidebar.js?v=20261222-6"></script>
 </body>
 
 </html>

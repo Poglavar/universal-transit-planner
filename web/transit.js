@@ -9277,9 +9277,14 @@ function updateHeatmapButtons() {
         const label = input.closest('label');
         label.setAttribute('aria-busy', String(!!state.request));
         label.classList.toggle('is-loading', !!state.request);
-        label.querySelector('small').textContent = state.request
-            ? ui('Loading…', 'Učitavanje…')
-            : '';
+        const metaEl = label.querySelector('small');
+        if (state.request) {
+            if (!metaEl.querySelector('.ui-spinner')) {
+                metaEl.innerHTML = '<span class="ui-spinner ui-spinner--sm" aria-hidden="true"></span>';
+            }
+        } else {
+            metaEl.textContent = '';
+        }
         label.querySelector('.compact-toggle-label').textContent = field === 'residents' ? ui('Residents', 'Stanovnici') : ui('Jobs', 'Radna mjesta');
         label.title = state.enabled && state.count ? I18N.t(field === 'residents' ? 'heatmapPopulationStatus' : 'heatmapJobsStatus', { count: state.count.toLocaleString(UI_LOCALE) }) : '';
     }
@@ -9467,24 +9472,31 @@ function refreshVisibleHeatmaps() {
 function updateRailStationsButton() {
     toggleRailStationsBtn.checked = railStationsVisible;
     toggleRailStationsBtn.disabled = railStationsLoading;
-    toggleRailStationsText.textContent = railStationsLoading ? ui('Loading…', 'Učitavanje...') : ui('Rail simulation', 'Simulacija vlakova');
+    const label = toggleRailStationsBtn.closest('label');
+    label?.classList.toggle('is-loading', railStationsLoading);
+    label?.setAttribute('aria-busy', String(railStationsLoading));
+    toggleRailStationsText.textContent = ui('Rail simulation', 'Simulacija vlakova');
 }
 
 function updateReferenceRailProjectsButton() {
     if (!toggleReferenceRailProjectsBtn) return;
     toggleReferenceRailProjectsBtn.checked = referenceRailVisible;
     toggleReferenceRailProjectsBtn.disabled = referenceRailLoading;
+    const label = toggleReferenceRailProjectsBtn.closest('label');
+    label?.classList.toggle('is-loading', referenceRailLoading);
+    label?.setAttribute('aria-busy', String(referenceRailLoading));
     if (toggleReferenceRailProjectsText) {
-        toggleReferenceRailProjectsText.textContent = referenceRailLoading
-            ? ui('Loading…', 'Učitavanje...')
-            : ui('Rail tracks', 'Željezničke pruge');
+        toggleReferenceRailProjectsText.textContent = ui('Rail tracks', 'Željezničke pruge');
     }
 }
 
 function updateTramStopsButton() {
     toggleTramStopsBtn.checked = tramStopsVisible;
     toggleTramStopsBtn.disabled = tramStopsLoading;
-    toggleTramStopsText.textContent = tramStopsLoading ? ui('Loading…', 'Učitavanje...') : ui('Tram simulation', 'Simulacija tramvaja');
+    const label = toggleTramStopsBtn.closest('label');
+    label?.classList.toggle('is-loading', tramStopsLoading);
+    label?.setAttribute('aria-busy', String(tramStopsLoading));
+    toggleTramStopsText.textContent = ui('Tram simulation', 'Simulacija tramvaja');
 }
 
 function updateTerrainMapButton() {
@@ -11367,8 +11379,8 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${walkLabel}</button></div>
             ${point.walkMinutes <= 0
                 ? `<div class="sel-row"><span class="sel-label">${ui('Catchment disabled.', 'Doseg isključen.')}</span></div>`
-                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '<span class="sel-inline-spinner" aria-hidden="true"></span>…' : formatNumber(point.population)}</span></div>
-                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '<span class="sel-inline-spinner" aria-hidden="true"></span>…' : formatNumber(point.jobs)}</span></div>
+                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatNumber(point.population)}</span></div>
+                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatNumber(point.jobs)}</span></div>
                    ${stationParcels && point.catchmentPolygon
                        ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
         `;
@@ -16897,6 +16909,12 @@ function clearExistingProject() {
 }
 
 async function loadSavedProject(projectId, importedData = null, options = {}) {
+    const loadingTextEl = document.getElementById('loadingText');
+    if (loadingTextEl) {
+        loadingTextEl.textContent = options.imported
+            ? ui('Importing project', 'Uvozim projekt')
+            : ui('Loading project', 'Učitavam projekt');
+    }
     loadingDiv.classList.remove('hidden');
     setStatusMessage(options.imported ? ui('Importing project...', 'Uvozim projekt...') : 'Učitavam projekt...');
 
@@ -17332,7 +17350,8 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             return;
         }
         savedProjectId = projectId;
-        await refreshLoadedRailJunctions(projectId);
+        loadingDiv.classList.add('hidden');
+        void refreshLoadedRailJunctions(projectId);
         updateLeaderboardNavLink();
         history.replaceState(null, '', preserveWorldParams(`?project=${encodeURIComponent(projectId)}`));
         loadedParentId = Number(projectId);

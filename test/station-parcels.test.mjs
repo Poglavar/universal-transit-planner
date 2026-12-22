@@ -62,3 +62,9 @@ test('missing owners do not fabricate zeroes, parcel area is still available', (
     assert.match(html, /Jedan vlasnik<.*?>—</);
     assert.match(markup(null, 'count', en => en, String), /unavailable/);
 });
+
+test('loading parcel markup renders a spinner overlay without three-dot placeholders', () => {
+    const html = markup(undefined, 'count', (en, hr) => hr, String);
+    assert.match(html, /ui-spinner/);
+    assert.doesNotMatch(html, /…|\.\.\./);
+});
