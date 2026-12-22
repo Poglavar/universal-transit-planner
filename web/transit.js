@@ -151,11 +151,10 @@ function syncFinanceParcelOverlays() {
         if (!sale.geometry) continue;
         layers.push(L.geoJSON(sale.geometry, {
             style: {
-                color: '#64748b',
-                weight: 2,
-                dashArray: '5, 5',
-                fillColor: '#94a3b8',
-                fillOpacity: 0.35,
+                color: '#e11d48',
+                weight: 2.5,
+                fillColor: '#fb7185',
+                fillOpacity: 0.68,
             },
             interactive: false,
         }));
@@ -169,7 +168,7 @@ function syncFinanceParcelOverlays() {
                 weight: 2.5,
                 dashArray: done ? null : '6, 4',
                 fillColor: done ? '#22c55e' : '#f59e0b',
-                fillOpacity: 0.32,
+                fillOpacity: done ? 0.55 : 0.45,
             },
             interactive: false,
         }));
@@ -201,7 +200,7 @@ function highlightFundParcelGeometry(parcel) {
     const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
     const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
     const color = sold
-        ? '#64748b'
+        ? '#e11d48'
         : exprop?.status === 'completed'
             ? '#16a34a'
             : exprop
@@ -211,12 +210,14 @@ function highlightFundParcelGeometry(parcel) {
                     : parcel.is_public
                         ? '#475569'
                         : '#d97706';
+    const fillColor = sold ? '#fb7185' : color;
+    const fillOpacity = sold ? 0.72 : 0.38;
     fundSelectedParcelLayer = L.geoJSON(parcel.geometry, {
         style: {
             color,
             weight: 3.5,
-            fillColor: color,
-            fillOpacity: 0.34,
+            fillColor,
+            fillOpacity,
         },
         interactive: false,
     }).addTo(map);
@@ -14999,7 +15000,7 @@ function showBareMapAddMenu(latlng) {
             html: '🚇 1435',
             onClick: () => startWithGauge('g1435'),
         },
-    ], { placement: 'above' });
+    ], { placement: 'above', autoDismissMs: 10000 });
 }
 
 function showTrackContextMenu(track, clickLatLng) {
