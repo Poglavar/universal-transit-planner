@@ -827,30 +827,57 @@
     padding: 0;
 }
 
-/* Project header row: [Project # | Author | Leaderboard] */
-#controls .b-project h3 {
+/* Centered Leaderboard row above the project card, and equal 50/50 [Project # | Author] row */
+#controls .b-leaderboard-row {
     display: flex;
-    gap: 6px 8px;
+    justify-content: center;
     align-items: center;
-    flex-wrap: wrap;
 }
 #controls .b-project-leaderboard {
-    margin-left: auto;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
-    padding: 3px 9px;
+    padding: 4px 14px;
     border-radius: 999px;
     border: 1px solid var(--accent-border);
     background: var(--b-ice);
     color: var(--b-blue);
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 650;
     text-decoration: none;
     white-space: nowrap;
 }
 #controls .b-project-leaderboard:hover {
     filter: brightness(0.95);
+}
+#controls .b-project h3 {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 8px;
+    align-items: center;
+}
+#controls .b-project h3 .b-project-number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    min-width: 0;
+    padding: 2px 8px;
+}
+#controls .b-project h3:has(#projectNameLabel[hidden]) .b-project-number {
+    grid-column: 1 / -1;
+}
+#controls #projectNameLabel {
+    flex: initial;
+    min-width: 0;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#controls #ancestorLink {
+    grid-column: 1 / -1;
+    text-align: center;
 }
 
 /* ── Sidebar Fund & Settings panels (shared light + dark via semantic tokens) */

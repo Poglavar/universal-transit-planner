@@ -83,12 +83,12 @@
   const projectNumber = make('span','b-project-number');
   const label = id('projectNameLabel');
   const ancestor = id('ancestorLink');
-  if (leaderboardLink) {
+  const leaderboardRow = leaderboardLink ? make('div', 'b-leaderboard-row') : null;
+  if (leaderboardLink && leaderboardRow) {
     leaderboardLink.className = 'b-project-leaderboard';
-    title.replaceChildren(projectNumber, label, leaderboardLink, ancestor);
-  } else {
-    title.replaceChildren(projectNumber, label, ancestor);
+    leaderboardRow.append(leaderboardLink);
   }
+  title.replaceChildren(projectNumber, label, ancestor);
   const main = make('div','b-scroll');
   const grid = q('.summary-grid');
   const metrics = make('div','b-metrics');
@@ -369,6 +369,7 @@
   const actions=footer.querySelector('.save-actions');
   actions.append(id('discardChanges'),id('shareProject'),id('saveProject'));
   const loadingCard = id('loading');
+  if (leaderboardRow) main.append(leaderboardRow);
   main.append(loadingCard,projectCard,draw,pointStats,settingsHead);
 
   // Fund view inside the right sidebar (toggled by the Fund tab):
