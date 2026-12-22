@@ -5460,14 +5460,19 @@ function attachDepotLineRowListeners(popupEl) {
     }
 }
 
-// Opens the shared bottom information sheet for a service line. Geometry
-// editing is deliberately a separate action inside that sheet.
+// Opens the shared information sheet for a service line and zooms the map so
+// the entire line fits cleanly inside the unobstructed viewport area.
 function openLinePopup(line) {
     if (!line) return;
     removeDepotPopup();
     const latlngs = getLineProfileLatLngs(line);
     const anchor = latlngs ? L.latLngBounds(latlngs).getCenter() : map.getCenter();
     selectObject('line', line.id, line, anchor);
+    requestAnimationFrame(() => {
+        if (selectedObject?.type === 'line' && selectedObject.ref === line) {
+            flyToLine(line);
+        }
+    });
 }
 
 function closeLinePopup() {
@@ -5780,8 +5785,7 @@ function finishLineBuilding() {
 
     // Select and focus the newly created line
     if (finishedLine) {
-        flyToLine(finishedLine);
-        setTimeout(() => openLinePopup(finishedLine), 550);
+        openLinePopup(finishedLine);
     }
 }
 
@@ -11563,7 +11567,6 @@ function attachSelectionHandlers(root) {
                 const line = project.lines.find(l => l.id === linkId);
                 if (line) {
                     deselectObject();
-                    flyToLine(line);
                     openLinePopup(line);
                 }
             } else if (linkType === 'track') {
@@ -15692,8 +15695,74 @@ function flyToTrack(track) {
 
 function flyToLine(line) {
     const latlngs = getLineProfileLatLngs(line);
-    if (!latlngs) return;
-    map.flyToBounds(L.latLngBounds(latlngs), { padding: [60, 60], maxZoom: 15, duration: 0.5 });
+    if (!latlngs || latlngs.length < 2) return;
+    const bounds = L.latLngBounds(latlngs);
+    const mapRect = map.getContainer().getBoundingClientRect();
+    const mapW = mapRect.width;
+    const mapH = mapRect.height;
+    const margin = 32;
+
+    // Measure right-hand chrome (sidebar and/or structures panel) on desktop.
+    let rightObstacleLeft = mapRect.right;
+    if (!mobileSidebarMedia.matches) {
+        const controlsEl = document.getElementById('controls');
+        if (sidebarOpen && controlsEl && !controlsEl.classList.contains('collapsed')) {
+            const r = controlsEl.getBoundingClientRect();
+            if (r.width > 0) rightObstacleLeft = Math.min(rightObstacleLeft, r.left);
+        }
+        const objEl = document.getElementById('civilObjectsPanel');
+        if (objEl && !objEl.classList.contains('hidden')) {
+            const r = objEl.getBoundingClientRect();
+            if (r.width > 0) rightObstacleLeft = Math.min(rightObstacleLeft, r.left);
+        }
+    }
+    const padRightBase = Math.max(margin, Math.round(mapRect.right - rightObstacleLeft) + margin);
+    const padBottomBase = 56;
+
+    const candidates = [];
+    const sheetVisible = selectionSheet && !selectionSheet.classList.contains('hidden');
+    if (sheetVisible) {
+        const sRect = selectionSheet.getBoundingClientRect();
+        if (mobileSidebarMedia.matches) {
+            const padTop = Math.max(margin, Math.round(sRect.bottom - mapRect.top) + 20);
+            if (mapH - padTop - padBottomBase >= 120) {
+                candidates.push({ tl: [24, padTop], br: [24, padBottomBase] });
+            }
+        } else {
+            // Candidate A: to the right of the upper-left dialog, full height.
+            const padLeftA = Math.max(margin, Math.round(sRect.right - mapRect.left) + margin);
+            if (mapW - padLeftA - padRightBase >= 180 && mapH - margin - padBottomBase >= 140) {
+                candidates.push({ tl: [padLeftA, margin], br: [padRightBase, padBottomBase] });
+            }
+            // Candidate B: below the upper-left dialog, spanning full left-to-sidebar width.
+            const padTopB = Math.max(margin, Math.round(sRect.bottom - mapRect.top) + margin);
+            if (mapW - margin - padRightBase >= 180 && mapH - padTopB - padBottomBase >= 140) {
+                candidates.push({ tl: [margin, padTopB], br: [padRightBase, padBottomBase] });
+            }
+        }
+    }
+    if (candidates.length === 0) {
+        const safeRight = Math.min(padRightBase, Math.max(margin, Math.floor(mapW * 0.45)));
+        candidates.push({ tl: [margin, margin], br: [safeRight, padBottomBase] });
+    }
+
+    // Pick whichever unobstructed map rectangle fits the entire line at the highest zoom.
+    let best = candidates[0];
+    let bestZoom = -Infinity;
+    for (const cand of candidates) {
+        const totalPad = L.point(cand.tl[0] + cand.br[0], cand.tl[1] + cand.br[1]);
+        const zoom = map.getBoundsZoom(bounds, false, totalPad);
+        if (zoom > bestZoom) {
+            bestZoom = zoom;
+            best = cand;
+        }
+    }
+    map.flyToBounds(bounds, {
+        paddingTopLeft: best.tl,
+        paddingBottomRight: best.br,
+        maxZoom: 15,
+        duration: 0.45,
+    });
 }
 
 function updateTracksListUI() {
@@ -15809,10 +15878,7 @@ function updateRoutesListUI() {
             if (blockSidebarRouteActionDuringEdit()) return;
             removeSidebarHighlight();
             if (mobileSidebarMedia.matches) setSidebarOpen(false);
-            flyToLine(line);
-            setTimeout(() => {
-                openLinePopup(line);
-            }, 550);
+            openLinePopup(line);
         });
     });
 
