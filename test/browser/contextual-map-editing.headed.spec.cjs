@@ -76,6 +76,14 @@ test.describe('contextual map-click editing', () => {
     await expect(sheet(page)).toContainText('15 min');
     await expect(sheet(page)).toContainText('3.000');
     await expect(sheet(page).locator('.sel-inline-spinner')).toHaveCount(0);
+
+    // Turning catchment Off and back to 10 min must update the open Doseg pješaka dialog immediately.
+    await page.locator('label.walk-time-option').first().click();
+    await expect(sheet(page)).toContainText('Doseg isključen.');
+    await page.locator('label.walk-time-option').filter({ hasText: '10' }).click();
+    await expect(sheet(page)).toContainText('10 min');
+    await expect(sheet(page)).toContainText('4.000');
+    await expect(sheet(page).locator('.sel-inline-spinner')).toHaveCount(0);
   });
 
   test('clicking a station emphasizes its own catchment border and softens neighboring catchments', async ({ page }) => {

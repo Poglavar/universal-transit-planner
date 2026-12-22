@@ -14803,8 +14803,13 @@ function handleStationPlacementClick(e) {
 }
 
 function refreshActiveCatchmentChecker() {
-    if (!catchmentMarker) return;
-    return renderCatchmentCheckerAt(catchmentMarker.getLatLng());
+    const activeLatLng = catchmentMarker
+        ? catchmentMarker.getLatLng()
+        : (selectedObject?.type === 'catchmentPoint' && Array.isArray(selectedObject.ref?.latlng)
+            ? L.latLng(selectedObject.ref.latlng[0], selectedObject.ref.latlng[1])
+            : null);
+    if (!activeLatLng) return;
+    return renderCatchmentCheckerAt(activeLatLng);
 }
 
 walkTimeOptions.forEach(option => {
