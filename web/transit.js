@@ -76,7 +76,7 @@ const apiEndpoint = path => API_BASE_URL ? `${API_BASE_URL}${path}` : null;
 const CATCHMENT_STATS_URL = apiEndpoint('/buildings/catchment-stats');
 const STATION_CATCHMENT_URL = apiEndpoint('/transit/station-catchment');
 const BUILDINGS_HEATMAP_URL = apiEndpoint('/buildings/heatmap');
-const PARCEL_DEVELOPABILITY_TILE_URL = apiEndpoint('/parcels/ownership-developability/{z}/{x}/{y}.png');
+const PARCEL_DEVELOPABILITY_TILE_URL = apiEndpoint('/parcels/ownership-developability/{z}/{x}/{y}.png?v=2');
 const TERRAIN_PROFILE_URL = apiEndpoint('/terrain/profile');
 const TERRAIN_MAP_API = window.TerrainMapLayer;
 // Was a static file in website/. The API returns the same shape
@@ -9408,8 +9408,8 @@ function updateParcelDevelopabilityButton() {
         if (parcelDevelopabilityVisible && !parcelDevelopabilityLegend.childElementCount) {
             parcelDevelopabilityLegend.innerHTML =
                 `<div class="parcel-dev-legend-row"><span class="parcel-dev-swatch is-small-1"></span><span class="parcel-dev-swatch is-small-23"></span><span>${ui('< 2,500 m², 1–3 owners', '< 2.500 m², 1–3 vl.')}</span></div>`
-                + `<div class="parcel-dev-legend-row"><span class="parcel-dev-swatch is-big-1"></span><span class="parcel-dev-swatch is-big-23"></span><span>${ui('≥ 2,500 m², 1–3 owners', '≥ 2.500 m², 1–3 vl.')}</span></div>`
-                + `<div class="parcel-dev-legend-note">${ui('4+ owners hidden · zoom in for counts', '4+ vl. skriveno · približite za brojeve')}</div>`;
+                + `<div class="parcel-dev-legend-row"><span class="parcel-dev-swatch is-big-1"></span><span class="parcel-dev-swatch is-big-23"></span><span>${ui('≥ 2,500 m², 1–3 non-public', '≥ 2.500 m², 1–3 vl. (nejavne)')}</span></div>`
+                + `<div class="parcel-dev-legend-note">${ui('4+ owners & big public hidden · zoom in for counts', '4+ vl. i velike javne skrivene · približite za brojeve')}</div>`;
         }
     }
 }
