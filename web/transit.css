@@ -1211,6 +1211,7 @@ body.sidebar-open .map-action-toolbar {
 .snap-marker-transfer { width: 18px; height: 18px; background: #f59f00; border: 2px solid white; box-shadow: 0 0 8px rgba(245,159,0,0.6); }
 .snap-marker-junction { width: 18px; height: 18px; background: #6b7280; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 8px rgba(107,114,128,0.7); }
 .snap-marker-external { width: 18px; height: 18px; background: #7c3aed; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 8px rgba(124,58,237,0.75); }
+.snap-marker-external.is-invalid { background: #dc2626; box-shadow: 0 0 10px rgba(220,38,38,0.85); }
 .leaflet-tooltip.snap-marker-external-tooltip {
     background: #5b21b6;
     color: #fff;
@@ -1225,6 +1226,11 @@ body.sidebar-open .map-action-toolbar {
     pointer-events: none;
 }
 .leaflet-tooltip.snap-marker-external-tooltip::before { border-top-color: #5b21b6; border-bottom-color: #5b21b6; }
+.leaflet-tooltip.snap-marker-external-tooltip.is-invalid {
+    background: #b91c1c;
+    box-shadow: 0 2px 8px rgba(185, 28, 28, 0.4);
+}
+.leaflet-tooltip.snap-marker-external-tooltip.is-invalid::before { border-top-color: #b91c1c; border-bottom-color: #b91c1c; }
 
 .rail-connection-choice { max-width: 440px; }
 #railConnectionChoiceModal { z-index: 4300; }

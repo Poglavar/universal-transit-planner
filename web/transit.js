@@ -980,7 +980,9 @@ const snapIcon = L.divIcon({ className: 'snap-marker', iconSize: [14, 14], iconA
 const transferSnapIcon = L.divIcon({ className: 'snap-marker snap-marker-transfer', iconSize: [18, 18], iconAnchor: [9, 9] });
 const junctionSnapIcon = L.divIcon({ className: 'snap-marker snap-marker-junction', iconSize: [18, 18], iconAnchor: [9, 9] });
 const externalRailSnapIcon = L.divIcon({ className: 'snap-marker snap-marker-external', iconSize: [18, 18], iconAnchor: [9, 9] });
+const externalRailSnapInvalidIcon = L.divIcon({ className: 'snap-marker snap-marker-external is-invalid', iconSize: [18, 18], iconAnchor: [9, 9] });
 const catchmentOriginIcon = L.divIcon({ className: 'catchment-origin-marker', iconSize: [18, 18], iconAnchor: [9, 9] });
+let connectionTurnoutPreviewLayer = null;
 
 function nearestPointOnSegment(px, py, ax, ay, bx, by) {
     const dx = bx - ax, dy = by - ay;
@@ -5142,12 +5144,16 @@ function setMode(mode) {
     clearPreviewStationDistances();
     removeStationPicker();
     if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
+    clearConnectionTurnoutPreview();
     lastSnappedLatLng = null;
     lastSnappedTrackId = null;
     lastReferenceRailSnap = null;
     lastDrawingPointerLatLng = null;
     if ((mode === 'drawLine' || mode === 'edit') && referenceRailVisible) {
         void ensureReferenceRailSnapGeometry();
+    }
+    if (mode === 'drawLine' || mode === 'edit') {
+        void ensureReferenceTramSnapGeometry();
     }
     setMapCursor(mode === 'placeStation'
         ? 'copy'
@@ -12338,7 +12344,7 @@ function attachTrainHoverForTrain(train, line) {
     });
 }
 
-function updateCurrentLinePreview(previewLatLng = null) {
+function updateCurrentLinePreview(previewLatLng = null, { invalidConnection = false } = {}) {
     if (!currentLineLayer) return;
 
     const latlngs = previewLatLng && currentLinePoints.length > 0
@@ -12348,7 +12354,7 @@ function updateCurrentLinePreview(previewLatLng = null) {
     const gauge = normalizeGauge(extendingTrack?.track?.gauge
         || document.querySelector('input[name="trackGauge"]:checked')?.value);
     const style = getTrackStyle(gauge);
-    const curveValid = validateDraftTrackCurves(latlngs, { warn: false });
+    const curveValid = !invalidConnection && validateDraftTrackCurves(latlngs, { warn: false });
     currentLineLayer.setStyle(curveValid
         ? { ...style, dashArray: null }
         : { ...style, color: '#dc2626', weight: style.weight + 2, dashArray: '8, 6' });
@@ -12393,19 +12399,79 @@ window.addEventListener('blur', () => {
     setReferenceSnapBypassShift(false);
 });
 
-function formatReferenceSnapTooltip(snap) {
+function formatReferenceSnapTooltip(snap, turnout = null) {
+    if (turnout && !turnout.ok) {
+        return window.__railProjectConnections?.formatConnectionTurnoutWarning(turnout, I18N.t)
+            || I18N.t('turnoutTooTight', { meters: turnout.requiredLengthM || 1 });
+    }
     return window.__railProjectConnections?.formatReferenceSnapLabel(snap, I18N.t)
         || I18N.t('snapConnectToRail');
 }
 
 function formatRailConnectionPreparedMessage(snap) {
     const target = window.__railProjectConnections?.referenceSnapTargetName(snap);
+    if (snap?.referenceKind === 'tram') {
+        return target
+            ? I18N.t('tramConnectionAppliedNamed', { target })
+            : I18N.t('tramConnectionApplied');
+    }
     return target
         ? I18N.t('railConnectionPrepared', { target })
         : I18N.t('railConnectionPreparedGeneric');
 }
 
+function clearConnectionTurnoutPreview() {
+    if (!connectionTurnoutPreviewLayer) return;
+    map.removeLayer(connectionTurnoutPreviewLayer);
+    connectionTurnoutPreviewLayer = null;
+}
+
+function syncConnectionTurnoutPreview(turnout) {
+    const points = turnout?.previewArcLatLngs;
+    if (!turnout || !Array.isArray(points) || points.length < 2) {
+        clearConnectionTurnoutPreview();
+        return;
+    }
+    const invalid = !turnout.ok;
+    const style = invalid
+        ? { color: '#dc2626', weight: 7, opacity: 0.9, dashArray: '8, 6', interactive: false }
+        : { color: '#16a34a', weight: 6, opacity: 0.92, dashArray: null, interactive: false };
+    if (!connectionTurnoutPreviewLayer) {
+        connectionTurnoutPreviewLayer = L.polyline(points, style).addTo(map);
+        connectionTurnoutPreviewLayer.bringToFront();
+    } else {
+        connectionTurnoutPreviewLayer.setLatLngs(points);
+        connectionTurnoutPreviewLayer.setStyle(style);
+    }
+}
+
+function getReferenceFeaturesForSnap(snap) {
+    if (snap?.referenceKind === 'tram') {
+        return referenceTramSnapRequest?.collection?.features || null;
+    }
+    return referenceRailSnapRequest?.collection?.features || null;
+}
+
+function computeReferenceConnectionTurnout(prevLatLng, snap, gauge, prevPointBeforePrev = null) {
+    if (!snap || !window.__railProjectConnections?.computeConnectionTurnout) return null;
+    const normalizedGauge = normalizeGauge(gauge);
+    const minRadiusM = typeof TrackCurve?.centrelineMinRadiusM === 'function'
+        ? TrackCurve.centrelineMinRadiusM(normalizedGauge)
+        : undefined;
+    return window.__railProjectConnections.computeConnectionTurnout(
+        prevLatLng,
+        snap,
+        normalizedGauge,
+        {
+            minRadiusM,
+            prevPointBeforePrev,
+            allFeatures: getReferenceFeaturesForSnap(snap),
+        },
+    );
+}
+
 function removeSnapMarker() {
+    clearConnectionTurnoutPreview();
     if (!snapMarker) return;
     clearSnapMarkerTooltip(snapMarker);
     map.removeLayer(snapMarker);
@@ -12421,9 +12487,10 @@ function clearSnapMarkerTooltip(marker) {
     if (el && el.isConnected) el.remove();
 }
 
-function syncExternalRailSnapTooltip(marker, snap, { direction = 'top', offset = [0, -12] } = {}) {
+function syncExternalRailSnapTooltip(marker, snap, { direction = 'top', offset = [0, -12], turnout = null } = {}) {
     if (!marker) return;
-    const label = formatReferenceSnapTooltip(snap);
+    const invalid = Boolean(turnout && !turnout.ok);
+    const label = formatReferenceSnapTooltip(snap, turnout);
     const activeEl = marker.getTooltip()?.getElement?.() || null;
     document.querySelectorAll('.snap-marker-external-tooltip').forEach(el => {
         if (el !== activeEl) el.remove();
@@ -12435,15 +12502,35 @@ function syncExternalRailSnapTooltip(marker, snap, { direction = 'top', offset =
             permanent: true,
             direction,
             offset,
-            className: 'snap-marker-external-tooltip',
+            className: `snap-marker-external-tooltip${invalid ? ' is-invalid' : ''}`,
         }).openTooltip();
     }
+    const tooltipEl = marker.getTooltip()?.getElement?.();
+    if (tooltipEl) tooltipEl.classList.toggle('is-invalid', invalid);
 }
 
 function snapPointToReferenceRail(latlng, gauge, maxScreenPx = 30, { bypassSnap = false } = {}) {
     if (bypassSnap || referenceSnapBypassShift) return null;
-    if (!referenceRailVisible || !window.__railProjectConnections) return null;
+    if (!window.__railProjectConnections) return null;
     if (!locationSupportsReferenceRail() || !projectLifecyclePolicy().canEdit) return null;
+    const normalizedGauge = normalizeGauge(gauge);
+    if (normalizedGauge === 'g1000') {
+        const locationId = getProjectLocationId();
+        if (referenceTramSnapRequest?.location !== locationId) {
+            void ensureReferenceTramSnapGeometry();
+            return null;
+        }
+        const features = referenceTramSnapRequest?.collection?.features;
+        if (!features?.length) return null;
+        const pointer = map.latLngToLayerPoint(latlng);
+        return window.__railProjectConnections.nearestReferenceSnap(
+            features,
+            pointer,
+            coordinate => map.latLngToLayerPoint([coordinate[1], coordinate[0]]),
+            { gauge: 'g1000', maxDistancePx: maxScreenPx },
+        );
+    }
+    if (!referenceRailVisible) return null;
     const expectedKey = referenceRailSnapKey();
     if (referenceRailSnapRequest?.key !== expectedKey) {
         void ensureReferenceRailSnapGeometry();
@@ -12456,7 +12543,7 @@ function snapPointToReferenceRail(latlng, gauge, maxScreenPx = 30, { bypassSnap 
         features,
         pointer,
         coordinate => map.latLngToLayerPoint([coordinate[1], coordinate[0]]),
-        { gauge: normalizeGauge(gauge), maxDistancePx: maxScreenPx },
+        { gauge: normalizedGauge, maxDistancePx: maxScreenPx },
     );
 }
 
@@ -12581,23 +12668,43 @@ function updateDrawingPointerPreview(pointerLatLng, { bypassSnap = false } = {})
         return;
     }
     const e = { latlng: pointerLatLng };
+    let activeTurnout = null;
     {
         const referenceSnap = snapDrawingToReferenceRail(e.latlng, 30, { bypassSnap });
         // A shared exact node becomes a functional network switch. Only expose
         // tracks whose gauge and full vertical level match this draft.
         const trackSnap = referenceSnap ? null : snapDrawingToCompatibleTrack(e.latlng.lat, e.latlng.lng);
         if (referenceSnap) {
+            const gauge = normalizeGauge(extendingTrack?.track?.gauge
+                || document.querySelector('input[name="trackGauge"]:checked')?.value);
+            const prevLatLng = currentLinePoints.length >= 1
+                ? currentLinePoints[currentLinePoints.length - 1]
+                : null;
+            const prevBefore = currentLinePoints.length >= 2
+                ? currentLinePoints[currentLinePoints.length - 2]
+                : null;
+            activeTurnout = prevLatLng
+                ? computeReferenceConnectionTurnout(prevLatLng, referenceSnap, gauge, prevBefore)
+                : null;
+            const invalidTurnout = Boolean(activeTurnout && !activeTurnout.ok);
+            const markerIcon = invalidTurnout ? externalRailSnapInvalidIcon : externalRailSnapIcon;
             lastReferenceRailSnap = referenceSnap;
             lastSnappedLatLng = L.latLng(referenceSnap.lat, referenceSnap.lng);
             lastSnappedTrackId = null;
             if (!snapMarker) {
-                snapMarker = L.marker(lastSnappedLatLng, { icon: externalRailSnapIcon, interactive: false }).addTo(map);
+                snapMarker = L.marker(lastSnappedLatLng, { icon: markerIcon, interactive: false }).addTo(map);
             } else {
                 snapMarker.setLatLng(lastSnappedLatLng);
-                snapMarker.setIcon(externalRailSnapIcon);
+                snapMarker.setIcon(markerIcon);
             }
-            syncExternalRailSnapTooltip(snapMarker, referenceSnap, { direction: 'top', offset: [0, -12] });
+            syncExternalRailSnapTooltip(snapMarker, referenceSnap, {
+                direction: 'top',
+                offset: [0, -12],
+                turnout: activeTurnout,
+            });
+            syncConnectionTurnoutPreview(activeTurnout);
         } else if (trackSnap) {
+            clearConnectionTurnoutPreview();
             lastReferenceRailSnap = null;
             lastSnappedLatLng = trackSnap.latlng;
             lastSnappedTrackId = trackSnap.trackId;
@@ -12617,7 +12724,9 @@ function updateDrawingPointerPreview(pointerLatLng, { bypassSnap = false } = {})
         }
     }
     if (currentLinePoints.length > 0) {
-        updateCurrentLinePreview(lastSnappedLatLng || e.latlng);
+        updateCurrentLinePreview(lastSnappedLatLng || e.latlng, {
+            invalidConnection: Boolean(activeTurnout && !activeTurnout.ok),
+        });
     }
 }
 
@@ -12641,10 +12750,12 @@ map.on('mouseout', function () {
 // reconstructions carry absolute EVRF2000 Z; offline local-PBF imports declare
 // terrain draping. There is no live OSM query or second display class.
 const REFERENCE_RAIL_GEOMETRY_URL = `${API_BASE_URL}/transit/reference-project-geometry`;
+const REFERENCE_TRAM_GEOMETRY_URL = `${API_BASE_URL}/transit/tram-tracks`;
 const REFERENCE_RAIL_MAP_LOAD_FAILED = Symbol('reference-rail-map-load-failed');
 let referenceRailRequest = null;      // clipped 3D/session request
 let referenceRailMapRequest = null;   // whole-location 2D request
 let referenceRailMapLayer = null;
+let referenceTramSnapRequest = null;  // whole-location DB tram tracks for 1000 mm snapping
 
 function locationSupportsReferenceRail(locationId = getProjectLocationId()) {
     return !!window.__locationRegistry?.isKnown?.(locationId);
@@ -12702,6 +12813,39 @@ async function ensureReferenceRailSnapGeometry() {
             return null;
         });
     referenceRailSnapRequest = request;
+    return request.promise;
+}
+
+async function ensureReferenceTramSnapGeometry() {
+    const locationId = getProjectLocationId();
+    const bbox = window.__locationRegistry?.REGISTRY?.[locationId]?.bbox;
+    if (!locationSupportsReferenceRail(locationId) || !bbox) return null;
+    if (referenceTramSnapRequest?.location === locationId) {
+        return referenceTramSnapRequest.promise;
+    }
+    const query = bbox.map(value => Number(value).toFixed(5)).join(',');
+    const request = { location: locationId, collection: null, promise: null };
+    request.promise = fetch(
+        `${REFERENCE_TRAM_GEOMETRY_URL}?bbox=${encodeURIComponent(query)}`,
+        { cache: 'no-store' },
+    )
+        .then(response => {
+            if (!response.ok) throw new Error(`tram-tracks ${response.status}`);
+            return response.json();
+        })
+        .then(collection => {
+            request.collection = collection;
+            if (currentMode === 'drawLine' && !draggingVertex && lastDrawingPointerLatLng) {
+                updateDrawingPointerPreview(lastDrawingPointerLatLng);
+            }
+            return collection;
+        })
+        .catch(error => {
+            console.warn('[tram-connections] DB tram snap geometry unavailable:', error?.message || error);
+            request.collection = null;
+            return null;
+        });
+    referenceTramSnapRequest = request;
     return request.promise;
 }
 
@@ -14769,8 +14913,15 @@ function handleLineClick(e) {
     warnDraftCurves([...currentLinePoints, [latlng.lat, latlng.lng]]);
 
     if (referenceSnap && currentLinePoints.length >= 1) {
+        const gauge = normalizeGauge(extendingTrack?.track?.gauge
+            || document.querySelector('input[name="trackGauge"]:checked')?.value);
+        const prevLatLng = currentLinePoints[currentLinePoints.length - 1];
+        const prevBefore = currentLinePoints.length >= 2
+            ? currentLinePoints[currentLinePoints.length - 2]
+            : null;
+        const turnout = computeReferenceConnectionTurnout(prevLatLng, referenceSnap, gauge, prevBefore);
         currentLinePoints.push([latlng.lat, latlng.lng]);
-        finishCurrentTrackWithReferenceConnection(referenceSnap);
+        finishCurrentTrackWithReferenceConnection(referenceSnap, turnout);
         return;
     }
 
@@ -14801,6 +14952,7 @@ function handleLineClick(e) {
 }
 
 function cleanUpDrawingArtifacts() {
+    clearConnectionTurnoutPreview();
     removeDraftFinishMarker();
     currentLineVertexMarkers.forEach(m => map.removeLayer(m));
     currentLineVertexMarkers = [];
@@ -14909,7 +15061,10 @@ function mergeExtensionIntoTrack(drawnLatlngs) {
 }
 
 function queueReferenceConnectionIntent(track, endpoint, targetSnap, pointBeforeJunction) {
-    if (!track || !targetSnap || !Number.isInteger(targetSnap.lineIndex)) return;
+    if (!track || !targetSnap
+        || targetSnap.referenceKind === 'tram'
+        || !Number.isFinite(targetSnap.projectId)
+        || !Number.isInteger(targetSnap.lineIndex)) return;
     const targetOutboundDirection = window.__railProjectConnections.chooseContinuingDirection(
         pointBeforeJunction,
         targetSnap,
@@ -14998,12 +15153,16 @@ function finishCurrentTrack() {
     updateProjectSummary();
 }
 
-function finishCurrentTrackWithReferenceConnection(endReferenceConnection) {
-    const gauge = document.querySelector('input[name="trackGauge"]:checked').value;
+function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turnout = null) {
+    const gauge = normalizeGauge(extendingTrack?.track?.gauge
+        || document.querySelector('input[name="trackGauge"]:checked')?.value);
     const latlngs = [...currentLinePoints];
     const trackLevel = normalizeTrackLevel(drawingTrackLevel);
     const startReferenceConnection = drawingStartReferenceConnection;
     if (latlngs.length < 2) return;
+    if (turnout?.ok && turnout.needsFillet && Array.isArray(turnout.tangentTargetLatLng)) {
+        latlngs.push(turnout.tangentTargetLatLng);
+    }
     const locCheck = validateNewTrackLocation(latlngs);
     if (!locCheck.ok) {
         endDrawingSession();
@@ -15011,33 +15170,52 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection) {
         return;
     }
     const networkBefore = captureNetworkState(extendingTrack ? [extendingTrack.track] : []);
+    const finalSnap = turnout?.ok ? (turnout.targetSnapAtEnd || endReferenceConnection) : endReferenceConnection;
+    const isTram = endReferenceConnection.referenceKind === 'tram';
+    const invalidTurnout = Boolean(turnout && !turnout.ok);
 
     if (extendingTrack) {
         const sourceTrack = extendingTrack.track;
         const sourceEndpoint = extendingTrack.endpoint;
         const pointBeforeJunction = latlngs[latlngs.length - 2];
         mergeExtensionIntoTrack(latlngs);
-        queueReferenceConnectionIntent(sourceTrack, sourceEndpoint, endReferenceConnection, pointBeforeJunction);
+        if (!invalidTurnout && !isTram) {
+            queueReferenceConnectionIntent(sourceTrack, sourceEndpoint, finalSnap, pointBeforeJunction);
+        }
         pushNetworkCommit(networkBefore, I18N.t('stepExtendToRail'));
         endDrawingSession(sourceTrack);
-        setStatusMessage('Trasa produžena i pripremljena za spajanje na postojeću prugu. Spremite projekt za potvrdu veze.');
+        if (invalidTurnout) {
+            setStatusMessage(I18N.t('turnoutConnectionWarning', { meters: turnout.requiredLengthM || 1 }), true);
+        } else if (isTram) {
+            setStatusMessage(formatRailConnectionPreparedMessage(endReferenceConnection));
+        } else {
+            setStatusMessage('Trasa produžena i pripremljena za spajanje na postojeću prugu. Spremite projekt za potvrdu veze.');
+        }
         return;
     }
 
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
-    if (startReferenceConnection) {
+    if (startReferenceConnection && startReferenceConnection.referenceKind !== 'tram') {
         queueReferenceConnectionIntent(track, 'start', startReferenceConnection, latlngs[1]);
     }
-    queueReferenceConnectionIntent(
-        track,
-        'end',
-        endReferenceConnection,
-        latlngs[latlngs.length - 2],
-    );
+    if (!invalidTurnout && !isTram) {
+        queueReferenceConnectionIntent(
+            track,
+            'end',
+            finalSnap,
+            latlngs[latlngs.length - 2],
+        );
+    }
     pushNetworkCommit(networkBefore, I18N.t('stepTrackToRail'));
     endDrawingSession(track);
-    setStatusMessage('Trasa pripremljena za spajanje na postojeću prugu. Dodajte liniju i spremite projekt za potvrdu veze.');
+    if (invalidTurnout) {
+        setStatusMessage(I18N.t('turnoutConnectionWarning', { meters: turnout.requiredLengthM || 1 }), true);
+    } else if (isTram) {
+        setStatusMessage(formatRailConnectionPreparedMessage(endReferenceConnection));
+    } else {
+        setStatusMessage('Trasa pripremljena za spajanje na postojeću prugu. Dodajte liniju i spremite projekt za potvrdu veze.');
+    }
     updateTracksListUI();
     updateProjectSummary();
 }
