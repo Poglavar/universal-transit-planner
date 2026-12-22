@@ -184,4 +184,21 @@ test.describe('contextual map-click editing', () => {
       return overlaps;
     })).toBe(false);
   });
+
+  test('clicking an existing route in the upper-left pans the popup and click dot clear of the route dialog', async ({ page }) => {
+    await drawRoute(page, [[0.10, 0.22], [0.46, 0.22]]);
+    await clickRoute(page, 0, 0.2);
+
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.locator('.map-ctx-pill')).toBeVisible();
+    await expect(page.locator('.map-ctx-anchor-dot')).toBeVisible();
+
+    await expect.poll(async () => page.evaluate(() => {
+      const sheetRect = document.getElementById('selectionSheet').getBoundingClientRect();
+      const pillRect = document.querySelector('.map-ctx-pill').getBoundingClientRect();
+      const dotRect = document.querySelector('.map-ctx-anchor-dot').getBoundingClientRect();
+      const intersects = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+      return intersects(pillRect, sheetRect) || intersects(dotRect, sheetRect);
+    })).toBe(false);
+  });
 });

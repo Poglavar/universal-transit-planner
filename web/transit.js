@@ -11363,12 +11363,21 @@ function renderSelectionSheet() {
     attachSelectionHandlers(selectionSheet);
     syncMapActionButtons();
     updateElevationDock();
+    if (pendingPanClearTarget) {
+        const target = pendingPanClearTarget;
+        requestAnimationFrame(() => {
+            if (pendingPanClearTarget === target) {
+                panPointClearOfSelectionSheet(target.latlng, target.options);
+            }
+        });
+    }
 }
 
 
 // Edit mode owns the map toolbar and intentionally keeps the ordinary
 // inspection sheet hidden until editing ends.
 function closeSelectionDisplay() {
+    pendingPanClearTarget = null;
     if (stationParcels) stationParcels.select(null);
     if (currentMode === 'edit') return;
     selectionSheet.classList.add('hidden');
@@ -11436,6 +11445,7 @@ function deselectObject({ keepMode = false } = {}) {
     }
 
     closeMapContextMenu();
+    pendingPanClearTarget = null;
     selectedObject = null;
     editingStationTitleId = null;
 
@@ -11490,25 +11500,6 @@ function selectObject(type, id, ref, clickLatLng) {
             const el = train.marker.getElement();
             if (el) el.style.filter = 'drop-shadow(0 0 6px rgba(0,123,255,0.8))';
         }
-    } else if (type === 'catchmentPoint') {
-        const point = ref;
-        titleText = ui('Walking catchment', 'Doseg pješaka');
-        isEditable = false;
-        const walkLabel = point.walkMinutes > 0 ? `${point.walkMinutes} min` : ui('Off', 'Isključeno');
-        const elevationRow = point.elevationText
-            ? `<div class="sel-row"><span class="sel-label">${ui('Elevation', 'Visina')}:</span><span class="sel-value">${escapeHtml(point.elevationText)}</span></div>`
-            : '';
-        detailsHTML = `
-            ${elevationRow}
-            <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${walkLabel}</button></div>
-            ${point.walkMinutes <= 0
-                ? `<div class="sel-row"><span class="sel-label">${ui('Catchment disabled.', 'Doseg isključen.')}</span></div>`
-                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '…' : formatNumber(point.population)}</span></div>
-                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '…' : formatNumber(point.jobs)}</span></div>
-                   ${stationParcels && point.catchmentPolygon
-                       ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
-        `;
-        showDelete = false;
     } else if (type === 'transferLink') {
         const link = ref;
         if (link.layer) {
@@ -13720,6 +13711,12 @@ function showTrackContextMenu(track, clickLatLng) {
             },
         },
     ], { placement: 'above', showAnchorDot: true });
+    requestPanClearOfSelectionSheet(anchor, {
+        extraLeftPx: 48,
+        extraRightPx: 48,
+        extraTopPx: 66,
+        extraBottomPx: 18,
+    });
 }
 
 function getEndpointDepotPlacement(track, vertexIndex) {
@@ -13834,6 +13831,7 @@ map.on('click', function (e) {
 
 // Close any floating map icon menu before another click or viewport gesture.
 map.on('preclick dragstart zoomstart', () => closeMapContextMenu());
+map.on('dragstart zoomstart', () => { pendingPanClearTarget = null; });
 
 map.on('dblclick', function (e) {
     if (currentMode === 'drawLine' && currentLinePoints.length >= 2) {
@@ -13847,9 +13845,28 @@ map.on('moveend', refreshVisibleHeatmaps);
 // Disable default double-click zoom when drawing
 map.doubleClickZoom.disable();
 
-// Smoothly pans the map if the opened selection sheet (e.g. point catchment
-// stats card in the upper-left) would cover the clicked point or its "+" button.
-function panPointClearOfSelectionSheet(latlng, { extraRightPx = 62, marginPx = 22 } = {}) {
+let pendingPanClearTarget = null;
+
+function requestPanClearOfSelectionSheet(latlng, options = {}) {
+    pendingPanClearTarget = latlng ? { latlng, options } : null;
+    if (!pendingPanClearTarget || !selectionSheet || selectionSheet.classList.contains('hidden')) return;
+    const target = pendingPanClearTarget;
+    requestAnimationFrame(() => {
+        if (pendingPanClearTarget === target) {
+            panPointClearOfSelectionSheet(target.latlng, target.options);
+        }
+    });
+}
+
+// Smoothly pans the map if the opened selection sheet (e.g. catchment stats or
+// route dialog in the upper-left) would cover the clicked point or its popup.
+function panPointClearOfSelectionSheet(latlng, {
+    extraLeftPx = 14,
+    extraRightPx = 62,
+    extraTopPx = 24,
+    extraBottomPx = 24,
+    marginPx = 22,
+} = {}) {
     if (!latlng || !selectionSheet || selectionSheet.classList.contains('hidden')) return;
     const sheetRect = selectionSheet.getBoundingClientRect();
     if (sheetRect.width <= 0 || sheetRect.height <= 0) return;
@@ -13861,11 +13878,19 @@ function panPointClearOfSelectionSheet(latlng, { extraRightPx = 62, marginPx = 2
             visibleRight = panelRect.left;
         }
     }
+    let visibleBottom = mapRect.bottom;
+    const dockEl = document.getElementById('elevationDock');
+    if (dockEl && !dockEl.classList.contains('hidden')) {
+        const dockRect = dockEl.getBoundingClientRect();
+        if (dockRect.top > mapRect.top && dockRect.top < visibleBottom) {
+            visibleBottom = dockRect.top;
+        }
+    }
     const pt = map.latLngToContainerPoint(latlng);
-    const boxLeft = mapRect.left + pt.x - 14;
+    const boxLeft = mapRect.left + pt.x - extraLeftPx;
     const boxRight = mapRect.left + pt.x + extraRightPx;
-    const boxTop = mapRect.top + pt.y - 24;
-    const boxBottom = mapRect.top + pt.y + 24;
+    const boxTop = mapRect.top + pt.y - extraTopPx;
+    const boxBottom = mapRect.top + pt.y + extraBottomPx;
 
     const overlaps = boxRight > sheetRect.left - marginPx
         && boxLeft < sheetRect.right + marginPx
@@ -13881,7 +13906,7 @@ function panPointClearOfSelectionSheet(latlng, { extraRightPx = 62, marginPx = 2
     }
     // Shift point below the sheet (pan map up -> negative dy).
     const needDown = (sheetRect.bottom + marginPx) - boxTop;
-    if (needDown > 0 && boxBottom + needDown <= mapRect.bottom - 24) {
+    if (needDown > 0 && boxBottom + needDown <= visibleBottom - 24) {
         candidates.push({ dx: 0, dy: -needDown, dist: needDown });
     }
     // Shift point above a bottom sheet (pan map down -> positive dy).
@@ -13920,7 +13945,7 @@ async function renderCatchmentCheckerAt(latlng) {
         selectObject('catchmentPoint', 'point', pointRef, latlng);
         if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
         showBareMapAddMenu(latlng);
-        requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
+        requestPanClearOfSelectionSheet(latlng);
         setStatusMessage('Doseg isključen.');
         return;
     }
@@ -13929,7 +13954,7 @@ async function renderCatchmentCheckerAt(latlng) {
     selectObject('catchmentPoint', 'point', pointRef, latlng);
     if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
     showBareMapAddMenu(latlng);
-    requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
+    requestPanClearOfSelectionSheet(latlng);
 
     if (catchmentMarker) map.removeLayer(catchmentMarker);
     catchmentMarker = L.marker(latlng, {
@@ -13964,7 +13989,6 @@ async function renderCatchmentCheckerAt(latlng) {
         pointRef.loading = false;
         if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
             renderSelectionSheet();
-            requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
         }
     } catch (err) {
         if (requestToken !== catchmentRequestToken) return;
@@ -13972,7 +13996,6 @@ async function renderCatchmentCheckerAt(latlng) {
         pointRef.loading = false;
         if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
             renderSelectionSheet();
-            requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
         }
         setStatusMessage(err.message, true);
     } finally {
