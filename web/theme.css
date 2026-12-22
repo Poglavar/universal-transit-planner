@@ -259,6 +259,10 @@
 :root[data-resolved-theme="dark"] #controls .heatmap-buttons {
     border-color: var(--border-subtle);
 }
+:root[data-resolved-theme="dark"] #controls .density-layer-group {
+    border-color: var(--border-default);
+    background: var(--surface-subtle);
+}
 :root[data-resolved-theme="dark"] #controls .compact-toggle-track {
     background: #334155;
 }

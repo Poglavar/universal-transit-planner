@@ -47,8 +47,8 @@
          before the loader at the end of <body> would add them, and the unstyled curtain
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
-    <link href="planner-sidebar.css?v=20261222-8" rel="stylesheet">
-    <link rel="stylesheet" href="theme.css?v=20261222-8">
+    <link href="planner-sidebar.css?v=20261222-9" rel="stylesheet">
+    <link rel="stylesheet" href="theme.css?v=20261222-9">
 </head>
 
 <body data-page="planner">
@@ -88,33 +88,35 @@
         <button id="openUgt" class="control-group sidebar-secondary-btn" type="button" data-i18n="openUgt" hidden disabled>Otvori u UGT-u ↗</button>
 
         <div class="control-group heatmap-buttons">
-            <label class="compact-toggle" for="togglePopulationHeatmap" data-requires-capability="population">
-                <span class="compact-toggle-switch">
-                    <input id="togglePopulationHeatmap" class="compact-toggle-input" type="checkbox">
-                    <span class="compact-toggle-track" aria-hidden="true"></span>
-                </span>
-                <span class="compact-toggle-label">Stanovnici</span>
-                <small aria-live="polite"></small>
-            </label>
-            <label class="compact-toggle" for="toggleJobsHeatmap" data-requires-capability="jobs">
-                <span class="compact-toggle-switch">
-                    <input id="toggleJobsHeatmap" class="compact-toggle-input" type="checkbox">
-                    <span class="compact-toggle-track" aria-hidden="true"></span>
-                </span>
-                <span class="compact-toggle-label">Radna mjesta</span>
-                <small aria-live="polite"></small>
-            </label>
-            <div id="densityModeControl" class="density-mode-control" role="group" aria-label="Prikaz gustoće" hidden>
-                <button type="button" class="density-mode-btn" data-density-mode="heatmap" aria-pressed="true">Toplinska</button>
-                <button type="button" class="density-mode-btn" data-density-mode="bubbles" aria-pressed="false">Mjehurići</button>
-                <button type="button" class="density-mode-btn" data-density-mode="hexes" aria-pressed="false">Šesterokuti</button>
-                <button type="button" class="density-mode-btn" data-density-mode="balance" aria-pressed="false">Omjer</button>
-                <button type="button" class="density-mode-btn" data-density-mode="dots" aria-pressed="false">Točkice</button>
-                <button type="button" class="density-mode-btn" data-density-mode="areas" aria-pressed="false">Područja</button>
-                <button type="button" class="density-mode-btn" data-density-mode="contours" aria-pressed="false">Izolinije</button>
+            <div class="density-layer-group">
+                <label class="compact-toggle" for="togglePopulationHeatmap" data-requires-capability="population">
+                    <span class="compact-toggle-switch">
+                        <input id="togglePopulationHeatmap" class="compact-toggle-input" type="checkbox">
+                        <span class="compact-toggle-track" aria-hidden="true"></span>
+                    </span>
+                    <span class="compact-toggle-label">Stanovnici</span>
+                    <small aria-live="polite"></small>
+                </label>
+                <label class="compact-toggle" for="toggleJobsHeatmap" data-requires-capability="jobs">
+                    <span class="compact-toggle-switch">
+                        <input id="toggleJobsHeatmap" class="compact-toggle-input" type="checkbox">
+                        <span class="compact-toggle-track" aria-hidden="true"></span>
+                    </span>
+                    <span class="compact-toggle-label">Radna mjesta</span>
+                    <small aria-live="polite"></small>
+                </label>
+                <div id="densityModeControl" class="density-mode-control" role="group" aria-label="Prikaz gustoće" hidden>
+                    <button type="button" class="density-mode-btn" data-density-mode="heatmap" aria-pressed="true">Toplinska</button>
+                    <button type="button" class="density-mode-btn" data-density-mode="bubbles" aria-pressed="false">Mjehurići</button>
+                    <button type="button" class="density-mode-btn" data-density-mode="hexes" aria-pressed="false">Šesterokuti</button>
+                    <button type="button" class="density-mode-btn" data-density-mode="balance" aria-pressed="false">Omjer</button>
+                    <button type="button" class="density-mode-btn" data-density-mode="dots" aria-pressed="false">Točkice</button>
+                    <button type="button" class="density-mode-btn" data-density-mode="areas" aria-pressed="false">Područja</button>
+                    <button type="button" class="density-mode-btn" data-density-mode="contours" aria-pressed="false">Izolinije</button>
+                </div>
+                <div id="densityModeLegend" class="density-mode-legend" hidden></div>
+                <div id="b-heat-mix" hidden></div>
             </div>
-            <div id="densityModeLegend" class="density-mode-legend" hidden></div>
-            <div id="b-heat-mix" hidden></div>
             <label class="compact-toggle" for="toggleParcelDevelopability" data-requires-capability="stationParcels">
                 <span class="compact-toggle-switch">
                     <input id="toggleParcelDevelopability" class="compact-toggle-input" type="checkbox">

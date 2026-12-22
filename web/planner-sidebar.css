@@ -155,6 +155,8 @@ body #controls [hidden]{display:none}
 
 
 #controls .heatmap-buttons{display:block;margin:4px 0 7px;padding-top:5px;border-top:1px solid #e9eef5}
+#controls .density-layer-group{margin:4px 0 8px;padding:4px 9px 6px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc}
+#controls .density-layer-group:has(> label[hidden] + label[hidden]){display:none}
 #controls .heatmap-buttons .compact-toggle{gap:7px;flex-direction:row}
 #controls .heatmap-buttons .compact-toggle-switch{order:3}
 #controls .heatmap-buttons .compact-toggle-label{display:flex;align-items:center;gap:8px}
