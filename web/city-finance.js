@@ -1,11 +1,12 @@
 // Municipal tracked-transport build budget and Fund-mode state engine.
 // Pure UMD module (runs in Node tests and classic browser scripts).
-// Tracks:
+// Tracks (for newly built infrastructure & vehicles only; existing transit operator budget is separate):
 //   - Tracked transport build budget cash balance
-//   - Simulation fare earnings, annual city budget transfers (20M EUR/yr),
+//   - Fare earnings, operating costs, annual city budget transfers (20M EUR/yr),
 //     municipal loans, and market-value sales of city-owned parcels
 //   - Tentative 1-year (365 sim-day) expropriations on non-city parcels
-//   - Optional Game Mode (OFF by default) constraining builds to available cash
+//   - Unified Simulation mode (OFF by default): when active, simulation runs,
+//     Fund tab unlocks, and construction is constrained by available cash.
 (function initCityFinance(root, factory) {
     const api = factory();
     if (typeof module === 'object' && module.exports) module.exports = api;
@@ -21,6 +22,47 @@
     const DAYS_PER_YEAR = 365;
     const EXPROPRIATION_DAYS = 365;
 
+    // Annual operating & maintenance costs for newly built infrastructure/vehicles only.
+    const ANNUAL_OPERATING_COSTS = Object.freeze({
+        vehiclePerYear: Object.freeze({ g1000: 280_000, g1435: 480_000, monorail: 320_000 }),
+        trackKmPerYear: Object.freeze({ g1000: 120_000, g1435: 200_000, monorail: 150_000 }),
+        stationPerYear: Object.freeze({ g1000: 60_000, g1435: 120_000, monorail: 60_000 }),
+        depotPerYear: Object.freeze({ g1000: 250_000, g1435: 400_000, monorail: 250_000 }),
+    });
+
+    function normalizeGaugeKey(gauge) {
+        if (gauge === 'g1435' || gauge === 'monorail' || gauge === 'g1000') return gauge;
+        return 'g1000';
+    }
+
+    function computeAnnualOperatingCostEur({ tracks = [], stations = [], lines = [] } = {}) {
+        let annualEur = 0;
+        const trackGaugeById = new Map();
+        for (const track of tracks || []) {
+            const gauge = normalizeGaugeKey(track?.gauge);
+            if (track?.id != null) trackGaugeById.set(track.id, gauge);
+            const km = Math.max(0, Number(track?.lengthKm) || 0);
+            annualEur += km * ANNUAL_OPERATING_COSTS.trackKmPerYear[gauge];
+        }
+        for (const st of stations || []) {
+            const gauge = normalizeGaugeKey(st?.gauge || trackGaugeById.get(st?.trackId));
+            const isDepot = st?.stationType === 'depot';
+            annualEur += isDepot
+                ? ANNUAL_OPERATING_COSTS.depotPerYear[gauge]
+                : ANNUAL_OPERATING_COSTS.stationPerYear[gauge];
+        }
+        for (const line of lines || []) {
+            const gauge = normalizeGaugeKey(line?.gauge);
+            const vehicles = Number.isFinite(Number(line?.vehicleCount))
+                ? Math.max(0, Number(line.vehicleCount))
+                : Array.isArray(line?.trains)
+                    ? line.trains.length
+                    : 0;
+            annualEur += vehicles * ANNUAL_OPERATING_COSTS.vehiclePerYear[gauge];
+        }
+        return Math.round(annualEur);
+    }
+
     function annualAnnuityPayment(principalEur, annualRate, years) {
         const p = Math.max(0, Number(principalEur) || 0);
         if (p <= 0 || years <= 0) return 0;
@@ -29,13 +71,15 @@
         return (p * annualRate * factor) / (factor - 1);
     }
 
-    function createInitialState({ gameMode = false } = {}) {
+    function createInitialState({ simulationActive = false, gameMode = false, infiniteMoney = true } = {}) {
         return {
-            version: 1,
-            gameMode: Boolean(gameMode),
+            version: 2,
+            simulationActive: Boolean(simulationActive || gameMode),
+            infiniteMoney: infiniteMoney !== false,
             cashEur: INITIAL_BUDGET_EUR,
             simDaysElapsed: 0,
             simEarningsEur: 0,
+            operatingCostsEur: 0,
             cityTransfersEur: INITIAL_BUDGET_EUR,
             landSalesEur: 0,
             debtServicePaidEur: 0,
@@ -46,6 +90,30 @@
             loans: [],
             soldParcels: [],
             expropriations: [],
+        };
+    }
+
+    function normalizeSnapshot(initialSnapshot, fallbackActive = false) {
+        if (!initialSnapshot || typeof initialSnapshot !== 'object') {
+            return createInitialState({ simulationActive: fallbackActive, infiniteMoney: true });
+        }
+        const raw = cloneState(initialSnapshot);
+        const active = raw.simulationActive !== undefined
+            ? Boolean(raw.simulationActive)
+            : raw.gameMode !== undefined
+                ? Boolean(raw.gameMode)
+                : Boolean(fallbackActive);
+        const infinite = raw.infiniteMoney !== undefined ? Boolean(raw.infiniteMoney) : true;
+        return {
+            ...createInitialState({ simulationActive: active, infiniteMoney: infinite }),
+            ...raw,
+            version: 2,
+            simulationActive: active,
+            infiniteMoney: infinite,
+            operatingCostsEur: Math.max(0, Number(raw.operatingCostsEur) || 0),
+            loans: Array.isArray(raw.loans) ? raw.loans : [],
+            soldParcels: Array.isArray(raw.soldParcels) ? raw.soldParcels : [],
+            expropriations: Array.isArray(raw.expropriations) ? raw.expropriations : [],
         };
     }
 
@@ -65,24 +133,21 @@
     }
 
     function createController(initialSnapshot = null, { onChange = null } = {}) {
-        let state = createInitialState();
-        if (initialSnapshot && typeof initialSnapshot === 'object') {
-            state = {
-                ...createInitialState(),
-                ...cloneState(initialSnapshot),
-                loans: Array.isArray(initialSnapshot.loans) ? cloneState(initialSnapshot.loans) : [],
-                soldParcels: Array.isArray(initialSnapshot.soldParcels) ? cloneState(initialSnapshot.soldParcels) : [],
-                expropriations: Array.isArray(initialSnapshot.expropriations) ? cloneState(initialSnapshot.expropriations) : [],
-            };
+        let state = normalizeSnapshot(initialSnapshot, false);
+
+        function emit(reason = 'mutation') {
+            if (typeof onChange === 'function') onChange(getState(), reason);
         }
 
-        function emit() {
-            if (typeof onChange === 'function') onChange(getState());
+        function isBudgetConstrained() {
+            return Boolean(state.simulationActive && !state.infiniteMoney);
         }
 
         function getState() {
             return {
                 ...state,
+                gameMode: isBudgetConstrained(),
+                budgetConstrained: isBudgetConstrained(),
                 totalDebtEur: totalDebtEur(state),
                 annualDebtServiceEur: totalAnnualDebtServiceEur(state),
                 remainingBorrowCapacityEur: Math.max(0, MAX_TOTAL_DEBT_EUR - totalDebtEur(state)),
@@ -95,17 +160,54 @@
             return cloneState(state);
         }
 
-        function setGameMode(enabled) {
+        function hasSavedActivity() {
+            return (
+                state.soldParcels.length > 0 ||
+                state.expropriations.length > 0 ||
+                state.loans.length > 0 ||
+                state.buildSpendEur > 0 ||
+                state.simEarningsEur > 0 ||
+                state.operatingCostsEur > 0 ||
+                state.simDaysElapsed > 0 ||
+                state.infiniteMoney === false ||
+                Math.abs(state.cashEur - INITIAL_BUDGET_EUR) > 1
+            );
+        }
+
+        function serializeForProject() {
+            if (!hasSavedActivity()) return null;
+            const snap = cloneState(state);
+            delete snap.gameMode;
+            return snap;
+        }
+
+        function loadSnapshot(snapshot, { keepSimulationActive = false, emitChange = true } = {}) {
+            const fallbackActive = keepSimulationActive ? state.simulationActive : false;
+            state = normalizeSnapshot(snapshot, fallbackActive);
+            if (keepSimulationActive) state.simulationActive = fallbackActive;
+            if (emitChange) emit('load');
+            return getState();
+        }
+
+        function setSimulationActive(enabled) {
             const next = Boolean(enabled);
-            if (state.gameMode === next) return getState();
-            state.gameMode = next;
-            emit();
+            if (state.simulationActive === next) return getState();
+            state.simulationActive = next;
+            emit('mode');
+            return getState();
+        }
+
+        function setInfiniteMoney(enabled) {
+            const next = Boolean(enabled);
+            if (state.infiniteMoney === next) return getState();
+            state.infiniteMoney = next;
+            emit('mode');
             return getState();
         }
 
         function canAfford(costEur) {
             const cost = Math.max(0, Number(costEur) || 0);
-            if (!state.gameMode || cost <= 0) {
+            if (!isBudgetConstrained() || cost <= 0) {
                 return { ok: true, requiredEur: cost, availableEur: state.cashEur, shortfallEur: 0 };
             }
             if (state.cashEur + 1 >= cost) {
@@ -124,20 +226,20 @@
             if (cost <= 0) return { ok: true, spentEur: 0 };
             const check = canAfford(cost);
             if (!check.ok) return check;
-            if (state.gameMode) {
+            if (isBudgetConstrained()) {
                 state.cashEur = Math.max(0, state.cashEur - cost);
                 state.buildSpendEur += cost;
-                emit();
+                emit('build');
             }
-            return { ok: true, spentEur: state.gameMode ? cost : 0 };
+            return { ok: true, spentEur: isBudgetConstrained() ? cost : 0 };
         }
 
         function refundForRemoval(amountEur) {
             const refund = Math.max(0, Number(amountEur) || 0);
-            if (!state.gameMode || refund <= 0) return { ok: true, refundedEur: 0 };
+            if (!isBudgetConstrained() || refund <= 0) return { ok: true, refundedEur: 0 };
             state.cashEur += refund;
             state.buildSpendEur = Math.max(0, state.buildSpendEur - refund);
-            emit();
+            emit('refund');
             return { ok: true, refundedEur: refund };
         }
 
@@ -146,11 +248,11 @@
             if (!Number.isFinite(delta) || delta <= 0) return false;
             state.cashEur += delta;
             state.simEarningsEur += delta;
-            emit();
+            emit('tick');
             return true;
         }
 
-        function settleDays(deltaDays, { emitChange = true } = {}) {
+        function settleDays(deltaDays, { annualOperatingCostEur = 0, emitChange = true, reason = 'tick' } = {}) {
             if (!Number.isFinite(deltaDays) || deltaDays <= 0) return { completedExpropriations: [] };
             const yearFrac = deltaDays / DAYS_PER_YEAR;
             state.simDaysElapsed += deltaDays;
@@ -159,6 +261,13 @@
             const transfer = ANNUAL_CITY_TRANSFER_EUR * yearFrac;
             state.cashEur += transfer;
             state.cityTransfersEur += transfer;
+
+            // Operating & maintenance costs for newly built infrastructure & vehicles
+            const opCost = Math.max(0, Number(annualOperatingCostEur) || 0) * yearFrac;
+            if (opCost > 0) {
+                state.cashEur = Math.max(0, state.cashEur - opCost);
+                state.operatingCostsEur += opCost;
+            }
 
             // Loan amortization (interest + principal)
             let debtPaid = 0;
@@ -191,23 +300,23 @@
                 }
             }
 
-            if (emitChange) emit();
-            return { transferEur: transfer, debtPaidEur: debtPaid, completedExpropriations };
+            if (emitChange) emit(completedExpropriations.length > 0 ? 'expropriation-complete' : reason);
+            return { transferEur: transfer, operatingCostEur: opCost, debtPaidEur: debtPaid, completedExpropriations };
         }
 
-        function advanceSimHours(deltaSimHours) {
+        function advanceSimHours(deltaSimHours, { annualOperatingCostEur = 0 } = {}) {
             const hours = Number(deltaSimHours);
             if (!Number.isFinite(hours) || hours <= 0) return null;
-            return settleDays(hours / 24, { emitChange: true });
+            return settleDays(hours / 24, { annualOperatingCostEur, emitChange: true, reason: 'tick' });
         }
 
-        function advanceOneYear({ annualFareProjectionEur = 0 } = {}) {
+        function advanceOneYear({ annualFareProjectionEur = 0, annualOperatingCostEur = 0 } = {}) {
             const fare = Math.max(0, Number(annualFareProjectionEur) || 0);
             if (fare > 0) {
                 state.cashEur += fare;
                 state.simEarningsEur += fare;
             }
-            const result = settleDays(DAYS_PER_YEAR, { emitChange: true });
+            const result = settleDays(DAYS_PER_YEAR, { annualOperatingCostEur, emitChange: true, reason: 'advance-year' });
             return { ...result, fareEur: fare };
         }
 
@@ -309,7 +418,7 @@
             }
             const cost = Math.round(Number(parcel.market_value_eur) || 0);
             if (cost <= 0) return { ok: false, reason: 'no-valuation' };
-            if (state.gameMode && state.cashEur < cost) {
+            if (isBudgetConstrained() && state.cashEur < cost) {
                 return {
                     ok: false,
                     reason: 'insufficient-cash',
@@ -332,21 +441,27 @@
             state.expropriations.push(entry);
             state.cashEur = Math.max(0, state.cashEur - cost);
             state.expropriationSpendEur += cost;
-            emit();
+            emit('expropriation');
             return { ok: true, expropriation: entry };
         }
 
         function reset() {
-            const keepGameMode = state.gameMode;
-            state = createInitialState({ gameMode: keepGameMode });
-            emit();
+            const keepActive = state.simulationActive;
+            const keepInfinite = state.infiniteMoney;
+            state = createInitialState({ simulationActive: keepActive, infiniteMoney: keepInfinite });
+            emit('reset');
             return getState();
         }
 
         return {
             getState,
             serialize,
-            setGameMode,
+            serializeForProject,
+            hasSavedActivity,
+            loadSnapshot,
+            setSimulationActive,
+            setInfiniteMoney,
+            setGameMode: setSimulationActive,
             canAfford,
             spendForBuild,
             refundForRemoval,
@@ -371,7 +486,9 @@
         MAX_TOTAL_DEBT_EUR,
         DAYS_PER_YEAR,
         EXPROPRIATION_DAYS,
+        ANNUAL_OPERATING_COSTS,
         annualAnnuityPayment,
+        computeAnnualOperatingCostEur,
         createInitialState,
         createController,
     });

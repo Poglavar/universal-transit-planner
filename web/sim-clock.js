@@ -9,7 +9,9 @@
 
     let speedIndex = DEFAULT_SPEED_INDEX;
     let speedMultiplier = SPEED_PRESETS[speedIndex];
-    let paused = false;
+    // Simulation starts OFF (paused) by default; turning it ON runs the clock,
+    // vehicles, passenger demand, budget constraints, and unlocks the Fund tab.
+    let paused = true;
 
     // Anchor-based time: sim time = anchorSimSec + (wallNow - anchorWallSec) * speed.
     // The hot path uses performance.now(); formatting in the manifest timezone
@@ -178,6 +180,9 @@
 
         const toggle = document.getElementById('toggleTimeFlow');
         if (toggle) {
+            paused = !toggle.checked;
+            const panel = document.getElementById('simPanel');
+            if (panel) panel.style.display = paused ? 'none' : '';
             toggle.addEventListener('change', () => setPaused(!toggle.checked));
         }
 

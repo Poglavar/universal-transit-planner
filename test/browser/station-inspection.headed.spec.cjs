@@ -142,10 +142,10 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
   await page.locator('#toggleSimPlayPause').click();
   await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
-  await expect(page.locator('#toggleTimeFlow')).not.toBeChecked();
+  await expect(page.locator('#toggleTimeFlow')).toBeChecked();
   await page.locator('#toggleSimPlayPause').click();
   await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
-  await expect(page.locator('#toggleTimeFlow')).toBeChecked();
+  await expect(page.locator('#toggleTimeFlow')).not.toBeChecked();
   const parcels = sheet.locator('.sel-station-parcels');
   await expect(parcels).toContainText('Suvlasnika12');
   await expect(parcels).toContainText('Ukupno parcela15');
@@ -171,19 +171,10 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await expect(page.locator('#parcelHelp')).toContainText('Poznato vlasništvo za 15 / 15 parcela.');
   await expect(page.locator('#parcelHelp')).toContainText('Kako se računaju parcele');
   await page.locator('#closeInfoModal').click();
-  // Closing the station dialog leaves the revenue HUD centred over the visible map (left of the open sidebar).
+  // Closing the station dialog hides it; the floating top revenue HUD has been removed (earnings live in Fund).
   await sheet.locator('.popup-close').click();
   await expect(sheet).toBeHidden();
-  await page.evaluate(() => {
-    const hud = document.getElementById('revenueHud');
-    hud.textContent = '💰 334 EUR';
-    hud.classList.remove('hidden');
-  });
-  const [hudBox, sidebarBox] = await Promise.all([
-    page.locator('#revenueHud').boundingBox(),
-    page.locator('#controls').boundingBox(),
-  ]);
-  expect(Math.abs((hudBox.x + hudBox.width / 2) - sidebarBox.x / 2)).toBeLessThan(15);
+  await expect(page.locator('#revenueHud')).toHaveCount(0);
 });
 
 test('shared prices reopen without changing the saved project or local prices', async ({ page }) => {

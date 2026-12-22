@@ -418,6 +418,7 @@
         'Reljef nije dostupan': 'Terrain unavailable',
         '3D preglednik': '3D viewer',
         'Protok vremena': 'Time simulation',
+        'Simulacija': 'Simulation',
         'Razmaci stanica (plan)': 'Station spacing',
         'Brojke nad stanicama': 'Station demand labels',
         'Vrijeme hodanja:': 'Walking time:',

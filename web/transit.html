@@ -18,7 +18,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261222-4"></script>
+    <script src="i18n.js?v=20261222-5"></script>
     <script src="corridor-format.js?v=20261219-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
@@ -48,7 +48,7 @@
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
     <link href="planner-sidebar.css?v=20261222-7" rel="stylesheet">
-    <link rel="stylesheet" href="theme.css?v=20261222-4">
+    <link rel="stylesheet" href="theme.css?v=20261222-5">
 </head>
 
 <body data-page="planner">
@@ -145,14 +145,14 @@
                     <input id="toggleRailStations" class="compact-toggle-input" type="checkbox">
                     <span class="compact-toggle-track" aria-hidden="true"></span>
                 </span>
-                <span id="toggleRailStationsText" class="compact-toggle-label">Vlak</span>
+                <span id="toggleRailStationsText" class="compact-toggle-label">Postojeća željeznica</span>
             </label>
             <label class="compact-toggle" for="toggleTramStops" data-requires-capability="referenceTransit">
                 <span class="compact-toggle-switch">
                     <input id="toggleTramStops" class="compact-toggle-input" type="checkbox">
                     <span class="compact-toggle-track" aria-hidden="true"></span>
                 </span>
-                <span id="toggleTramStopsText" class="compact-toggle-label">Tramvaj</span>
+                <span id="toggleTramStopsText" class="compact-toggle-label">Postojeći tramvaj</span>
             </label>
             <!-- The toggle and the button share a row: one shades the map by
                  height here, the other opens the same proposal in a 3D viewer
@@ -176,10 +176,10 @@
         <div class="control-group compact-toggle-group">
             <label class="compact-toggle" for="toggleTimeFlow">
                 <span class="compact-toggle-switch">
-                    <input id="toggleTimeFlow" class="compact-toggle-input" type="checkbox" checked>
+                    <input id="toggleTimeFlow" class="compact-toggle-input" type="checkbox">
                     <span class="compact-toggle-track" aria-hidden="true"></span>
                 </span>
-                <span class="compact-toggle-label">Protok vremena</span>
+                <span class="compact-toggle-label">Simulacija</span>
             </label>
             <label class="compact-toggle" for="toggleStationDistances">
                 <span class="compact-toggle-switch">
@@ -475,9 +475,6 @@
             <button id="simSpeedUp" class="sim-clock-btn" type="button">+</button>
         </div>
     </div>
-    <div id="revenueHud" class="time-clock-revenue-hud hidden">
-        &#128176; <span id="revenueDisplay">0</span> EUR
-    </div>
 
     <div id="map"></div>
     <!-- Leaflet moves this control into the lower left of the map. -->
@@ -658,7 +655,7 @@
     <script src="planner-project-lifecycle.js?v=20261219-1"></script>
     <script src="rail-project-connections.js?v=20261222-2"></script>
     <script src="daylight.js?v=20260730-1"></script>
-    <script src="sim-clock.js"></script>
+    <script src="sim-clock.js?v=20261222-1"></script>
     <script src="tram-switch-utils.js"></script>
     <script src="route-edit-history.js?v=20261217-2"></script>
     <script src="route-edit-midpoints.js?v=20261217-1"></script>
@@ -728,8 +725,8 @@
     <script src="leaderboard-api.js?v=20261221-4"></script>
     <script src="planner-leaderboard.js?v=20261221-1"></script>
     <script src="density-layer.js?v=20261222-3"></script>
-    <script src="city-finance.js?v=20261222-1"></script>
-    <script src="transit.js?v=20261222-35"></script>
+    <script src="city-finance.js?v=20261222-2"></script>
+    <script src="transit.js?v=20261222-36"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
@@ -739,7 +736,7 @@
          The dependency-free facade still defers the renderer graph until use. -->
     <script src="station3d-planner.js"></script>
     <script src="vendor/station3d/loader.js"></script>
-    <script src="planner-sidebar.js?v=20261222-9"></script>
+    <script src="planner-sidebar.js?v=20261222-10"></script>
 </body>
 
 </html>

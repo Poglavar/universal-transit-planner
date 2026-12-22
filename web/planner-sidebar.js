@@ -155,6 +155,9 @@
   const viewer=id('openReliefViewer');
   layers.append(networks,tramLabel,railLabel,make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
   const time = row('toggleTimeFlow');
+  const timeInput = id('toggleTimeFlow');
+  const timeLabelText = time.querySelector('.compact-toggle-label');
+  if (timeLabelText) timeLabelText.textContent = ui('Simulation', 'Simulacija');
   const speed = make('div','b-speed','<span>'+ui('Speed','Brzina')+'</span><div><button type="button">'+icon(svg.minus)+'</button><output></output><button type="button">'+icon(svg.plus)+'</button></div>');
   const [down,up]=speed.querySelectorAll('button');
   down.id='decreaseSimSpeed';up.id='increaseSimSpeed';
@@ -165,27 +168,23 @@
   const expl=make('p','b-explain');
   expl.textContent=ui('Starting a simulation shows its tracks and stops. Tracks stay visible when you stop it.','Simulacija uključuje prikaz pruga i stajališta. Kad je isključite, pruge ostaju vidljive.');
   expl.hidden = networks.hidden;
-  const gameModeLabel = make('label', 'compact-toggle');
-  gameModeLabel.htmlFor = 'toggleGameMode';
-  gameModeLabel.innerHTML = `<span class="compact-toggle-switch"><input id="toggleGameMode" class="compact-toggle-input" type="checkbox"><span class="compact-toggle-track" aria-hidden="true"></span></span><span class="compact-toggle-label">${ui('Game mode (budget limit)', 'Igra (proračunsko ograničenje)')}</span>`;
-  const gameModeInput = gameModeLabel.querySelector('input');
-  gameModeInput.checked = Boolean(window.cityFinance?.getState().gameMode);
-  gameModeInput.addEventListener('change', () => {
-    window.cityFinance?.setGameMode(gameModeInput.checked);
-    if (gameModeInput.checked) {
+  timeInput.addEventListener('change', () => {
+    const active = timeInput.checked;
+    window.cityFinance?.setSimulationActive(active);
+    if (active) {
       setStatusMessage(ui(
-        'Game mode enabled — construction is constrained by the tracked-transport build budget.',
-        'Igra uključena — gradnja je ograničena proračunom za tračnički promet.',
+        'Simulation started — vehicles, earnings, operating costs, and build budget are active.',
+        'Simulacija pokrenuta — vozila, prihodi, operativni troškovi i proračun su aktivni.',
       ));
     } else {
       setStatusMessage(ui(
-        'Game mode disabled — unrestricted design mode.',
-        'Igra isključena — slobodno projektiranje bez proračunskog ograničenja.',
+        'Simulation paused — unrestricted design mode.',
+        'Simulacija pauzirana — slobodno projektiranje.',
       ));
     }
     sync();
   });
-  simulation.append(time,speed,make('div','b-rule'),gameModeLabel,make('div','b-rule'),row('toggleTramStops'),row('toggleRailStations'),expl);
+  simulation.append(time,speed,make('div','b-rule'),row('toggleTramStops'),row('toggleRailStations'),expl);
   const draw = id('lineControls');
   const catchment = id('catchmentControls');
   const pointStats=id('catchmentStats');
@@ -373,81 +372,66 @@
   main.append(loadingCard,projectCard,draw,pointStats,settingsHead);
 
   // Fund view inside the right sidebar (toggled by the Fund tab):
-  // Tracked transport build budget, sim earnings, 20M EUR/yr city transfers,
-  // municipal loans, city parcel sales, and tentative 1-year expropriations.
+  // Tracked transport build budget, fare earnings, operating costs,
+  // 20M EUR/yr city transfers, municipal loans, city parcel sales, and
+  // tentative 1-year expropriations. Built once and updated in-place so live
+  // simulation ticks never destroy hovered buttons.
   const fundPanel = make('div', 'b-fund-panel');
   fundPanel.id = 'sidebarFundPanel';
   fundPanel.hidden = true;
+  fundPanel.innerHTML = `
+    <section class="b-fund-card b-fund-infinite-card">
+      <label class="compact-toggle" for="toggleInfiniteMoney">
+        <span class="compact-toggle-switch">
+          <input id="toggleInfiniteMoney" class="compact-toggle-input" type="checkbox" checked>
+          <span class="compact-toggle-track" aria-hidden="true"></span>
+        </span>
+        <span class="compact-toggle-label">${ui('Infinite money', 'Neograničen proračun')}</span>
+      </label>
+      <p class="b-fund-note" data-fund-field="infiniteHint">${ui('Turn off to manage the tracked-transport build budget, loans, and land sales.', 'Isključite za upravljanje proračunom, kreditima i prodajom zemljišta.')}</p>
+    </section>
 
-  function renderFundPanel() {
-    const ctrl = window.cityFinance;
-    if (!ctrl) {
-      fundPanel.innerHTML = `<section class="b-fund-card"><p class="b-fund-note">${ui('Finance module unavailable.', 'Financijski modul nije dostupan.')}</p></section>`;
-      return;
-    }
-    const st = ctrl.getState();
-    const fmt = (eur) => typeof formatCost === 'function' ? formatCost(eur) : `${Math.round(eur)} EUR`;
-    const gameBadge = st.gameMode
-      ? `<span class="b-fund-badge is-game">${ui('Game mode ON', 'Igra UKLJ.')}</span>`
-      : `<span class="b-fund-badge">${ui('Free build', 'Slobodna gradnja')}</span>`;
-    const publicLandChecked = Boolean(id('togglePublicLand')?.checked);
-
-    const soldHtml = st.soldParcels.length > 0
-      ? st.soldParcels.slice().reverse().map(p => (
-        `<div class="b-fund-list-item"><div class="b-fund-list-top"><span>k.č. ${escapeHtml(p.parcelNumber || String(p.parcelId))}${p.district ? ` · ${escapeHtml(p.district)}` : ''}</span><strong>+${escapeHtml(fmt(p.marketValueEur))}</strong></div><span class="b-fund-meta">${formatNumber(Math.round(p.areaM2))} m²</span></div>`
-      )).join('')
-      : `<p class="b-fund-note">${ui('No city parcels sold yet.', 'Još nema prodanih gradskih čestica.')}</p>`;
-
-    const expropHtml = st.expropriations.length > 0
-      ? st.expropriations.slice().reverse().map(ex => {
-        const elapsed = Math.max(0, st.simDaysElapsed - ex.startedDay);
-        const pct = ex.status === 'completed' ? 100 : Math.min(99, Math.round((elapsed / ex.durationDays) * 100));
-        const remDays = Math.max(0, Math.ceil(ex.startedDay + ex.durationDays - st.simDaysElapsed));
-        const statusText = ex.status === 'completed'
-          ? ui('Acquired by city', 'Izvlašteno')
-          : ui(`~${remDays} d remaining`, `~${remDays} dana preostalo`);
-        return `<div class="b-fund-list-item"><div class="b-fund-list-top"><span>k.č. ${escapeHtml(ex.parcelNumber || String(ex.parcelId))}${ex.district ? ` · ${escapeHtml(ex.district)}` : ''}</span><strong>−${escapeHtml(fmt(ex.costEur))}</strong></div><div class="b-fund-progress"><div class="b-fund-progress-fill${ex.status === 'completed' ? ' is-done' : ''}" style="--exprop-progress:${pct}%"></div></div><span class="b-fund-meta">${escapeHtml(statusText)}</span></div>`;
-      }).join('')
-      : `<p class="b-fund-note">${ui('No active expropriations.', 'Nema aktivnih izvlaštenja.')}</p>`;
-
-    fundPanel.innerHTML = `
+    <div class="b-fund-body" data-fund-body>
       <section class="b-fund-card">
         <div class="b-fund-hero">
           <div class="b-fund-hero-top">
             <h4 class="b-settings-title">${ui('Tracked transport build budget', 'Proračun za tračnički promet')}</h4>
-            ${gameBadge}
           </div>
-          <div class="b-fund-amount" id="fundCashBalance">${escapeHtml(fmt(st.cashEur))}</div>
-          <div class="b-fund-meta">${ui(`Year ${st.currentYear} · Day ${st.dayOfYear}`, `Godina ${st.currentYear}. · dan ${st.dayOfYear}.`)}</div>
+          <div class="b-fund-amount" id="fundCashBalance">—</div>
+          <div class="b-fund-meta" data-fund-field="date">—</div>
         </div>
         <div class="b-fund-rows">
-          <div class="b-fund-row"><span>${ui('Sim fare earnings', 'Prihod simulacije')}</span><strong>+${escapeHtml(fmt(st.simEarningsEur))}</strong></div>
-          <div class="b-fund-row"><span>${ui('City budget transfers (20M/yr)', 'Gradski prijenosi (20 mil./god.)')}</span><strong>+${escapeHtml(fmt(st.cityTransfersEur))}</strong></div>
-          <div class="b-fund-row"><span>${ui('City land sales', 'Prodaja gradskog zemljišta')}</span><strong>+${escapeHtml(fmt(st.landSalesEur))}</strong></div>
-          <div class="b-fund-row"><span>${ui('Municipal debt', 'Krediti (glavnica)')}</span><strong>${escapeHtml(fmt(st.totalDebtEur))}</strong></div>
-          ${st.annualDebtServiceEur > 0 ? `<div class="b-fund-row"><span>${ui('Debt service / yr', 'Otplata kredita / god.')}</span><strong>−${escapeHtml(fmt(st.annualDebtServiceEur))}</strong></div>` : ''}
-          ${st.buildSpendEur > 0 ? `<div class="b-fund-row"><span>${ui('Construction spend', 'Potrošeno na gradnju')}</span><strong>−${escapeHtml(fmt(st.buildSpendEur))}</strong></div>` : ''}
+          <div class="b-fund-row"><span>${ui('Fare earnings', 'Prihod od karata')}</span><strong data-fund-field="fare">+0 EUR</strong></div>
+          <div class="b-fund-row"><span>${ui('Operating costs', 'Operativni troškovi')}</span><strong data-fund-field="opCost">0 EUR</strong></div>
+          <div class="b-fund-row" data-fund-row="opRate" hidden><span>${ui('Operating rate / yr', 'Operativni trošak / god.')}</span><strong data-fund-field="opRate">—</strong></div>
+          <div class="b-fund-row"><span>${ui('City budget transfers (20M/yr)', 'Gradski prijenosi (20 mil./god.)')}</span><strong data-fund-field="transfers">+0 EUR</strong></div>
+          <div class="b-fund-row"><span>${ui('City land sales', 'Prodaja gradskog zemljišta')}</span><strong data-fund-field="landSales">+0 EUR</strong></div>
+          <div class="b-fund-row"><span>${ui('Municipal debt', 'Krediti (glavnica)')}</span><strong data-fund-field="debt">0 EUR</strong></div>
+          <div class="b-fund-row" data-fund-row="debtService" hidden><span>${ui('Debt service / yr', 'Otplata kredita / god.')}</span><strong data-fund-field="debtService">—</strong></div>
+          <div class="b-fund-row" data-fund-row="buildSpend" hidden><span>${ui('Construction spend', 'Potrošeno na gradnju')}</span><strong data-fund-field="buildSpend">—</strong></div>
         </div>
         <button type="button" class="b-fund-btn is-primary" data-fund-action="advance-year">${ui('+1 fiscal year (+€20M transfer)', '+1 godina (+20 mil. EUR prijenos)')}</button>
+        <p class="b-fund-scope-note">${ui('Applies to newly built lines and vehicles only. The existing public transit operator’s budget is separate.', 'Odnosi se samo na novoizgrađene pruge i vozila. Proračun postojećeg javnog prijevoznika je odvojen.')}</p>
       </section>
 
       <section class="b-fund-card">
         <h4 class="b-settings-title">${ui('Municipal loans (4% · 15 yr)', 'Gradski krediti (4% · 15 god.)')}</h4>
         <div class="b-fund-btn-grid">
-          <button type="button" class="b-fund-btn" data-fund-loan="10000000" ${st.remainingBorrowCapacityEur < 10_000_000 ? 'disabled' : ''}>+10 mil. €</button>
-          <button type="button" class="b-fund-btn" data-fund-loan="25000000" ${st.remainingBorrowCapacityEur < 25_000_000 ? 'disabled' : ''}>+25 mil. €</button>
-          <button type="button" class="b-fund-btn" data-fund-loan="50000000" ${st.remainingBorrowCapacityEur < 50_000_000 ? 'disabled' : ''}>+50 mil. €</button>
+          <button type="button" class="b-fund-btn" data-fund-loan="10000000">+10 mil. €</button>
+          <button type="button" class="b-fund-btn" data-fund-loan="25000000">+25 mil. €</button>
+          <button type="button" class="b-fund-btn" data-fund-loan="50000000">+50 mil. €</button>
         </div>
-        ${st.totalDebtEur > 0 ? `<button type="button" class="b-fund-btn" data-fund-action="repay-loan" ${st.cashEur < 1 ? 'disabled' : ''}>${ui('Repay up to €10M', 'Otplati do 10 mil. €')}</button>` : ''}
-        <p class="b-fund-note">${ui(`Borrowing room: ${fmt(st.remainingBorrowCapacityEur)}`, `Preostali kreditni prostor: ${fmt(st.remainingBorrowCapacityEur)}`)}</p>
+        <button type="button" class="b-fund-btn" data-fund-action="repay-loan" hidden>${ui('Repay up to €10M', 'Otplati do 10 mil. €')}</button>
+        <p class="b-fund-note" data-fund-field="borrowRoom">—</p>
       </section>
 
       <section class="b-fund-card">
         <h4 class="b-settings-title">${ui('Land sales & expropriations', 'Zemljište i izvlaštenja')}</h4>
         <p class="b-fund-note">${ui('Click any parcel on the map to inspect its market value. City-owned non-road parcels can be sold; private parcels can start a ~1-year expropriation.', 'Kliknite bilo koju česticu na karti za tržišnu vrijednost. Gradsko zemljište može se prodati, a na privatnom pokrenuti izvlaštenje (~1 god.).')}</p>
-        <button type="button" class="b-fund-btn" data-fund-action="toggle-public-land">${publicLandChecked ? ui('Hide public land layer', 'Sakrij javno zemljište') : ui('Show public land layer', 'Prikaži javno zemljište')}</button>
-        <div class="b-fund-list">${soldHtml}</div>
-        ${st.expropriations.length > 0 ? `<h4 class="b-settings-title">${ui('Expropriations (~1 yr)', 'Izvlaštenja (~1 god.)')}</h4><div class="b-fund-list">${expropHtml}</div>` : ''}
+        <button type="button" class="b-fund-btn" data-fund-action="toggle-public-land">${ui('Show public land layer', 'Prikaži javno zemljište')}</button>
+        <div class="b-fund-list" data-fund-list="sold"></div>
+        <h4 class="b-settings-title" data-fund-section="exprop-title" hidden>${ui('Expropriations (~1 yr)', 'Izvlaštenja (~1 god.)')}</h4>
+        <div class="b-fund-list" data-fund-list="exprop" hidden></div>
       </section>
 
       <section class="b-fund-card">
@@ -456,7 +440,138 @@
           <button type="button" class="b-fund-btn" data-fund-action="reset-budget">${ui('Reset budget', 'Resetiraj proračun')}</button>
         </div>
       </section>
-    `;
+    </div>
+  `;
+
+  const fundEls = {
+    infiniteToggle: fundPanel.querySelector('#toggleInfiniteMoney'),
+    infiniteHint: fundPanel.querySelector('[data-fund-field="infiniteHint"]'),
+    body: fundPanel.querySelector('[data-fund-body]'),
+    bodyButtons: [...fundPanel.querySelectorAll('[data-fund-body] button')],
+    cash: fundPanel.querySelector('#fundCashBalance'),
+    date: fundPanel.querySelector('[data-fund-field="date"]'),
+    fare: fundPanel.querySelector('[data-fund-field="fare"]'),
+    opCost: fundPanel.querySelector('[data-fund-field="opCost"]'),
+    opRateRow: fundPanel.querySelector('[data-fund-row="opRate"]'),
+    opRate: fundPanel.querySelector('[data-fund-field="opRate"]'),
+    transfers: fundPanel.querySelector('[data-fund-field="transfers"]'),
+    landSales: fundPanel.querySelector('[data-fund-field="landSales"]'),
+    debt: fundPanel.querySelector('[data-fund-field="debt"]'),
+    debtServiceRow: fundPanel.querySelector('[data-fund-row="debtService"]'),
+    debtService: fundPanel.querySelector('[data-fund-field="debtService"]'),
+    buildSpendRow: fundPanel.querySelector('[data-fund-row="buildSpend"]'),
+    buildSpend: fundPanel.querySelector('[data-fund-field="buildSpend"]'),
+    borrowRoom: fundPanel.querySelector('[data-fund-field="borrowRoom"]'),
+    loanBtns: [...fundPanel.querySelectorAll('[data-fund-loan]')],
+    repayBtn: fundPanel.querySelector('[data-fund-action="repay-loan"]'),
+    publicLandBtn: fundPanel.querySelector('[data-fund-action="toggle-public-land"]'),
+    soldList: fundPanel.querySelector('[data-fund-list="sold"]'),
+    expropTitle: fundPanel.querySelector('[data-fund-section="exprop-title"]'),
+    expropList: fundPanel.querySelector('[data-fund-list="exprop"]'),
+  };
+  let lastSoldMarkup = null;
+  let lastExpropMarkup = null;
+
+  fundEls.infiniteToggle.addEventListener('change', () => {
+    const infinite = fundEls.infiniteToggle.checked;
+    window.cityFinance?.setInfiniteMoney(infinite);
+    if (typeof markProjectDirty === 'function') markProjectDirty();
+    const pubToggle = id('togglePublicLand');
+    if (!infinite && activeSidebarMode === 'fund') {
+      if (pubToggle && !pubToggle.checked && !pubToggle.disabled) {
+        if (publicLandWasOnBeforeFund === null) publicLandWasOnBeforeFund = false;
+        pubToggle.checked = true;
+        pubToggle.dispatchEvent(new Event('change'));
+      }
+      setStatusMessage(ui(
+        'Budget active — construction is constrained by available funds.',
+        'Proračun aktivan — gradnja je ograničena raspoloživim sredstvima.',
+      ));
+    } else if (infinite) {
+      window.clearFundParcelSelection?.();
+      setStatusMessage(ui(
+        'Infinite money enabled — construction is unrestricted.',
+        'Neograničen proračun uključen — gradnja bez ograničenja.',
+      ));
+    }
+    renderFundPanel();
+  });
+
+  function renderFundPanel() {
+    const ctrl = window.cityFinance;
+    if (!ctrl) return;
+    const st = ctrl.getState();
+    const infinite = Boolean(st.infiniteMoney);
+    const fmt = (eur) => typeof formatCost === 'function' ? formatCost(eur) : `${Math.round(eur)} EUR`;
+    const annualOpCost = typeof window.getNetworkAnnualOperatingCostEur === 'function'
+      ? window.getNetworkAnnualOperatingCostEur()
+      : 0;
+    const publicLandChecked = Boolean(id('togglePublicLand')?.checked);
+
+    fundEls.infiniteToggle.checked = infinite;
+    fundEls.infiniteHint.hidden = !infinite;
+    fundEls.body.classList.toggle('is-disabled', infinite);
+    fundEls.body.setAttribute('aria-disabled', String(infinite));
+
+    text(fundEls.cash, fmt(st.cashEur));
+    text(fundEls.date, ui(`Year ${st.currentYear} · Day ${st.dayOfYear}`, `Godina ${st.currentYear}. · dan ${st.dayOfYear}.`));
+    text(fundEls.fare, `+${fmt(st.simEarningsEur)}`);
+    text(fundEls.opCost, st.operatingCostsEur >= 1 ? `−${fmt(st.operatingCostsEur)}` : fmt(0));
+    fundEls.opRateRow.hidden = !(annualOpCost > 0);
+    if (annualOpCost > 0) text(fundEls.opRate, `−${fmt(annualOpCost)}`);
+    text(fundEls.transfers, `+${fmt(st.cityTransfersEur)}`);
+    text(fundEls.landSales, `+${fmt(st.landSalesEur)}`);
+    text(fundEls.debt, fmt(st.totalDebtEur));
+    fundEls.debtServiceRow.hidden = !(st.annualDebtServiceEur > 0);
+    if (st.annualDebtServiceEur > 0) text(fundEls.debtService, `−${fmt(st.annualDebtServiceEur)}`);
+    fundEls.buildSpendRow.hidden = !(st.buildSpendEur > 0);
+    if (st.buildSpendEur > 0) text(fundEls.buildSpend, `−${fmt(st.buildSpendEur)}`);
+
+    for (const btn of fundEls.bodyButtons) {
+      btn.disabled = infinite;
+    }
+    if (!infinite) {
+      for (const btn of fundEls.loanBtns) {
+        const amt = Number(btn.dataset.fundLoan);
+        btn.disabled = st.remainingBorrowCapacityEur < amt;
+      }
+      fundEls.repayBtn.disabled = st.cashEur < 1;
+    }
+    fundEls.repayBtn.hidden = !(st.totalDebtEur > 0);
+    text(fundEls.borrowRoom, ui(`Borrowing room: ${fmt(st.remainingBorrowCapacityEur)}`, `Preostali kreditni prostor: ${fmt(st.remainingBorrowCapacityEur)}`));
+    text(fundEls.publicLandBtn, publicLandChecked ? ui('Hide public land layer', 'Sakrij javno zemljište') : ui('Show public land layer', 'Prikaži javno zemljište'));
+
+    const soldHtml = st.soldParcels.length > 0
+      ? st.soldParcels.slice().reverse().map(p => (
+        `<div class="b-fund-list-item"><div class="b-fund-list-top"><span>k.č. ${escapeHtml(p.parcelNumber || String(p.parcelId))}${p.district ? ` · ${escapeHtml(p.district)}` : ''}</span><strong>+${escapeHtml(fmt(p.marketValueEur))}</strong></div><span class="b-fund-meta">${formatNumber(Math.round(p.areaM2))} m²</span></div>`
+      )).join('')
+      : `<p class="b-fund-note">${ui('No city parcels sold yet.', 'Još nema prodanih gradskih čestica.')}</p>`;
+    if (soldHtml !== lastSoldMarkup) {
+      fundEls.soldList.innerHTML = soldHtml;
+      lastSoldMarkup = soldHtml;
+    }
+
+    const hasExprop = st.expropriations.length > 0;
+    fundEls.expropTitle.hidden = !hasExprop;
+    fundEls.expropList.hidden = !hasExprop;
+    if (hasExprop) {
+      const expropHtml = st.expropriations.slice().reverse().map(ex => {
+        const elapsed = Math.max(0, st.simDaysElapsed - ex.startedDay);
+        const pct = ex.status === 'completed' ? 100 : Math.min(99, Math.round((elapsed / ex.durationDays) * 100));
+        const remDays = Math.max(0, Math.ceil(ex.startedDay + ex.durationDays - st.simDaysElapsed));
+        const statusText = ex.status === 'completed'
+          ? ui('Acquired by city', 'Izvlašteno')
+          : ui(`~${remDays} d remaining`, `~${remDays} dana preostalo`);
+        return `<div class="b-fund-list-item"><div class="b-fund-list-top"><span>k.č. ${escapeHtml(ex.parcelNumber || String(ex.parcelId))}${ex.district ? ` · ${escapeHtml(ex.district)}` : ''}</span><strong>−${escapeHtml(fmt(ex.costEur))}</strong></div><div class="b-fund-progress"><div class="b-fund-progress-fill${ex.status === 'completed' ? ' is-done' : ''}" style="--exprop-progress:${pct}%"></div></div><span class="b-fund-meta">${escapeHtml(statusText)}</span></div>`;
+      }).join('');
+      if (expropHtml !== lastExpropMarkup) {
+        fundEls.expropList.innerHTML = expropHtml;
+        lastExpropMarkup = expropHtml;
+      }
+    } else if (lastExpropMarkup !== '') {
+      fundEls.expropList.innerHTML = '';
+      lastExpropMarkup = '';
+    }
   }
 
   fundPanel.addEventListener('click', (event) => {
@@ -465,6 +580,7 @@
       const amount = Number(loanBtn.dataset.fundLoan);
       const res = window.cityFinance?.takeLoan(amount);
       if (res?.ok) {
+        if (typeof markProjectDirty === 'function') markProjectDirty();
         setStatusMessage(ui(`Borrowed ${formatCost(amount)} into the build budget.`, `Podignut kredit od ${formatCost(amount)}.`));
       } else {
         setStatusMessage(ui('Borrowing limit reached.', 'Dosegnut je limit zaduživanja.'), true);
@@ -476,7 +592,11 @@
     if (!actionBtn) return;
     const action = actionBtn.dataset.fundAction;
     if (action === 'advance-year') {
-      const res = window.cityFinance?.advanceOneYear();
+      const annualOp = typeof window.getNetworkAnnualOperatingCostEur === 'function'
+        ? window.getNetworkAnnualOperatingCostEur()
+        : 0;
+      const res = window.cityFinance?.advanceOneYear({ annualOperatingCostEur: annualOp });
+      if (typeof markProjectDirty === 'function') markProjectDirty();
       const done = res?.completedExpropriations?.length || 0;
       setStatusMessage(done > 0
         ? ui(`Advanced 1 year (+€20M transfer; ${done} expropriation(s) completed).`, `Prošla je 1 godina (+20 mil. EUR; dovršeno izvlaštenja: ${done}).`)
@@ -486,6 +606,7 @@
     } else if (action === 'repay-loan') {
       const res = window.cityFinance?.repayLoan(10_000_000);
       if (res?.ok) {
+        if (typeof markProjectDirty === 'function') markProjectDirty();
         setStatusMessage(ui(`Repaid ${formatCost(res.repaidEur)} of municipal debt.`, `Otplaćeno ${formatCost(res.repaidEur)} duga.`));
       }
       renderFundPanel();
@@ -500,6 +621,7 @@
       openSidebarStructures();
     } else if (action === 'reset-budget') {
       window.cityFinance?.reset();
+      if (typeof markProjectDirty === 'function') markProjectDirty();
       window.syncFinanceParcelOverlays?.();
       setStatusMessage(ui('Tracked transport build budget reset to €20M.', 'Proračun za tračnički promet vraćen je na 20 mil. EUR.'));
       renderFundPanel();
@@ -557,8 +679,21 @@
   let activeSidebarMode = 'design'; // 'design' | 'fund' | 'settings'
   let publicLandWasOnBeforeFund = null;
 
+  function syncFundTabAvailability() {
+    const simRunning = Boolean(timeInput?.checked);
+    fundBtn.disabled = !simRunning;
+    fundBtn.classList.toggle('is-locked', !simRunning);
+    fundBtn.title = simRunning
+      ? ui('Manage funding, loans, and land parcels', 'Upravljanje proračunom, kreditima i zemljištem')
+      : ui('Start Simulation to open Fund', 'Pokrenite simulaciju za pristup financijama');
+    if (!simRunning && activeSidebarMode === 'fund') {
+      setSidebarMode('design');
+    }
+  }
+
   function setSidebarMode(mode) {
-    const next = ['design', 'fund', 'settings'].includes(mode) ? mode : 'design';
+    let next = ['design', 'fund', 'settings'].includes(mode) ? mode : 'design';
+    if (next === 'fund' && !timeInput?.checked) next = 'design';
     const prev = activeSidebarMode;
     activeSidebarMode = next;
     main.hidden = next !== 'design';
@@ -570,8 +705,9 @@
     document.body.classList.toggle('fund-mode-active', next === 'fund');
 
     const pubToggle = id('togglePublicLand');
+    const budgetActive = !window.cityFinance?.getState().infiniteMoney;
     if (next === 'fund' && prev !== 'fund') {
-      if (pubToggle) {
+      if (pubToggle && budgetActive) {
         publicLandWasOnBeforeFund = pubToggle.checked;
         if (!pubToggle.checked && !pubToggle.disabled) {
           pubToggle.checked = true;
@@ -589,15 +725,18 @@
     }
   }
 
-  window.isFundModeActive = () => activeSidebarMode === 'fund';
+  window.isFundModeActive = () => activeSidebarMode === 'fund' && !window.cityFinance?.getState().infiniteMoney;
   window.setSidebarMode = setSidebarMode;
   window.refreshFundPanel = () => {
-    if (gameModeInput) gameModeInput.checked = Boolean(window.cityFinance?.getState().gameMode);
+    syncFundTabAvailability();
     if (activeSidebarMode === 'fund') renderFundPanel();
   };
 
   designBtn.addEventListener('click', () => setSidebarMode('design'));
-  fundBtn.addEventListener('click', () => setSidebarMode('fund'));
+  fundBtn.addEventListener('click', () => {
+    if (fundBtn.disabled) return;
+    setSidebarMode('fund');
+  });
   settingsBtn.addEventListener('click', () => setSidebarMode(activeSidebarMode === 'settings' ? 'design' : 'settings'));
 
   root.append(top,nav,main,fundPanel,settingsPanel,footer);
@@ -624,13 +763,15 @@
     text(groups.layers.sub,(activeLayers.length>2 ? join(activeLayers.slice(0,2))+' +'+(activeLayers.length-2) : join(activeLayers)) || ui('No active layers','Bez aktivnih slojeva'));
     const multiplier=parseInt(id('simSpeedLabel').textContent,10);
     const flow=on('toggleTimeFlow');
+    window.cityFinance?.setSimulationActive(flow);
+    syncFundTabAvailability();
     simToggle.innerHTML = icon(flow ? svg.pause : svg.simulation);
     simToggle.setAttribute('aria-pressed', String(flow));
-    const simToggleLabel = flow ? ui('Pause simulation', 'Pauziraj simulaciju') : ui('Resume simulation', 'Nastavi simulaciju');
+    const simToggleLabel = flow ? ui('Pause simulation', 'Pauziraj simulaciju') : ui('Start simulation', 'Pokreni simulaciju');
     simToggle.setAttribute('aria-label', simToggleLabel);
     simToggle.title = simToggleLabel;
-    const activeSim=join([simTram.checked && ui('Tram','Tramvaj'),simRail.checked && ui('Rail','Vlak')]);
-    text(groups.simulation.sub,join([flow?ui('Running','U tijeku'):ui('Paused','Pauzirano'),multiplier+'×',activeSim]));
+    const activeSim=join([simTram.checked && ui('Legacy tram','Postojeći tramvaj'),simRail.checked && ui('Legacy rail','Postojeća željeznica')]);
+    text(groups.simulation.sub,join([flow?ui('Running','U tijeku'):ui('Off','Isključeno'),multiplier+'×',activeSim]));
     text(speed.querySelector('output'),multiplier+'×');
     down.disabled=multiplier<=1;up.disabled=multiplier>=360;
     renderReach();

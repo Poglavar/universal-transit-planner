@@ -880,6 +880,18 @@
     border: 1px solid var(--b-line);
     background: var(--surface-card);
 }
+#controls .b-fund-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: opacity 0.16s ease, filter 0.16s ease;
+}
+#controls .b-fund-body.is-disabled {
+    opacity: 0.42;
+    filter: grayscale(0.55);
+    pointer-events: none;
+    user-select: none;
+}
 #controls .b-fund-hero {
     display: flex;
     flex-direction: column;
@@ -1017,6 +1029,26 @@
     line-height: 1.4;
     color: var(--b-gray);
 }
+#controls .b-fund-scope-note {
+    margin: 2px 0 0;
+    padding-top: 8px;
+    border-top: 1px dashed var(--b-line);
+    font-size: 11.5px;
+    line-height: 1.4;
+    color: var(--b-gray);
+}
+#controls .b-mode-tab:disabled,
+#controls .b-mode-tab.is-locked {
+    opacity: 0.42;
+    cursor: not-allowed;
+    filter: grayscale(0.4);
+}
+#controls .b-mode-tab:disabled:hover,
+#controls .b-mode-tab.is-locked:hover {
+    background: var(--surface-card);
+    border-color: var(--b-line);
+    color: var(--b-gray);
+}
 #controls .b-fund-footer-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1105,13 +1137,13 @@
     min-height: 44px;
     padding: 10px 14px;
     border-radius: 10px;
-    background: #dc2626;
+    background: #ea580c;
     color: #ffffff;
     font-size: 14px;
     font-weight: 700;
     text-decoration: none;
     text-align: center;
-    box-shadow: 0 2px 8px rgba(220, 38, 38, 0.28);
+    box-shadow: 0 2px 8px rgba(234, 88, 12, 0.28);
     transition: filter 0.14s ease, transform 0.08s ease;
 }
 #controls .b-settings-feedback:hover {

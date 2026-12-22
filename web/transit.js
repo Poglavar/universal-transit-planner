@@ -95,17 +95,24 @@ const CITY_FINANCE_STORAGE_KEY = 'utp-city-finance-v1';
 let financeParcelOverlaysLayer = null;
 let fundSelectedParcelLayer = null;
 let lastSyncedFinanceRevenue = 0;
+let lastFinancePersistAt = 0;
 
 function loadSavedCityFinanceState() {
     try {
         const raw = localStorage.getItem(CITY_FINANCE_STORAGE_KEY);
-        return raw ? JSON.parse(raw) : null;
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        // Simulation always starts OFF on fresh page load until started explicitly.
+        return parsed && typeof parsed === 'object' ? { ...parsed, simulationActive: false } : null;
     } catch {
         return null;
     }
 }
 
-function persistCityFinanceState(ctrl) {
+function persistCityFinanceState(ctrl, { force = false } = {}) {
+    const now = Date.now();
+    if (!force && now - lastFinancePersistAt < 5000) return;
+    lastFinancePersistAt = now;
     try {
         localStorage.setItem(CITY_FINANCE_STORAGE_KEY, JSON.stringify(ctrl.serialize()));
     } catch {
@@ -113,10 +120,20 @@ function persistCityFinanceState(ctrl) {
     }
 }
 
+function getNetworkAnnualOperatingCostEur() {
+    if (!window.__cityFinance?.computeAnnualOperatingCostEur) return 0;
+    return window.__cityFinance.computeAnnualOperatingCostEur({
+        tracks: project.tracks,
+        stations: project.stations,
+        lines: project.lines,
+    });
+}
+window.getNetworkAnnualOperatingCostEur = getNetworkAnnualOperatingCostEur;
+
 window.cityFinance = window.__cityFinance
     ? window.__cityFinance.createController(loadSavedCityFinanceState(), {
-        onChange: () => {
-            if (window.cityFinance) persistCityFinanceState(window.cityFinance);
+        onChange: (_state, reason) => {
+            if (window.cityFinance) persistCityFinanceState(window.cityFinance, { force: reason !== 'tick' });
             window.refreshFundPanel?.();
         },
     })
@@ -6672,6 +6689,9 @@ function buildCanonicalProjectData() {
         })),
         stations,
         transferLinks,
+        ...(window.cityFinance?.hasSavedActivity?.()
+            ? { finance: window.cityFinance.serializeForProject() }
+            : {}),
     };
 }
 
@@ -9968,7 +9988,7 @@ function updateRailStationsButton() {
     const label = toggleRailStationsBtn.closest('label');
     label?.classList.toggle('is-loading', railStationsLoading);
     label?.setAttribute('aria-busy', String(railStationsLoading));
-    toggleRailStationsText.textContent = ui('Rail simulation', 'Simulacija vlakova');
+    toggleRailStationsText.textContent = ui('Legacy rail', 'Postojeća željeznica');
 }
 
 function updateReferenceRailProjectsButton() {
@@ -9989,7 +10009,7 @@ function updateTramStopsButton() {
     const label = toggleTramStopsBtn.closest('label');
     label?.classList.toggle('is-loading', tramStopsLoading);
     label?.setAttribute('aria-busy', String(tramStopsLoading));
-    toggleTramStopsText.textContent = ui('Tram simulation', 'Simulacija tramvaja');
+    toggleTramStopsText.textContent = ui('Legacy tram', 'Postojeći tramvaj');
 }
 
 function updateTerrainMapButton() {
@@ -11909,16 +11929,25 @@ function buildSelectionHTML(type, ref) {
         } else {
             const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
             const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
-            const catLabel = parcel.ownership_category === 'city'
-                ? ui('City-owned', 'Gradsko')
-                : parcel.ownership_category === 'public_other'
-                    ? ui('Public (other)', 'Javno (ostalo)')
-                    : parcel.ownership_category === 'company'
-                        ? ui('Company', 'Pravna osoba')
-                        : ui(`Private (${parcel.owners_count || '?'} owners)`, `Privatno (${parcel.owners_count || '?'} vl.)`);
-            const badgeClass = parcel.ownership_category === 'city'
+            const effectiveCategory = sold
+                ? 'sold_private'
+                : exprop?.status === 'completed'
+                    ? 'acquired_city'
+                    : parcel.ownership_category;
+            const catLabel = effectiveCategory === 'sold_private'
+                ? ui('Private (sold by city)', 'Privatno (prodano)')
+                : effectiveCategory === 'acquired_city'
+                    ? ui('City-owned (expropriated)', 'Gradsko (izvlašteno)')
+                    : effectiveCategory === 'city'
+                        ? ui('City-owned', 'Gradsko')
+                        : effectiveCategory === 'public_other'
+                            ? ui('Public (other)', 'Javno (ostalo)')
+                            : effectiveCategory === 'company'
+                                ? ui('Company', 'Pravna osoba')
+                                : ui(`Private (${parcel.owners_count || '?'} owners)`, `Privatno (${parcel.owners_count || '?'} vl.)`);
+            const badgeClass = (effectiveCategory === 'city' || effectiveCategory === 'acquired_city')
                 ? 'is-city'
-                : parcel.ownership_category === 'public_other'
+                : effectiveCategory === 'public_other'
                     ? 'is-public'
                     : 'is-private';
             const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
@@ -12094,6 +12123,7 @@ function attachSelectionHandlers(root) {
                 const parcel = selectedObject.ref;
                 const res = window.cityFinance.sellCityParcel(parcel);
                 if (res.ok) {
+                    markProjectDirty();
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
@@ -12108,6 +12138,7 @@ function attachSelectionHandlers(root) {
                 const parcel = selectedObject.ref;
                 const res = window.cityFinance.startExpropriation(parcel);
                 if (res.ok) {
+                    markProjectDirty();
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
@@ -12475,16 +12506,25 @@ function selectObject(type, id, ref, clickLatLng) {
         } else {
             const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
             const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
-            const catLabel = parcel.ownership_category === 'city'
-                ? ui('City-owned', 'Gradsko')
-                : parcel.ownership_category === 'public_other'
-                    ? ui('Public (other)', 'Javno (ostalo)')
-                    : parcel.ownership_category === 'company'
-                        ? ui('Company', 'Pravna osoba')
-                        : ui(`Private (${parcel.owners_count || '?'} owners)`, `Privatno (${parcel.owners_count || '?'} vl.)`);
-            const badgeClass = parcel.ownership_category === 'city'
+            const effectiveCategory = sold
+                ? 'sold_private'
+                : exprop?.status === 'completed'
+                    ? 'acquired_city'
+                    : parcel.ownership_category;
+            const catLabel = effectiveCategory === 'sold_private'
+                ? ui('Private (sold by city)', 'Privatno (prodano)')
+                : effectiveCategory === 'acquired_city'
+                    ? ui('City-owned (expropriated)', 'Gradsko (izvlašteno)')
+                    : effectiveCategory === 'city'
+                        ? ui('City-owned', 'Gradsko')
+                        : effectiveCategory === 'public_other'
+                            ? ui('Public (other)', 'Javno (ostalo)')
+                            : effectiveCategory === 'company'
+                                ? ui('Company', 'Pravna osoba')
+                                : ui(`Private (${parcel.owners_count || '?'} owners)`, `Privatno (${parcel.owners_count || '?'} vl.)`);
+            const badgeClass = (effectiveCategory === 'city' || effectiveCategory === 'acquired_city')
                 ? 'is-city'
-                : parcel.ownership_category === 'public_other'
+                : effectiveCategory === 'public_other'
                     ? 'is-public'
                     : 'is-private';
             const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
@@ -18331,6 +18371,15 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // needs exists by now, so price the whole project once, properly.
         migrateLoadedStationPrices();
         recomputeProjectCostsFromPricing();
+        if (window.cityFinance) {
+            lastSyncedFinanceRevenue = 0;
+            window.cityFinance.loadSnapshot(
+                data.finance && typeof data.finance === 'object' ? data.finance : null,
+                { keepSimulationActive: true },
+            );
+            syncFinanceParcelOverlays();
+            window.refreshFundPanel?.();
+        }
         updateTracksListUI();
         updateProjectSummary();
         projectDirty = false;
@@ -19074,7 +19123,9 @@ function updateDemandClock(timestamp) {
         const speedMult = window.simClock ? window.simClock.getSpeedMultiplier() : 0;
         if (window.cityFinance && speedMult > 0) {
             const simHoursDelta = (accDelta * speedMult) / 3600;
-            const res = window.cityFinance.advanceSimHours(simHoursDelta);
+            const res = window.cityFinance.advanceSimHours(simHoursDelta, {
+                annualOperatingCostEur: getNetworkAnnualOperatingCostEur(),
+            });
             if (res?.completedExpropriations?.length) syncFinanceParcelOverlays();
         }
         accumulatePassengers(accDelta);
