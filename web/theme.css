@@ -341,6 +341,9 @@
     border-color: var(--border-default);
     box-shadow: var(--shadow-lg);
 }
+:root[data-resolved-theme="dark"] #selectionSheet:has(.sel-station-parcels) .popup-header {
+    background: var(--surface-panel);
+}
 :root[data-resolved-theme="dark"] .sel-popup-title {
     color: var(--text-primary);
 }
@@ -354,14 +357,52 @@
 }
 :root[data-resolved-theme="dark"] .sel-popup-details .sel-label,
 :root[data-resolved-theme="dark"] .sel-value-note,
-:root[data-resolved-theme="dark"] .sel-depot-line-meta {
+:root[data-resolved-theme="dark"] .sel-depot-line-meta,
+:root[data-resolved-theme="dark"] .sel-parcel-note {
     color: var(--text-muted);
 }
 :root[data-resolved-theme="dark"] .sel-popup-details .sel-value {
     color: var(--text-primary);
 }
-:root[data-resolved-theme="dark"] .sel-link {
+:root[data-resolved-theme="dark"] .sel-link,
+:root[data-resolved-theme="dark"] .sel-walk-link {
     color: var(--accent-primary);
+}
+:root[data-resolved-theme="dark"] .sel-walk-link:hover {
+    color: var(--accent-primary-hover);
+}
+:root[data-resolved-theme="dark"] .sel-catchment-group {
+    border-color: var(--border-default);
+}
+:root[data-resolved-theme="dark"] .sel-catchment-group > summary {
+    color: var(--accent-primary);
+}
+:root[data-resolved-theme="dark"] .sel-popup-btn {
+    background: var(--surface-control);
+    color: var(--text-primary);
+    border-color: var(--border-default);
+}
+:root[data-resolved-theme="dark"] .sel-popup-btn:hover:not(:disabled) {
+    background: var(--surface-control-hover);
+}
+:root[data-resolved-theme="dark"] .sel-popup-btn.sel-popup-btn-delete {
+    background: var(--status-danger-tint);
+    color: #fca5a5;
+    border-color: var(--status-danger-border);
+}
+:root[data-resolved-theme="dark"] .sel-popup-btn.sel-popup-btn-delete:hover:not(:disabled) {
+    background: rgba(220, 38, 38, 0.3);
+    color: #fecaca;
+}
+:root[data-resolved-theme="dark"] #selectionSheet .sel-parcel-header [role="group"] {
+    background: var(--surface-control);
+}
+:root[data-resolved-theme="dark"] #selectionSheet .sel-parcel-header button {
+    color: var(--text-secondary);
+}
+:root[data-resolved-theme="dark"] #selectionSheet .sel-parcel-header button[aria-pressed="true"] {
+    background: #2563eb;
+    color: #ffffff;
 }
 :root[data-resolved-theme="dark"] .sel-depot-line-row:hover {
     background: var(--accent-tint);
