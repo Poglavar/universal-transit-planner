@@ -598,10 +598,7 @@ const heatmaps = {
     residents: { input:document.getElementById('togglePopulationHeatmap'), enabled:false, layer:null, request:null, count:0 },
     jobs: { input:document.getElementById('toggleJobsHeatmap'), enabled:false, layer:null, request:null, count:0 }
 };
-const toggleTrackDrawingBtn = document.getElementById('toggleTrackDrawing');
-const toggleStationPlacementBtn = document.getElementById('toggleStationPlacement');
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
-const mapActionPanel = document.getElementById('mapActionPanel');
 const toggleRailStationsBtn = document.getElementById('toggleRailStations');
 const toggleRailStationsText = document.getElementById('toggleRailStationsText');
 const toggleReferenceRailProjectsBtn = document.getElementById('toggleReferenceRailProjects');
@@ -5039,29 +5036,19 @@ function hasDraftLine() {
 
 // ─── Mode Switching ─────────────────────────────────────────────────────────
 
-// Applies the tool buttons' model (work-bar-state.js): each button's label,
-// pressed state and whether it can be used now, with the reason when not.
+// Applies the Browse <-> Edit pencil toggle state (work-bar-state.js).
 function syncMapActionButtons() {
     const canEdit = projectLifecyclePolicy().canEdit;
-    const model = window.__workBarState.toolButtonsModel({
+    const model = window.__workBarState.editToggleModel({
         canEdit,
-        mode: currentMode,
-        hasTracks: project.tracks.length > 0,
+        editUnlocked: typeof editUnlocked === 'boolean' ? editUnlocked : false,
     }, I18N.t);
-    const apply = (button, state, { pressed = state.active } = {}) => {
-        if (!button) return;
-        if (state.label) button.textContent = state.label;
-        if (state.ariaLabel) button.setAttribute('aria-label', state.ariaLabel);
-        button.classList.toggle('active', pressed);
-        button.setAttribute('aria-pressed', String(pressed));
-        button.disabled = !state.enabled;
-        button.title = state.title;
-    };
-    apply(toggleTrackDrawingBtn, model.track);
-    apply(toggleStationPlacementBtn, model.station);
     if (toggleMapActionsBtn) {
-        toggleMapActionsBtn.disabled = !canEdit;
-        toggleMapActionsBtn.title = canEdit ? I18N.t('editNetworkLabel') : I18N.t('toolReasonLocked');
+        toggleMapActionsBtn.disabled = !model.enabled;
+        toggleMapActionsBtn.classList.toggle('active', model.active);
+        toggleMapActionsBtn.setAttribute('aria-pressed', String(model.active));
+        toggleMapActionsBtn.setAttribute('aria-label', model.ariaLabel);
+        toggleMapActionsBtn.title = model.title;
     }
 }
 
@@ -5163,38 +5150,6 @@ function setMode(mode) {
     refreshWorkBar();
 }
 
-if (toggleTrackDrawingBtn) {
-    toggleTrackDrawingBtn.addEventListener('click', () => {
-        if (currentMode === 'drawLine') {
-            if (draftAddedPointCount() === 0) {
-                drawingReturnsToEdit = false;
-                endDrawingSession();
-            }
-            return;
-        }
-        if (trackElectrificationEditor) stopTrackElectrificationEditor({ rerender: false });
-        if (currentMode === 'placeStation') setMode('explore');
-        if (selectedObject) deselectObject({ keepMode: true });
-        setMode('drawLine');
-        setStatusMessage(`Nova ${GAUGES[draftGauge()].label} trasa: kliknite početnu točku, zatim nastavite trasu.`);
-    });
-}
-
-if (toggleStationPlacementBtn) {
-    toggleStationPlacementBtn.addEventListener('click', () => {
-        if (currentMode === 'placeStation') {
-            setMode('explore');
-            return;
-        }
-        requestDraftDiscard(() => {
-            if (trackElectrificationEditor) stopTrackElectrificationEditor({ rerender: false });
-            if (selectedObject) deselectObject();
-            setMode('placeStation');
-            setStatusMessage(I18N.t('workHintStation'));
-        });
-    });
-}
-
 // Edit mode is an explicit ON/OFF switch behind the pencil button (Browse vs.
 // Edit). Blank new projects start with editing ON; opening an existing saved
 // project starts in clean read-only Browse mode until the user clicks ✎.
@@ -5206,12 +5161,8 @@ function isEditingUnlocked() {
 }
 
 function setMapActionsOpen(open) {
-    mapActionsOpen = open;
-    if (mapActionPanel) mapActionPanel.classList.toggle('hidden', !open);
-    if (toggleMapActionsBtn) {
-        toggleMapActionsBtn.classList.toggle('active', open);
-        toggleMapActionsBtn.setAttribute('aria-expanded', String(open));
-    }
+    mapActionsOpen = Boolean(open);
+    syncMapActionButtons();
     syncViewportChrome();
 }
 
@@ -13803,7 +13754,7 @@ function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot 
     for (const item of usable) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `map-ctx-btn${item.danger ? ' is-danger' : ''}${item.primary ? ' is-primary' : ''}`;
+        btn.className = `map-ctx-btn${item.danger ? ' is-danger' : ''}${item.primary ? ' is-primary' : ''}${item.labeled ? ' is-labeled' : ''}`;
         if (item.action) btn.dataset.ctxAction = item.action;
         btn.innerHTML = item.html;
         btn.disabled = Boolean(item.disabled);
@@ -13836,20 +13787,33 @@ function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot 
 
 function showBareMapAddMenu(latlng) {
     if (!isEditingUnlocked() || currentMode !== 'explore') return;
-    const title = ui('Start a new track here', 'Započni novu trasu ovdje');
-    showMapContextMenu(latlng, [{
-        action: 'start-track',
-        primary: true,
-        title,
-        ariaLabel: title,
-        html: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
-        onClick: () => {
-            deselectObject();
-            setMode('drawLine');
-            drawingStartedFromMap = true;
-            handleLineClick({ latlng });
+    const startWithGauge = (gauge) => {
+        deselectObject();
+        setDraftGauge(gauge);
+        setMode('drawLine');
+        drawingStartedFromMap = true;
+        handleLineClick({ latlng });
+    };
+    const title1000 = ui('Start metre-gauge track (1000 mm)', 'Započni uskotračnu trasu (1000 mm)');
+    const title1435 = ui('Start standard-gauge track (1435 mm)', 'Započni normalnotračnu trasu (1435 mm)');
+    showMapContextMenu(latlng, [
+        {
+            action: 'start-track-g1000',
+            labeled: true,
+            title: title1000,
+            ariaLabel: title1000,
+            html: '🚊 1000',
+            onClick: () => startWithGauge('g1000'),
         },
-    }], { placement: 'right' });
+        {
+            action: 'start-track-g1435',
+            labeled: true,
+            title: title1435,
+            ariaLabel: title1435,
+            html: '🚇 1435',
+            onClick: () => startWithGauge('g1435'),
+        },
+    ], { placement: 'above' });
 }
 
 function showTrackContextMenu(track, clickLatLng) {
@@ -14116,7 +14080,7 @@ async function renderCatchmentCheckerAt(latlng) {
         selectObject('catchmentPoint', 'point', pointRef, latlng);
         if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
         showBareMapAddMenu(latlng);
-        requestPanClearOfSelectionSheet(latlng);
+        requestPanClearOfSelectionSheet(latlng, { extraLeftPx: 92, extraRightPx: 92, extraTopPx: 64, extraBottomPx: 20 });
         setStatusMessage('Doseg isključen.');
         return;
     }
@@ -14125,7 +14089,7 @@ async function renderCatchmentCheckerAt(latlng) {
     selectObject('catchmentPoint', 'point', pointRef, latlng);
     if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
     showBareMapAddMenu(latlng);
-    requestPanClearOfSelectionSheet(latlng);
+    requestPanClearOfSelectionSheet(latlng, { extraLeftPx: 92, extraRightPx: 92, extraTopPx: 64, extraBottomPx: 20 });
 
     if (catchmentMarker) map.removeLayer(catchmentMarker);
     catchmentMarker = L.marker(latlng, {

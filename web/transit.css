@@ -174,6 +174,7 @@ body.sidebar-open .map-action-toolbar {
     line-height: 1;
     cursor: pointer;
 }
+.map-action-toggle.hidden { display: none; }
 .map-action-toggle:hover:not(:disabled) { background: #eff6ff; }
 .map-action-toggle.active, .map-action-toggle.active:hover:not(:disabled) {
     color: #fff;
@@ -2202,6 +2203,15 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     transition: background-color 0.12s ease, color 0.12s ease;
 }
 .map-ctx-btn svg { display: block; pointer-events: none; }
+.map-ctx-btn.is-labeled {
+    width: auto;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+}
 .map-ctx-btn:hover:not(:disabled) { background: #eff6ff; color: #1d4ed8; }
 .map-ctx-btn.is-primary { background: #1d4ed8; color: #ffffff; }
 .map-ctx-btn.is-primary:hover:not(:disabled) { background: #1e40af; color: #ffffff; }
@@ -3352,7 +3362,7 @@ body.objects-panel-open.sidebar-open .elevation-dock {
 body.work-bar-open .sim-panel,
 body.work-bar-open .time-clock-revenue-hud { display: none; }
 
-/* Centre target for touch screens: the map is panned under it. */
+/* Centre target and minimal draw pill for touch screens. */
 .map-center-target {
     position: fixed;
     left: 50%;
@@ -3366,6 +3376,33 @@ body.work-bar-open .time-clock-revenue-hud { display: none; }
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
     pointer-events: none;
 }
+.touch-draw-pill {
+    position: fixed;
+    left: 50%;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 1250;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.24);
+    backdrop-filter: blur(8px);
+}
+.touch-draw-pill.hidden { display: none; }
+.touch-draw-pill-btn {
+    margin: 0;
+    width: auto;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    background: #1d4ed8;
+    color: #ffffff;
+    font-size: 0.92rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.touch-draw-pill-btn:hover:not(:disabled) { background: #1e40af; }
 .map-center-target::before,
 .map-center-target::after {
     content: '';

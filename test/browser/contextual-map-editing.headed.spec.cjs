@@ -19,11 +19,13 @@ test.describe('contextual map-click editing', () => {
     await openPlanner(page);
   });
 
-  test('clicking bare map opens point catchment dialog without walk popup and shows floating + button', async ({ page }) => {
+  test('clicking bare map opens point catchment dialog without walk popup and shows gauge choice buttons', async ({ page }) => {
     await clickMap(page, 0.5, 0.5);
 
     await expect(page.locator('.walk-popup-pill')).toHaveCount(0);
     await expect(page.locator('#catchmentStats')).toBeHidden();
+    await expect(page.locator('#mapActionPanel')).toHaveCount(0);
+    await expect(page.locator('#undoMapAction')).toBeHidden();
 
     const dialog = sheet(page);
     await expect(dialog).toBeVisible();
@@ -34,25 +36,33 @@ test.describe('contextual map-click editing', () => {
     await expect(dialog.locator('.sel-popup-btn-3d')).toHaveCount(0);
     await expect(dialog.locator('.sel-popup-btn-delete')).toHaveCount(0);
 
-    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track"]')).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]')).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]')).toBeVisible();
   });
 
-  test('clicking the bare-map + button places the first node and draws a track', async ({ page }) => {
+  test('choosing a gauge on bare map places node 1 in that gauge, shows floating Undo, and draws a track without an edit bar', async ({ page }) => {
     await clickMap(page, 0.36, 0.48);
-    const startBtn = page.locator('.map-ctx-btn[data-ctx-action="start-track"]');
-    await expect(startBtn).toBeVisible();
-    await startBtn.click();
+    const start1000 = page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]');
+    await expect(start1000).toBeVisible();
+    await start1000.click();
 
     expect(await page.evaluate(() => currentMode)).toBe('drawLine');
     expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
+    expect(await page.evaluate(() => draftGauge())).toBe('g1000');
     await expect(page.locator('.draft-finish-btn')).toHaveCount(0);
     await expect(page.locator('.draft-cancel-node-btn')).toBeVisible();
-    await expect(page.locator('#mapActionPanel')).toBeVisible();
+    await expect(page.locator('#undoMapAction')).toBeVisible();
+    await expect(page.locator('#mapActionPanel')).toHaveCount(0);
+    await expect(page.locator('#touchDrawPill')).toBeHidden();
     await expect(sheet(page)).toBeHidden();
 
     await clickMap(page, 0.52, 0.52);
     await expect(page.locator('.draft-finish-btn')).toBeVisible();
     await expect(page.locator('.draft-cancel-node-btn')).toBeVisible();
+    // Clicking floating Undo removes the last placed node.
+    await page.locator('#undoMapAction').click();
+    expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
+    await clickMap(page, 0.52, 0.52);
     // Clicking × cancels the last placed node; re-placing and clicking ✓ finishes.
     await page.locator('.draft-cancel-node-btn').click();
     expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
@@ -62,6 +72,7 @@ test.describe('contextual map-click editing', () => {
     await page.locator('.draft-finish-btn').click();
 
     await expect.poll(async () => (await plannerState(page)).tracks.map(t => t.nodes)).toEqual([3]);
+    expect(await page.evaluate(() => project.tracks[0].gauge)).toBe('g1000');
     expect(await page.evaluate(() => currentMode)).toBe('explore');
     await expect(page.locator('.draft-finish-btn')).toHaveCount(0);
     await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
@@ -178,18 +189,18 @@ test.describe('contextual map-click editing', () => {
     await expect(page.locator('.vertex-handle-preview')).toHaveCount(0);
   });
 
-  test('clicking upper-left map pans the point and + button clear of the catchment dialog', async ({ page }) => {
+  test('clicking upper-left map pans the point and gauge popup clear of the catchment dialog', async ({ page }) => {
     await clickMap(page, 0.14, 0.18);
     await expect(sheet(page)).toBeVisible();
-    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track"]')).toBeVisible();
+    await expect(page.locator('.map-ctx-pill')).toBeVisible();
 
     await expect.poll(async () => page.evaluate(() => {
       const sheetRect = document.getElementById('selectionSheet').getBoundingClientRect();
-      const btnRect = document.querySelector('.map-ctx-btn[data-ctx-action="start-track"]').getBoundingClientRect();
-      const overlaps = btnRect.right > sheetRect.left
-        && btnRect.left < sheetRect.right
-        && btnRect.bottom > sheetRect.top
-        && btnRect.top < sheetRect.bottom;
+      const pillRect = document.querySelector('.map-ctx-pill').getBoundingClientRect();
+      const overlaps = pillRect.right > sheetRect.left
+        && pillRect.left < sheetRect.right
+        && pillRect.bottom > sheetRect.top
+        && pillRect.top < sheetRect.bottom;
       return overlaps;
     })).toBe(false);
   });
@@ -211,11 +222,12 @@ test.describe('contextual map-click editing', () => {
     })).toBe(false);
   });
 
-  test('pencil toggles Browse (read-only) vs Edit mode with no Gotovo button and no Electrification button', async ({ page }) => {
-    // Blank ?new=1 starts with Edit ON and no "done" (Gotovo) button.
+  test('pencil toggles Browse (read-only) vs Edit mode with no edit bar and no Electrification button', async ({ page }) => {
+    // Blank ?new=1 starts with Edit ON and no expanding edit bar.
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
-    await expect(page.locator('#mapActionPanel')).toBeVisible();
-    await expect(barButton(page, 'done')).toHaveCount(0);
+    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#mapActionPanel')).toHaveCount(0);
+    await expect(page.locator('#undoMapAction')).toBeHidden();
 
     await drawRoute(page, [[0.34, 0.48], [0.68, 0.48]]);
     // Track dialog has Ukloni (with trash icon) and NO Electrification button.
@@ -226,17 +238,18 @@ test.describe('contextual map-click editing', () => {
     // Toggle Edit OFF via the pencil button: read-only Browse mode.
     await page.locator('#toggleMapActions').click();
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(false);
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
+    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#undoMapAction')).toBeHidden();
     await expect(page.locator('.vertex-handle')).toHaveCount(0);
     await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toHaveCount(0);
     await expect(page.locator('[data-del-track-id]')).toHaveCount(0);
 
-    // Clicking bare map in Browse mode opens catchment dialog WITHOUT "+".
+    // Clicking bare map in Browse mode opens catchment dialog WITHOUT gauge choices.
     await page.keyboard.press('Escape');
     await clickMap(page, 0.5, 0.65);
     await expect(sheet(page)).toBeVisible();
-    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track"]')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
 
     // Clicking the track in Browse mode inspects it WITHOUT Node|Station popup or Ukloni.
     await clickRoute(page, 0, 0.5);
@@ -247,7 +260,7 @@ test.describe('contextual map-click editing', () => {
     // Toggle Edit back ON via the pencil button: handles and Ukloni return.
     await page.locator('#toggleMapActions').click();
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
-    await expect(page.locator('#mapActionPanel')).toBeVisible();
+    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.vertex-handle')).toHaveCount(2);
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
   });

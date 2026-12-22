@@ -23,28 +23,23 @@ function button() {
 }
 const workBarState = await read('web/work-bar-state.js');
 for (const language of ['en', 'hr']) {
-    // The 📝 tools only start tasks; the work bar finishes them. So across mode changes each button
-    // keeps its own name in the chosen language, and the task under way is shown pressed.
-    test(`${language}: editor button labels and accessible names survive repeated mode changes`, () => {
-        const buttons = [button(), button()];
+    // The pencil button toggles Browse <-> Edit and keeps its localized label and pressed state.
+    test(`${language}: edit toggle button label and accessible state survive repeated toggles`, () => {
+        const pencil = button();
         const window = {};
         vm.runInNewContext(workBarState, { module: undefined, globalThis: window });
         const context = vm.createContext({
             window, I18N: i18n(language), projectLifecyclePolicy: () => ({ canEdit: true }),
-            currentMode: 'explore', project: { tracks: [{}] },
-            toggleTrackDrawingBtn: buttons[0], toggleStationPlacementBtn: buttons[1],
-            toggleMapActionsBtn: null,
+            editUnlocked: false,
+            toggleMapActionsBtn: pencil,
         });
         vm.runInContext(body('syncMapActionButtons()', 'setDraftGauge('), context);
-        for (const mode of ['explore', 'drawLine', 'placeStation', 'edit', 'explore']) {
-            context.currentMode = mode;
+        for (const unlocked of [false, true, false]) {
+            context.editUnlocked = unlocked;
             vm.runInContext('syncMapActionButtons()', context);
-            for (const [i, key] of ['newTrack', 'newStation'].entries()) {
-                const active = mode === ['drawLine', 'placeStation'][i];
-                assert.equal(buttons[i].textContent, context.I18N.t(key));
-                assert.equal(buttons[i].attributes['aria-label'], context.I18N.t(`${key}Label`));
-                assert.equal(buttons[i].attributes['aria-pressed'], String(active), `${key} in ${mode}`);
-            }
+            assert.equal(pencil.attributes['aria-label'], context.I18N.t('editNetworkLabel'));
+            assert.equal(pencil.attributes['aria-pressed'], String(unlocked));
+            assert.equal(pencil.disabled, false);
         }
     });
     test(`${language}: the viewer button is named after its viewer, and greyed with the reason where there is none`, () => {

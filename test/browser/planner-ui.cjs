@@ -143,37 +143,45 @@ async function drag(page, from, to, steps = 8) {
 }
 
 async function openTools(page) {
-  if (await page.locator('#mapActionPanel').isHidden()) await page.locator('#toggleMapActions').click();
-  await expect(page.locator('#toggleTrackDrawing')).toBeVisible();
+  if (!(await page.evaluate(() => isEditingUnlocked()))) {
+    await page.locator('#toggleMapActions').click();
+  }
+  await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
 }
 
 async function closeTools(page) {
-  if (await page.locator('#mapActionPanel').isVisible()) await page.locator('#toggleMapActions').click();
-  await expect(page.locator('#mapActionPanel')).toBeHidden();
+  if (await page.evaluate(() => isEditingUnlocked())) {
+    await page.locator('#toggleMapActions').click();
+  }
+  await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'false');
 }
 
-const barButton = (page, id) => page.locator(`#workBarActions [data-work-action="${id}"]`);
+const barButton = (page, id) => (
+  id === 'undo'
+    ? page.locator('#undoMapAction')
+    : page.locator(`[data-work-action="${id}"]`)
+);
 
-// Opens the unified top row, activates track drawing if not already active, and selects the gauge toggle.
-async function startRoute(page, gauge = 'g1435') {
+// Starts a route on the map by clicking a spot and choosing its gauge.
+async function startRoute(page, gauge = 'g1435', spot = [0.2, 0.5]) {
   await openTools(page);
-  if (await page.evaluate(() => currentMode) !== 'drawLine') {
-    await page.locator('#toggleTrackDrawing').click();
-  }
-  await expect(page.locator('#workBarActions')).toBeVisible();
-  await barButton(page, `gauge:${gauge}`).click();
+  await clickMap(page, spot[0], spot[1]);
+  const startBtn = page.locator(`.map-ctx-btn[data-ctx-action="start-track-${gauge}"]`);
+  await expect(startBtn).toBeVisible();
+  await startBtn.click();
 }
 
 // The default route: three points across the middle of the map.
 const ROUTE = [[0.2, 0.5], [0.38, 0.54], [0.56, 0.5]];
 
-// Draws a route with the mouse and finishes it with the top row. Returns the route's index.
+// Draws a route via bare-map click + inline gauge popup and finishes it with the floating ✓ button.
 async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = false } = {}) {
   const before = (await plannerState(page)).tracks.length;
-  await startRoute(page, gauge);
-  for (const [fx, fy] of spots) await clickMap(page, fx, fy);
-  await expect(barButton(page, 'finish')).toBeEnabled();
-  await barButton(page, 'finish').click();
+  const [first, ...rest] = spots;
+  await startRoute(page, gauge, first);
+  for (const [fx, fy] of rest) await clickMap(page, fx, fy);
+  await expect(page.locator('.draft-finish-btn')).toBeVisible();
+  await page.locator('.draft-finish-btn').click();
   await expect.poll(() => page.evaluate(() => currentMode)).toBe('explore');
   if (leaveEdit) {
     await closeTools(page);
@@ -182,25 +190,23 @@ async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = fal
   return before;
 }
 
-// Places a normal station via "＋ Stanica" (or a depot at a track end node).
+// Places a normal station via track click -> Station icon (or a depot at a track end node).
 async function placeStation(page, trackIndex, t, type = 'normal') {
   const before = (await plannerState(page)).stations.length;
+  await openTools(page);
+  if (await page.evaluate(() => currentMode) !== 'explore') {
+    await page.keyboard.press('Escape');
+  }
   if (type === 'depot') {
-    if (await page.evaluate(() => currentMode) !== 'explore') {
-      await page.keyboard.press('Escape');
-    }
     const trackLen = await page.evaluate(idx => project.tracks[idx]?.latlngs?.length || 0, trackIndex);
     const vertexIndex = t >= 0.5 ? Math.max(0, trackLen - 1) : 0;
     const spot = await nodeSpot(page, trackIndex, vertexIndex);
     await page.mouse.click(spot.x, spot.y);
     await page.locator('.map-ctx-btn[data-ctx-action="add-depot"]').click();
   } else {
-    await openTools(page);
-    if (await page.evaluate(() => currentMode) !== 'placeStation') {
-      await page.locator('#toggleStationPlacement').click();
-    }
     const spot = await routeSpot(page, trackIndex, t);
     await page.mouse.click(spot.x, spot.y);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
   }
   await expect.poll(async () => (await plannerState(page)).stations.length).toBe(before + 1);
   return before;
