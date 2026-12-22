@@ -295,9 +295,6 @@
     background: var(--surface-card);
     border-color: var(--accent-primary);
 }
-:root[data-resolved-theme="dark"] #controls .b-reach-busy-overlay {
-    background: rgba(15, 23, 42, 0.62);
-}
 :root[data-resolved-theme="dark"] #controls .parcel-dev-legend,
 :root[data-resolved-theme="dark"] #controls .density-mode-legend,
 :root[data-resolved-theme="dark"] #controls .density-balance-labels {
@@ -412,9 +409,6 @@
 }
 :root[data-resolved-theme="dark"] .sel-parcel-header {
     border-color: var(--border-subtle);
-}
-:root[data-resolved-theme="dark"] .sel-parcel-loading-overlay {
-    background: rgba(15, 23, 42, 0.6);
 }
 :root[data-resolved-theme="dark"] .popup-header {
     border-color: var(--border-subtle);

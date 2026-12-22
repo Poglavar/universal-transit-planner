@@ -902,7 +902,10 @@ function updateParcelHelp() {
 }
 
 function stationParcelMarkup(target) {
-    return window.__stationParcels.markup(stationParcels.read(target?.catchmentPolygon), parcelMode, ui, formatNumber);
+    const data = target?.loading || !target?.catchmentPolygon || (target?.id != null && isCatchmentRecalculating())
+        ? undefined
+        : stationParcels.read(target.catchmentPolygon);
+    return window.__stationParcels.markup(data, parcelMode, ui, formatNumber);
 }
 
 function updateStationParcelRows() {
@@ -11858,12 +11861,14 @@ function buildSelectionHTML(type, ref) {
             </div>
             ${depotLinesHTML}
         `;
+        const stationCatchmentLoading = station.walkMinutes > 0 && (isCatchmentRecalculating() || !station.catchmentPolygon);
+        const inlineSpinnerHTML = '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>';
         catchmentHTML = `
             <details class="sel-catchment-group sel-popup-details" ${catchmentOpen ? 'open' : ''}>
                 <summary>${ui('Catchment stats', 'Statistika pješačkog dosega')}</summary>
                 <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${station.walkMinutes > 0 ? `${station.walkMinutes} min` : ui('Off', 'Isključeno')}</button></div>
-                <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${formatNumber(station.catchmentPopulation)}</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${formatNumber(station.catchmentJobs)}</span></div>
+                <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatNumber(station.catchmentPopulation)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatNumber(station.catchmentJobs)}</span></div>
                 ${stationParcels && station.walkMinutes > 0
                     ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(station)}</div>` : ''}
             </details>
@@ -11910,7 +11915,7 @@ function buildSelectionHTML(type, ref) {
                 ? `<div class="sel-row"><span class="sel-label">${ui('Catchment disabled.', 'Doseg isključen.')}</span></div>`
                 : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatNumber(point.population)}</span></div>
                    <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatNumber(point.jobs)}</span></div>
-                   ${stationParcels && point.catchmentPolygon
+                   ${stationParcels && point.walkMinutes > 0
                        ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
         `;
         showDelete = false;

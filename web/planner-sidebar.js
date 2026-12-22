@@ -232,11 +232,7 @@
       value.classList.add('b-subset');
     }
   }
-  const measuresOverlay = make('div', 'b-reach-busy-overlay');
-  measuresOverlay.setAttribute('aria-hidden', 'true');
-  measuresOverlay.innerHTML = '<span class="ui-spinner b-reach-spinner"></span>';
-  measuresOverlay.hidden = true;
-  measures.append(grid,parcelRows,measuresOverlay);
+  measures.append(grid,parcelRows);
   reach.append(catchment,notice,measures);
   const reachGroup=groups.doseg;
   const reachSummarySpinner = make('span', 'ui-spinner ui-spinner--sm b-reach-spinner b-reach-summary-spinner');
@@ -321,7 +317,6 @@
     measures.hidden=!active;
     measures.classList.toggle('is-busy', pendingMeasures);
     measures.setAttribute('aria-busy', String(pendingMeasures));
-    measuresOverlay.hidden = !pendingMeasures;
     notice.hidden=active && (!ready || Number.isFinite(lastCoverage.uniquePopulation));
     text(notice,!mins ? ui('Set a walking time to see the catchment.','Odaberite vrijeme hodanja za prikaz dosega.')
       : !project.stations.length ? ui('Add a station to see the network catchment.','Dodajte stanicu za prikaz dosega mreže.')

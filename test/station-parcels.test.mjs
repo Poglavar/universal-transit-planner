@@ -63,8 +63,12 @@ test('missing owners do not fabricate zeroes, parcel area is still available', (
     assert.match(markup(null, 'count', en => en, String), /unavailable/);
 });
 
-test('loading parcel markup renders a spinner overlay without three-dot placeholders', () => {
+test('loading parcel markup renders every label immediately with an inline spinner per figure and no greyed overlay', () => {
     const html = markup(undefined, 'count', (en, hr) => hr, String);
-    assert.match(html, /ui-spinner/);
+    assert.doesNotMatch(html, /sel-parcel-loading-overlay/);
     assert.doesNotMatch(html, /…|\.\.\./);
+    assert.match(html, /Suvlasnika/);
+    assert.match(html, /Ukupno parcela/);
+    assert.match(html, /Javno vlasništvo/);
+    assert.equal((html.match(/ui-spinner--sm/g) || []).length, 8);
 });

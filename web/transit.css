@@ -1196,17 +1196,6 @@ body.sidebar-open .map-action-toolbar {
     .elevation-dock-loading-spinner { animation-duration: 1.8s; }
 }
 .sel-station-parcels { position: relative; }
-.sel-parcel-loading-overlay {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(255, 255, 255, 0.52);
-    border-radius: 8px;
-    z-index: 2;
-}
-.sel-station-parcels:has(.sel-parcel-loading-overlay) > :not(.sel-parcel-loading-overlay) { opacity: 0.42; }
 .snap-marker { width: 14px; height: 14px; background: #007bff; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.4); opacity: 0.8; }
 .snap-marker-transfer { width: 18px; height: 18px; background: #f59f00; border: 2px solid white; box-shadow: 0 0 8px rgba(245,159,0,0.6); }
 .snap-marker-junction { width: 18px; height: 18px; background: #6b7280; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 8px rgba(107,114,128,0.7); }
