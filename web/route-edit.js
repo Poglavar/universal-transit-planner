@@ -2360,9 +2360,13 @@ function attachStationDrag(station) {
     marker.on('dragstart', () => {
         if (currentMode !== 'edit' && currentMode !== 'explore') return;
         station._suppressNextClick = true;
+        station._dragging = true;
         removePreviewVertex();
         closeMapContextMenu();
         draggingVertex = true;
+        marker.closeTooltip();
+        marker.getTooltip()?.getElement()?.classList.add('is-hidden-while-dragging');
+        demandLabelLayers.get(station.id)?.getElement()?.classList.add('is-hidden-while-dragging');
         station._moveStartLatLng = [station.latlng[0], station.latlng[1]];
         const startTrack = project.tracks.find(t => t.id === station.trackId);
         station._moveUndoSnapshot = startTrack ? captureRouteEditTrackSnapshot(startTrack) : null;
@@ -2411,7 +2415,10 @@ function attachStationDrag(station) {
     marker.on('dragend', () => {
         if (currentMode !== 'edit' && currentMode !== 'explore') return;
         setTimeout(() => { station._suppressNextClick = false; }, 150);
+        station._dragging = false;
         draggingVertex = false;
+        marker.getTooltip()?.getElement()?.classList.remove('is-hidden-while-dragging');
+        demandLabelLayers.get(station.id)?.getElement()?.classList.remove('is-hidden-while-dragging');
         const track = project.tracks.find(t => t.id === station.trackId);
         const pos = marker.getLatLng();
         const bounds = track ? getStationOrderOffsetBounds(track, station) : null;

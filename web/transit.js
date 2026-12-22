@@ -4558,11 +4558,13 @@ function rebuildStationEnvelopes(track, { live = false } = {}) {
     }
 }
 
-// `live` = mid-drag: skip the alignment check (it resamples the whole smoothed
-// centreline per station) and draw the envelope neutral. The settled position
-// gets the real colour a frame later.
+// `live` = mid-drag: skip the fresh-profile and alignment checks (the station's
+// moved latlng invalidates geomHash before the debounced re-solve lands, and
+// alignment resamples the whole smoothed centreline). Draw the envelope neutral
+// at the live position; the settled position gets the real colour on drop.
 function buildStationEnvelopeLayers(track, { live = false } = {}) {
-    if (!trackHasFreshAslProfile(track)) return [];
+    if (!live && !trackHasFreshAslProfile(track)) return [];
+    if (live && !track.verticalProfile) return [];
     const spans = trackProfileStationInputs(track) || [];
     if (spans.length === 0) return [];
     const stations = project.stations
@@ -5307,17 +5309,33 @@ let depotLineHighlightLayer = null;
 
 function highlightLineOnMap(line) {
     removeLineHighlight();
-    if (!line || !line.motionProfile) return;
-    const latlngs = line.motionProfile.segments.map(seg => [seg.start.lat, seg.start.lng]);
-    const lastSeg = line.motionProfile.segments[line.motionProfile.segments.length - 1];
-    if (lastSeg) latlngs.push([lastSeg.end.lat, lastSeg.end.lng]);
-    if (latlngs.length < 2) return;
-    depotLineHighlightLayer = L.polyline(latlngs, {
-        color: line.color || '#3b82f6',
-        weight: 8,
-        opacity: 0.7,
+    if (!line) return;
+    const latlngs = getLineProfileLatLngs(line);
+    if (!latlngs || latlngs.length < 2) return;
+    const color = line.color || '#2563eb';
+    const halo = L.polyline(latlngs, {
+        pane: TRACK_LEVEL_PANE,
+        color: '#ffffff',
+        weight: 13,
+        opacity: 0.92,
+        lineCap: 'round',
+        lineJoin: 'round',
         interactive: false,
-    }).addTo(map);
+    });
+    const stroke = L.polyline(latlngs, {
+        pane: TRACK_LEVEL_PANE,
+        color,
+        weight: 7,
+        opacity: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+    });
+    depotLineHighlightLayer = L.layerGroup([halo, stroke]).addTo(map);
+    for (const stId of line.stationIds || []) {
+        const st = _stationById.get(stId);
+        st?.markerLayer?.getElement()?.classList.add('station-marker-on-line');
+    }
 }
 
 function removeLineHighlight() {
@@ -5325,6 +5343,7 @@ function removeLineHighlight() {
         map.removeLayer(depotLineHighlightLayer);
         depotLineHighlightLayer = null;
     }
+    document.querySelectorAll('.station-marker-on-line').forEach(el => el.classList.remove('station-marker-on-line'));
 }
 
 function buildDepotPopupHTML(station, side) {
@@ -5666,38 +5685,46 @@ function previewStationCandidate(stationId, viaTrackIds) {
     }, 450);
 }
 
+function stationTooltipOffset() {
+    const hasDemandPill = Boolean(toggleDemandLabelsInput?.checked && locationHasPassengerDemand());
+    return hasDemandPill ? [0, -28] : [0, -12];
+}
+
+function bindStationNameTooltip(station, { permanent = false } = {}) {
+    const marker = station?.markerLayer;
+    if (!marker) return;
+    const label = permanent
+        ? getStationDisplayName(station)
+        : (station.name ? station.name : getStationPlaceholderName(station));
+    if (marker.getTooltip()) marker.unbindTooltip();
+    // Station names can come from anonymous API submissions; Leaflet renders a
+    // string tooltip as innerHTML, so escape before binding.
+    marker.bindTooltip(escapeHtml(label), {
+        permanent,
+        direction: 'top',
+        offset: stationTooltipOffset(),
+        opacity: 0.96,
+        className: 'station-name-tooltip',
+    });
+}
+
+function refreshAllStationTooltips() {
+    const permanent = Boolean(lineBuildingState);
+    for (const station of project.stations) {
+        bindStationNameTooltip(station, { permanent });
+    }
+}
+
 // Show station name labels during line building mode
 function showLineBuildingStationLabels() {
-    hideLineBuildingStationLabels();
     for (const station of project.stations) {
-        const marker = station.markerLayer;
-        if (!marker) continue;
-        const name = getStationDisplayName(station);
-        // Station names come from anonymous API submissions; Leaflet renders a
-        // string tooltip as innerHTML, so escape before binding.
-        marker.bindTooltip(escapeHtml(name), {
-            permanent: true,
-            direction: 'top',
-            offset: [0, -10],
-            opacity: 0.95,
-            className: 'line-building-label',
-        });
+        bindStationNameTooltip(station, { permanent: true });
     }
 }
 
 function hideLineBuildingStationLabels() {
     for (const station of project.stations) {
-        const marker = station.markerLayer;
-        if (!marker) continue;
-        // Restore normal (non-permanent) tooltip
-        if (marker.getTooltip()) marker.unbindTooltip();
-        const tooltipLabel = station.name ? station.name : getStationPlaceholderName(station);
-        // Escape: Leaflet renders a string tooltip as innerHTML and the name is API-sourced.
-        marker.bindTooltip(escapeHtml(tooltipLabel), {
-            direction: 'top',
-            offset: [0, -10],
-            opacity: 0.95,
-        });
+        bindStationNameTooltip(station, { permanent: false });
     }
 }
 
@@ -6229,18 +6256,7 @@ function getStationPlaceholderName(station) {
 function refreshStationMarkerPresentation(station) {
     if (!station?.markerLayer) return;
 
-    const tooltipLabel = station.name ? station.name : getStationPlaceholderName(station);
-    // Escape: Leaflet renders string tooltip content as innerHTML and the name is API-sourced.
-    const safeTooltipLabel = escapeHtml(tooltipLabel);
-    if (station.markerLayer.getTooltip()) {
-        station.markerLayer.setTooltipContent(safeTooltipLabel);
-    } else {
-        station.markerLayer.bindTooltip(safeTooltipLabel, {
-            direction: 'top',
-            offset: [0, -10],
-            opacity: 0.95,
-        });
-    }
+    bindStationNameTooltip(station, { permanent: Boolean(lineBuildingState) });
 }
 
 function getStationTitleEditorValue(station) {
@@ -10475,6 +10491,7 @@ if (toggleDemandLabelsInput) {
     }
     toggleDemandLabelsInput.onchange = () => {
         if (!toggleDemandLabelsInput.checked) clearDemandLabels();
+        refreshAllStationTooltips();
         syncMapLayersToUrl();
     };
 }
@@ -11366,10 +11383,14 @@ function buildSelectionHTML(type, ref) {
             ${fitWarningHTML}
             ${alignmentWarningHTML}
             <div class="sel-row"><span class="sel-label">Linije:</span><span class="sel-value">${linesLabel}</span></div>
-            <div class="sel-row"><span class="sel-label">Cijena:</span><span class="sel-value">${formatCost(station.cost)}</span></div>
-            <div class="sel-row"><span class="sel-label">Čeka:</span><span class="sel-value sel-waiting">${formatNumber(waitingCount)}</span></div>
-            <div class="sel-row"><span class="sel-label">Opslužen:</span><span class="sel-value sel-served">${formatNumber(servedCount)}</span></div>
-            <div class="sel-row"><span class="sel-label">${ui('Network revenue', 'Prihod mreže')}</span><span class="sel-value">💰 <span class="sel-revenue">${formatNumber(Math.floor(project.totalRevenue || 0))}</span> EUR</span></div>
+            <div class="sel-row-pair">
+                <div class="sel-row"><span class="sel-label">Cijena:</span><span class="sel-value">${formatCost(station.cost)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Revenue:', 'Prihod:')}</span><span class="sel-value">💰 <span class="sel-revenue">${formatNumber(Math.floor(project.totalRevenue || 0))}</span> €</span></div>
+            </div>
+            <div class="sel-row-pair">
+                <div class="sel-row"><span class="sel-label">Čeka:</span><span class="sel-value sel-waiting">${formatNumber(waitingCount)}</span></div>
+                <div class="sel-row"><span class="sel-label">Opslužen:</span><span class="sel-value sel-served">${formatNumber(servedCount)}</span></div>
+            </div>
             ${depotLinesHTML}
         `;
         catchmentHTML = `
@@ -11788,6 +11809,7 @@ function deselectObject({ keepMode = false } = {}) {
         }
     } else if (selectedObject.type === 'line') {
         const line = selectedObject.ref;
+        removeLineHighlight();
         if (line.layer) {
             const pathEl = line.layer.getElement();
             if (pathEl) pathEl.style.pointerEvents = '';
@@ -11860,6 +11882,7 @@ function selectObject(type, id, ref, clickLatLng) {
         }
     } else if (type === 'line') {
         const line = ref;
+        highlightLineOnMap(line);
         if (line.layer) {
             line.layer.setStyle({ ...getLineStyle(line.gauge, line.color), weight: 8, opacity: 1 });
             line.layer.bringToFront();
@@ -12275,6 +12298,10 @@ function attachLineHover(line) {
 function attachStationHover(station) {
     if (!station.markerLayer) return;
     station.markerLayer.on('mouseover', () => {
+        if (station._dragging || draggingVertex) {
+            station.markerLayer.closeTooltip();
+            return;
+        }
         suspendModePreview();
         if (!isObjectSelected('station', station)) {
             const el = station.markerLayer.getElement();

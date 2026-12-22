@@ -1563,19 +1563,27 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     transition: background 0.15s;
 }
 .line-picker-cancel-btn:hover { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
-/* Station name chips shown while building a line. Explicit high-contrast fill so
-   "Stanica X" is readable over any basemap (was inheriting dark text with no
-   solid background → dark-on-dark). */
+/* Unified station name chips (both hover and line-building). High-contrast
+   slate pill readable over any basemap, parcel overlay, or catchment fill. */
+.station-name-tooltip,
 .line-building-label {
     font-size: 0.75rem; font-weight: 600; padding: 3px 7px !important;
     background: #1e293b; color: #fff;
     border: none; border-radius: 5px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
+.leaflet-tooltip-top.station-name-tooltip::before,
 .leaflet-tooltip-top.line-building-label::before { border-top-color: #1e293b; }
+.leaflet-tooltip-bottom.station-name-tooltip::before,
 .leaflet-tooltip-bottom.line-building-label::before { border-bottom-color: #1e293b; }
+.leaflet-tooltip-left.station-name-tooltip::before,
 .leaflet-tooltip-left.line-building-label::before { border-left-color: #1e293b; }
+.leaflet-tooltip-right.station-name-tooltip::before,
 .leaflet-tooltip-right.line-building-label::before { border-right-color: #1e293b; }
+.is-hidden-while-dragging { display: none !important; }
+.station-marker-on-line {
+    box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px #2563eb, 0 2px 6px rgba(15, 23, 42, 0.45) !important;
+}
 
 .selection-actions { display: flex; gap: 8px; margin-top: 8px; }
 .selection-delete-btn { flex: 1; background: #dc3545; font-size: 0.85em; padding: 6px; }
@@ -1628,6 +1636,15 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
 /* Where a value comes from ("pretpostavka za mrežu", "izvor: OSM"), under it. */
 .sel-value-note { display: block; font-size: 0.74rem; font-weight: 400; color: #64748b; text-align: right; }
 .sel-popup-details .sel-row { display: flex; justify-content: space-between; margin-bottom: 2px; gap: 12px; }
+.sel-popup-details .sel-row-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 14px;
+}
+.sel-popup-details .sel-row-pair .sel-row { min-width: 0; gap: 4px; }
+@media (max-width: 340px) {
+    .sel-popup-details .sel-row-pair { grid-template-columns: 1fr; }
+}
 .sel-popup-details .sel-label { color: #555; }
 .sel-popup-details .sel-value { font-weight: bold; }
 .track-electrification-editor {
