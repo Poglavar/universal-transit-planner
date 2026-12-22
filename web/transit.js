@@ -551,8 +551,7 @@ let projectSummaryRequestToken = 0;
 let selectedObject = null; // { type: 'station'|'line'|'train', id, ref }
 let editingStationTitleId = null;
 let trackElectrificationEditor = null;
-let walkPopup = null;
-let walkOpenPending = false;   // freeze map clicks while a 3D walk is building
+let mapContextMenuMarker = null;
 const animatedLines = new Set();
 let trainAnimationFrameId = null;
 let lastTrainAnimationTimestamp = null;
@@ -626,25 +625,31 @@ function updateParcelHelp() {
     if (!section) return;
     section.hidden = !stationParcels;
     if (!stationParcels) return;
-    const station = selectedObject?.type === 'station' && selectedObject.ref;
-    const data = station ? stationParcels.read(station.catchmentPolygon) : window.networkParcelData?.();
+    const isStation = selectedObject?.type === 'station';
+    const isPoint = selectedObject?.type === 'catchmentPoint';
+    const polygon = isStation || isPoint ? selectedObject.ref?.catchmentPolygon : null;
+    const data = (isStation || isPoint) ? stationParcels.read(polygon) : window.networkParcelData?.();
     const coverage = section.querySelector('[data-coverage]');
     coverage.hidden = !data;
     if (data) {
-        const name = station ? getStationDisplayName(station) : ui('Whole network', 'Cijela mreža');
+        const name = isStation
+            ? getStationDisplayName(selectedObject.ref)
+            : isPoint
+                ? ui('Walking catchment', 'Doseg pješaka')
+                : ui('Whole network', 'Cijela mreža');
         const ratio = formatNumber(data.covered) + ' / ' + formatNumber(data.all.count);
         coverage.textContent = name + ' · ' + ui(`Ownership recorded for ${ratio} parcels.`, `Poznato vlasništvo za ${ratio} parcela.`);
     }
 }
 
-function stationParcelMarkup(station) {
-    return window.__stationParcels.markup(stationParcels.read(station.catchmentPolygon), parcelMode, ui, formatNumber);
+function stationParcelMarkup(target) {
+    return window.__stationParcels.markup(stationParcels.read(target?.catchmentPolygon), parcelMode, ui, formatNumber);
 }
 
 function updateStationParcelRows() {
     if (!infoModal.classList.contains('hidden')) updateParcelHelp();
     const host = selectionSheet.querySelector('.sel-station-parcels');
-    if (!host || selectedObject?.type !== 'station') return;
+    if (!host || (selectedObject?.type !== 'station' && selectedObject?.type !== 'catchmentPoint')) return;
     window.__domPatch.patchChildren(host, stationParcelMarkup(selectedObject.ref));
 }
 const railConnectionChoiceModal = document.getElementById('railConnectionChoiceModal');
@@ -5102,8 +5107,12 @@ function setMode(mode) {
             ? 'crosshair'
             : mode === 'edit' ? 'default' : '');
 
-    if (mode === 'edit') closeWalkPopup();
+    if (mode === 'edit' || mode === 'drawLine' || mode === 'placeStation') {
+        closeMapContextMenu();
+        setMapActionsOpen(true);
+    }
     syncExclusiveEditInteractivity();
+    if (typeof refreshRouteEditHandles === 'function') refreshRouteEditHandles();
 
     syncAllCommittedStationDistanceLabels();
     if (mode === 'explore' && previousMode !== 'explore' && !trackElectrificationEditor) {
@@ -9324,7 +9333,14 @@ function setTerrainMapVisible(visible) {
         setStatusMessage('Reljefna podloga uključena — klik na kartu prikazuje nadmorsku visinu.');
     } else {
         if (layer && map.hasLayer(layer)) map.removeLayer(layer);
-        closeWalkPopup();
+        if (terrainElevationAbortController) {
+            terrainElevationAbortController.abort();
+            terrainElevationAbortController = null;
+        }
+        if (selectedObject?.type === 'catchmentPoint') {
+            selectedObject.ref.elevationText = null;
+            renderSelectionSheet();
+        }
     }
     updateTerrainMapButton();
 }
@@ -10398,18 +10414,21 @@ function refreshTrackStationLevels(track) {
             station.stationType, track.gauge, getStationStructureKind(track, station),
         );
         if (station.markerLayer) {
-            const icon = L.divIcon({
-                className: getStationMarkerClass(track.gauge, station.stationType, level),
-                iconSize: [16, 16], iconAnchor: [8, 8],
-            });
-            station.markerLayer.setIcon(icon);
+            const nextClass = getStationMarkerClass(track.gauge, station.stationType, level);
+            if (station.markerLayer.options.icon?.options?.className !== nextClass) {
+                const icon = L.divIcon({
+                    className: nextClass,
+                    iconSize: [16, 16], iconAnchor: [8, 8],
+                });
+                station.markerLayer.setIcon(icon);
+            }
             refreshStationMarkerPresentation(station);
             updateStationLinkIndicator(station);
         }
     }
     applyManualStationPrices(track);
     recomputeTransferLinkCosts();
-    if (currentMode === 'edit') syncExclusiveEditInteractivity();
+    syncExclusiveEditInteractivity();
 }
 
 
@@ -10561,6 +10580,8 @@ function stopTrackElectrificationEditor({ rerender = true } = {}) {
     trackElectrificationEditor = null;
     mapContainer.classList.remove('track-electrification-edit-mode');
     if (rerender && selectedObject?.type === 'track') renderSelectionSheet();
+    syncExclusiveEditInteractivity();
+    if (typeof refreshRouteEditHandles === 'function') refreshRouteEditHandles();
     refreshWorkBar();
 }
 
@@ -10783,6 +10804,9 @@ function startTrackElectrificationEditor(track) {
         layers: [],
     };
     mapContainer.classList.add('track-electrification-edit-mode');
+    closeMapContextMenu();
+    removeVertexHandles();
+    syncExclusiveEditInteractivity();
     rebuildTrackElectrificationEditorLayers();
     renderSelectionSheet();
     refreshWorkBar();
@@ -11002,6 +11026,25 @@ function buildSelectionHTML(type, ref) {
         // planner lines; Station3D chooses the matching scene path at open time.
         trailingActionsHTML = '<button class="sel-popup-btn sel-popup-btn-3d" type="button" data-action="cab">U kabinu</button>';
         showDelete = true;
+    } else if (type === 'catchmentPoint') {
+        const point = ref;
+        titleText = ui('Walking catchment', 'Doseg pješaka');
+        isEditable = false;
+        const walkLabel = point.walkMinutes > 0 ? `${point.walkMinutes} min` : ui('Off', 'Isključeno');
+        const elevationRow = point.elevationText
+            ? `<div class="sel-row"><span class="sel-label">${ui('Elevation', 'Visina')}:</span><span class="sel-value">${escapeHtml(point.elevationText)}</span></div>`
+            : '';
+        detailsHTML = `
+            ${elevationRow}
+            <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${walkLabel}</button></div>
+            ${point.walkMinutes <= 0
+                ? `<div class="sel-row"><span class="sel-label">${ui('Catchment disabled.', 'Doseg isključen.')}</span></div>`
+                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '…' : formatNumber(point.population)}</span></div>
+                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '…' : formatNumber(point.jobs)}</span></div>
+                   ${stationParcels && point.catchmentPolygon
+                       ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
+        `;
+        showDelete = false;
     } else if (type === 'transferLink') {
         const link = ref;
         const label = getTransferLinkLabel(link);
@@ -11298,8 +11341,12 @@ function renderSelectionSheet() {
         catchmentOpen = true;
     }
     if (stationParcels) {
-        const station = catchmentOpen && selectedObject.type === 'station' ? selectedObject.ref : null;
-        stationParcels.select(station?.walkMinutes > 0 ? station.catchmentPolygon : null);
+        const parcelTarget = selectedObject.type === 'station'
+            ? (catchmentOpen ? selectedObject.ref : null)
+            : selectedObject.type === 'catchmentPoint'
+                ? selectedObject.ref
+                : null;
+        stationParcels.select(parcelTarget?.walkMinutes > 0 ? parcelTarget.catchmentPolygon : null);
     }
     // Only what changed is replaced: the panel is drawn again whenever the
     // selected route's data arrives, and a whole new panel swallowed a click on
@@ -11366,6 +11413,15 @@ function deselectObject({ keepMode = false } = {}) {
             const el = train.marker.getElement();
             if (el) el.style.filter = '';
         }
+    } else if (selectedObject.type === 'catchmentPoint') {
+        catchmentRequestToken += 1;
+        if (terrainElevationAbortController) {
+            terrainElevationAbortController.abort();
+            terrainElevationAbortController = null;
+        }
+        if (catchmentLayer) { map.removeLayer(catchmentLayer); catchmentLayer = null; }
+        if (catchmentMarker) { map.removeLayer(catchmentMarker); catchmentMarker = null; }
+        closeMapContextMenu();
     } else if (selectedObject.type === 'transferLink') {
         const link = selectedObject.ref;
         if (link.layer) {
@@ -11373,6 +11429,7 @@ function deselectObject({ keepMode = false } = {}) {
         }
     }
 
+    closeMapContextMenu();
     selectedObject = null;
     editingStationTitleId = null;
 
@@ -11427,6 +11484,25 @@ function selectObject(type, id, ref, clickLatLng) {
             const el = train.marker.getElement();
             if (el) el.style.filter = 'drop-shadow(0 0 6px rgba(0,123,255,0.8))';
         }
+    } else if (type === 'catchmentPoint') {
+        const point = ref;
+        titleText = ui('Walking catchment', 'Doseg pješaka');
+        isEditable = false;
+        const walkLabel = point.walkMinutes > 0 ? `${point.walkMinutes} min` : ui('Off', 'Isključeno');
+        const elevationRow = point.elevationText
+            ? `<div class="sel-row"><span class="sel-label">${ui('Elevation', 'Visina')}:</span><span class="sel-value">${escapeHtml(point.elevationText)}</span></div>`
+            : '';
+        detailsHTML = `
+            ${elevationRow}
+            <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${walkLabel}</button></div>
+            ${point.walkMinutes <= 0
+                ? `<div class="sel-row"><span class="sel-label">${ui('Catchment disabled.', 'Doseg isključen.')}</span></div>`
+                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '…' : formatNumber(point.population)}</span></div>
+                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '…' : formatNumber(point.jobs)}</span></div>
+                   ${stationParcels && point.catchmentPolygon
+                       ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
+        `;
+        showDelete = false;
     } else if (type === 'transferLink') {
         const link = ref;
         if (link.layer) {
@@ -11467,13 +11543,19 @@ function handleObjectClick(e, type, id, ref, pointerLatLng = null) {
         }
         lastSnappedLatLng = trackSnap.latlng;
         lastSnappedTrackId = trackSnap.trackId;
-        showStationPicker(clickLatLng);
+        handleStationClick({ latlng: trackSnap.latlng }, 'normal');
         return;
     }
     if (selectedObject && selectedObject.type === type && selectedObject.id === id) {
         renderSelectionSheet();
     } else {
         selectObject(type, id, ref, clickLatLng);
+    }
+    if (currentMode === 'explore' && (type === 'track' || type === 'line')) {
+        const targetTrack = type === 'track' ? ref : getTrackForLine(ref);
+        if (targetTrack && projectLifecyclePolicy().canEdit) {
+            showTrackContextMenu(targetTrack, clickLatLng);
+        }
     }
 }
 
@@ -11721,6 +11803,8 @@ function validateAllLinesConnectivity() {
 function attachStationClickHandler(station) {
     if (station.markerLayer) {
         station.markerLayer.on('click', function (e) {
+            if (station._suppressNextClick) return;
+            closeMapContextMenu();
             handleObjectClick(e, 'station', station.id, station);
         });
         attachStationHover(station);
@@ -11923,6 +12007,13 @@ function formatRailConnectionPreparedMessage(snap) {
         : I18N.t('railConnectionPreparedGeneric');
 }
 
+function removeSnapMarker() {
+    if (!snapMarker) return;
+    clearSnapMarkerTooltip(snapMarker);
+    map.removeLayer(snapMarker);
+    snapMarker = null;
+}
+
 function clearSnapMarkerTooltip(marker) {
     if (!marker?.getTooltip?.()) return;
     marker.closeTooltip();
@@ -12046,7 +12137,7 @@ function updateDrawingPointerPreview(pointerLatLng, { bypassSnap = false } = {})
     if (currentMode !== 'drawLine') return;
     lastDrawingPointerLatLng = pointerLatLng;
     if (draftPenLifted) {
-        if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
+        removeSnapMarker();
         lastSnappedLatLng = null;
         lastSnappedTrackId = null;
         lastReferenceRailSnap = null;
@@ -12085,7 +12176,7 @@ function updateDrawingPointerPreview(pointerLatLng, { bypassSnap = false } = {})
             lastReferenceRailSnap = null;
             lastSnappedLatLng = null;
             lastSnappedTrackId = null;
-            if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
+            removeSnapMarker();
         }
     }
     if (currentLinePoints.length > 0) {
@@ -12094,7 +12185,7 @@ function updateDrawingPointerPreview(pointerLatLng, { bypassSnap = false } = {})
 }
 
 map.on('mouseout', function () {
-    if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
+    removeSnapMarker();
     lastSnappedLatLng = null;
     lastSnappedTrackId = null;
     lastReferenceRailSnap = null;
@@ -13493,18 +13584,149 @@ async function openPlannerStationIn3D(station) {
     });
 }
 
-// Small reusable walk popup; recreated on each click.
-function closeWalkPopup() {
-    if (terrainElevationAbortController) {
-        terrainElevationAbortController.abort();
-        terrainElevationAbortController = null;
-    }
-    if (!walkPopup) return;
-    walkPopup.remove();
-    walkPopup = null;
+// Contextual floating icon menus anchored directly above a map click (bare
+// map "+", track "Add node | Add station", node "Depot | Extend | Remove").
+function closeMapContextMenu() {
+    if (!mapContextMenuMarker) return;
+    map.removeLayer(mapContextMenuMarker);
+    mapContextMenuMarker = null;
 }
 
-async function loadTerrainElevationReadout(latlng, readout, valueEl, metaEl) {
+function showMapContextMenu(latlng, items, { placement = 'above' } = {}) {
+    closeMapContextMenu();
+    const usable = (items || []).filter(Boolean);
+    if (usable.length === 0) return null;
+    const container = document.createElement('div');
+    container.className = `map-ctx-anchor is-${placement}`;
+    const pill = document.createElement('div');
+    pill.className = 'map-ctx-pill';
+    pill.setAttribute('role', 'toolbar');
+    for (const item of usable) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `map-ctx-btn${item.danger ? ' is-danger' : ''}${item.primary ? ' is-primary' : ''}`;
+        if (item.action) btn.dataset.ctxAction = item.action;
+        btn.innerHTML = item.html;
+        btn.disabled = Boolean(item.disabled);
+        if (item.title) btn.title = item.title;
+        if (item.ariaLabel || item.title) btn.setAttribute('aria-label', item.ariaLabel || item.title);
+        btn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (btn.disabled) return;
+            closeMapContextMenu();
+            item.onClick?.();
+        });
+        pill.appendChild(btn);
+    }
+    container.appendChild(pill);
+    L.DomEvent.disableClickPropagation(container);
+    L.DomEvent.disableScrollPropagation(container);
+    mapContextMenuMarker = L.marker(latlng, {
+        icon: L.divIcon({
+            className: 'map-ctx-icon',
+            html: container,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+        }),
+        interactive: true,
+        keyboard: false,
+        zIndexOffset: 2100,
+    }).addTo(map);
+    return mapContextMenuMarker;
+}
+
+function showBareMapAddMenu(latlng) {
+    if (!projectLifecyclePolicy().canEdit || currentMode !== 'explore') return;
+    const title = ui('Start a new track here', 'Započni novu trasu ovdje');
+    showMapContextMenu(latlng, [{
+        action: 'start-track',
+        primary: true,
+        title,
+        ariaLabel: title,
+        html: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
+        onClick: () => {
+            deselectObject();
+            setMode('drawLine');
+            handleLineClick({ latlng });
+        },
+    }], { placement: 'right' });
+}
+
+function showTrackContextMenu(track, clickLatLng) {
+    if (!track || !projectLifecyclePolicy().canEdit || currentMode !== 'explore') return;
+    const snap = nearestPointOnTrack(track, clickLatLng.lat, clickLatLng.lng);
+    if (!snap) return;
+    const anchor = L.latLng(snap.lat, snap.lon);
+    const nodeTitle = ui('Add node here', 'Dodaj čvor ovdje');
+    const stationTitle = ui('Place station here', 'Postavi stanicu ovdje');
+    showMapContextMenu(anchor, [
+        {
+            action: 'add-node',
+            title: nodeTitle,
+            ariaLabel: nodeTitle,
+            html: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="9" r="3.5"/><path d="M13.5 5v6M10.5 8h6"/></svg>',
+            onClick: () => {
+                insertTrackVertexOnSegment(track, snap.segmentIndex, [snap.lat, snap.lon]);
+                refreshRouteEditHandles();
+            },
+        },
+        {
+            action: 'add-station',
+            title: stationTitle,
+            ariaLabel: stationTitle,
+            html: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="12" height="10" rx="2.5"/><path d="M3 9h12M6.5 14l-1.5 2M11.5 14l1.5 2"/><circle cx="6.5" cy="11.5" r="0.8" fill="currentColor"/><circle cx="11.5" cy="11.5" r="0.8" fill="currentColor"/></svg>',
+            onClick: () => {
+                handleStationClick({ latlng: anchor }, 'normal');
+            },
+        },
+    ], { placement: 'above' });
+}
+
+function getEndpointDepotPlacement(track, vertexIndex) {
+    if (!track || !Array.isArray(track.latlngs) || track.latlngs.length < 2) {
+        return { ok: false, reason: ui('Track is too short for a depot.', 'Trasa je prekratka za remizu.') };
+    }
+    const lastIndex = track.latlngs.length - 1;
+    if (vertexIndex !== 0 && vertexIndex !== lastIndex) {
+        return { ok: false, reason: ui('A depot can only be placed at a track end.', 'Remiza se može postaviti samo na kraju trase.') };
+    }
+    const level = normalizeTrackElevationLevel(track.levels?.[vertexIndex]);
+    const halfSpanM = level < 0 ? STATION_PROFILE_UNDERGROUND_HALF_SPAN_M
+        : level > 0 ? STATION_PROFILE_ELEVATED_HALF_SPAN_M
+            : STATION_PROFILE_DEFAULT_HALF_SPAN_M;
+    const chainage = buildTrackChainage(track);
+    const totalM = chainage.totalM;
+    if (totalM < halfSpanM * 2 + 2) {
+        return { ok: false, reason: ui('Track is too short for a depot.', 'Trasa je prekratka za remizu.') };
+    }
+    const targetDM = vertexIndex === 0 ? halfSpanM + 1 : totalM - halfSpanM - 1;
+    const existing = (project.stations || []).find(station => {
+        if (station.trackId !== track.id) return false;
+        const offsetM = getStationTrackOffsetM(track, station, chainage);
+        return Math.abs(offsetM - targetDM) < halfSpanM * 2;
+    });
+    if (existing) {
+        return {
+            ok: false,
+            reason: existing.stationType === 'depot'
+                ? ui('This track end already has a depot.', 'Na ovom kraju trase već postoji remiza.')
+                : ui('A station is already too close to this track end.', 'Stanica je već preblizu ovom kraju trase.'),
+        };
+    }
+    const [lat, lng] = latLngAtChainage(track, targetDM);
+    return { ok: true, latlng: L.latLng(lat, lng), reason: '' };
+}
+
+function placeDepotAtTrackEndpoint(track, vertexIndex) {
+    const check = getEndpointDepotPlacement(track, vertexIndex);
+    if (!check.ok) {
+        setStatusMessage(check.reason, true);
+        return;
+    }
+    handleStationClick({ latlng: check.latlng }, 'depot');
+}
+
+async function loadPointTerrainElevation(latlng, pointRef) {
     if (!TERRAIN_MAP_API || !terrainMapVisible) return;
     if (terrainElevationAbortController) terrainElevationAbortController.abort();
     const controller = new AbortController();
@@ -13519,16 +13741,13 @@ async function loadTerrainElevationReadout(latlng, readout, valueEl, metaEl) {
         if (!response.ok) throw new Error(`terrain elevation HTTP ${response.status}`);
         const presentation = TERRAIN_MAP_API.elevationPresentation(await response.json());
         if (controller.signal.aborted || terrainElevationAbortController !== controller) return;
-        valueEl.textContent = presentation.valueText;
-        metaEl.textContent = presentation.metaText;
-        readout.title = presentation.title;
-        readout.setAttribute('aria-label', presentation.title);
+        pointRef.elevationText = `${presentation.valueText} (${presentation.metaText})`;
+        if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
+            renderSelectionSheet();
+        }
     } catch (error) {
         if (error.name === 'AbortError') return;
         console.warn('[terrain-map] point elevation failed:', error?.message || error);
-        valueEl.textContent = 'Visina nedostupna';
-        metaEl.textContent = 'Pokušajte ponovno';
-        readout.title = 'Visinski podatak nije moguće učitati.';
     } finally {
         if (terrainElevationAbortController === controller) {
             terrainElevationAbortController = null;
@@ -13536,141 +13755,10 @@ async function loadTerrainElevationReadout(latlng, readout, valueEl, metaEl) {
     }
 }
 
-function showWalkPopup(latlng) {
-    if (currentMode !== 'explore') return;
-    closeWalkPopup();
-    // A dot marks the exact clicked point; the pill hangs to its RIGHT
-    // (× first, then the action), rendered as a divIcon marker so the mark
-    // stays glued to the location while the pill never covers it.
-    const container = document.createElement('div');
-    container.className = 'walk-popup-anchor';
-    const mark = document.createElement('span');
-    mark.className = 'walk-popup-mark';
-    container.appendChild(mark);
-    // Facing chevron: the walk drops the user looking NORTH (openWalk's
-    // default heading) — show it before they commit.
-    const facing = document.createElement('span');
-    facing.className = 'walk-popup-facing';
-    container.appendChild(facing);
-    const pill = document.createElement('div');
-    pill.className = 'walk-popup-pill';
-    let elevationReadout = null;
-    let elevationValue = null;
-    let elevationMeta = null;
-    if (terrainMapVisible && TERRAIN_MAP_API) {
-        pill.classList.add('has-terrain-elevation');
-        elevationReadout = document.createElement('span');
-        elevationReadout.className = 'terrain-elevation-readout';
-        elevationReadout.setAttribute('role', 'status');
-        elevationReadout.setAttribute('aria-live', 'polite');
-        elevationValue = document.createElement('strong');
-        elevationValue.className = 'terrain-elevation-value';
-        elevationValue.textContent = 'Visina…';
-        elevationMeta = document.createElement('span');
-        elevationMeta.className = 'terrain-elevation-meta';
-        elevationMeta.textContent = CITY_CONFIG.providerLabels?.terrain || ui('Terrain', 'Teren');
-        elevationReadout.append(elevationValue, elevationMeta);
-    }
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'walk-popup-btn';
-    // Inline SVG walker + separate label span: emoji glyphs carry font-specific
-    // ascent bias that reads as top margin at this size — SVG boxes are
-    // metrically exact (same treatment as the × cell).
-    const setWalkBtnLabel = () => {
-        btn.innerHTML = '<span class="walk-popup-btn-icon" aria-hidden="true">'
-            + '<svg width="14" height="16" viewBox="0 0 14 16">'
-            + '<circle cx="7.6" cy="2.1" r="1.9" fill="currentColor"/>'
-            + '<path d="M7.4 5 L6.2 9.2 L3.4 15 M6.2 9.2 L9 12 L9.6 15 M7.4 5 L4.6 7.6 L3.6 9.6 M7.4 5 L9.8 6.4 L11.4 8.6"'
-            + ' stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
-            + '</svg></span><span>Šetnja</span>';
-    };
-    setWalkBtnLabel();
-    btn.onclick = async () => {
-        if (btn.disabled) return;
-        const openGeneration = beginPlanner3DOpenIntent();
-        // Freeze map-click handling while the world builds: the build janks
-        // the main thread for seconds, and clicks queued during the freeze
-        // replayed onto the MAP afterwards — respawning the pill elsewhere.
-        walkOpenPending = true;
-        const restoreButton = () => {
-            walkOpenPending = false;
-            btn.disabled = false;
-            btn.classList.remove('is-loading');
-            btn.removeAttribute('aria-busy');
-            setWalkBtnLabel();
-        };
-        btn.disabled = true;
-        btn.classList.add('is-loading');
-        btn.setAttribute('aria-busy', 'true');
-        btn.innerHTML = '<span class="sel-popup-btn-loader" aria-hidden="true"></span><span>Učitavam…</span>';
-        try {
-            // Let the spinner reach the screen before Station3D performs its
-            // synchronous initial world build, which can take several seconds.
-            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-            if (!planner3DOpenIntentIsCurrent(openGeneration)) {
-                restoreButton();
-                return;
-            }
-            const station3D = window.Station3D || await waitForStation3D();
-            const walkOptions = await preparePlannerWalkOptions(latlng.lat, latlng.lng);
-            if (!planner3DOpenIntentIsCurrent(openGeneration)) {
-                restoreButton();
-                return;
-            }
-            const opened = station3D.openWalk(latlng.lat, latlng.lng, {
-                ...walkOptions,
-            });
-            if (opened === false) throw new Error('Station3D nije mogao otvoriti šetnju.');
-            walkOpenPending = false;
-            closeWalkPopup();
-        } catch (error) {
-            console.error('3D walk open error:', error);
-            restoreButton();
-            setStatusMessage('Otvaranje 3D šetnje nije uspjelo.', true);
-        }
-    };
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'walk-popup-close';
-    closeBtn.setAttribute('aria-label', 'Zatvori');
-    // An inline SVG cross is metrically exact — the '×' glyph carries
-    // font-specific baseline bias that reads as off-centre at this size.
-    closeBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">'
-        + '<path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-    closeBtn.onclick = closeWalkPopup;
-    pill.appendChild(closeBtn);
-    if (elevationReadout) pill.appendChild(elevationReadout);
-    pill.appendChild(btn);
-    container.appendChild(pill);
-    L.DomEvent.disableClickPropagation(container);
-    walkPopup = L.marker(latlng, {
-        icon: L.divIcon({
-            className: 'walk-popup-icon',
-            html: container,
-            iconSize: [0, 0],
-            iconAnchor: [0, 0],
-        }),
-        interactive: true,
-        keyboard: false,
-    }).addTo(map);
-    if (elevationReadout) {
-        void loadTerrainElevationReadout(
-            latlng,
-            elevationReadout,
-            elevationValue,
-            elevationMeta,
-        );
-    }
-}
-
 map.on('click', function (e) {
     // Edit mode owns the map. Empty-map clicks neither deselect the route
-    // nor open catchment/Šetnja UI; only hit layers, nodes, and stations act.
+    // nor open catchment UI; only hit layers, nodes, and stations act.
     if (currentMode === 'edit') return;
-    // Clicks queued while a 3D walk is building must not respawn/move the
-    // walk pill or deselect anything — the user already committed to a walk.
-    if (walkOpenPending) return;
 
     // A click inside the same screen-space radius used for highlighting belongs
     // to the track even if Leaflet's overlapping transparent strokes missed it.
@@ -13678,19 +13766,19 @@ map.on('click', function (e) {
         ? nearestTrackInScreenSpace(e.latlng)
         : null;
     if (nearbyTrack) {
-        if (currentMode === 'edit') {
-            removePreviewVertex();
-            insertTrackVertex(nearbyTrack, e.latlng.lat, e.latlng.lng);
-        } else if (selectedObject?.type === 'track' && selectedObject.id === nearbyTrack.id) {
+        if (selectedObject?.type === 'track' && selectedObject.id === nearbyTrack.id) {
             renderSelectionSheet();
         } else {
             selectObject('track', nearbyTrack.id, nearbyTrack, e.latlng);
         }
+        if (currentMode === 'explore' && projectLifecyclePolicy().canEdit) {
+            showTrackContextMenu(nearbyTrack, e.latlng);
+        }
         return;
     }
 
-    // If an object is selected, deselect it on background click
-    if (selectedObject) {
+    // If a non-catchment object is selected, deselect it on background click.
+    if (selectedObject && selectedObject.type !== 'catchmentPoint') {
         deselectObject();
         return;
     }
@@ -13701,17 +13789,11 @@ map.on('click', function (e) {
         handleStationPlacementClick(e);
     } else if (currentMode === 'explore') {
         handleExploreClick(e);
-    } else {
-        // Simulation mode: show walk-here popup on any empty map click.
-        showWalkPopup(e.latlng);
     }
 });
 
-// The pill is a marker now, not a Leaflet popup, so it no longer auto-closes
-// on map interaction — close it before any map click lands (the pill's own
-// buttons don't propagate to the map, and a spawning click re-shows it).
-// While a walk-open is in flight the loading pill must survive stray clicks.
-map.on('preclick', () => { if (!walkOpenPending) closeWalkPopup(); });
+// Close any floating map icon menu before another click or viewport gesture.
+map.on('preclick dragstart zoomstart', () => closeMapContextMenu());
 
 map.on('dblclick', function (e) {
     if (currentMode === 'drawLine' && currentLinePoints.length >= 2) {
@@ -13728,16 +13810,38 @@ map.doubleClickZoom.disable();
 // ─── Catchment Mode Handler ─────────────────────────────────────────────────
 async function renderCatchmentCheckerAt(latlng) {
     const walkMinutes = getCurrentWalkMinutes();
+    const pointRef = {
+        id: 'point',
+        latlng: [latlng.lat, latlng.lng],
+        walkMinutes,
+        population: 0,
+        jobs: 0,
+        catchmentPolygon: null,
+        loading: walkMinutes > 0,
+        elevationText: null,
+    };
 
     if (walkMinutes <= 0) {
         if (catchmentLayer) { map.removeLayer(catchmentLayer); catchmentLayer = null; }
         if (catchmentMarker) { map.removeLayer(catchmentMarker); catchmentMarker = null; }
-        showDisabledCatchmentStatsPanel();
+        selectObject('catchmentPoint', 'point', pointRef, latlng);
+        if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
+        showBareMapAddMenu(latlng);
         setStatusMessage('Doseg isključen.');
         return;
     }
 
     const requestToken = ++catchmentRequestToken;
+    selectObject('catchmentPoint', 'point', pointRef, latlng);
+    if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
+    showBareMapAddMenu(latlng);
+
+    if (catchmentMarker) map.removeLayer(catchmentMarker);
+    catchmentMarker = L.marker(latlng, {
+        icon: catchmentOriginIcon,
+        interactive: false,
+        keyboard: false,
+    }).addTo(map);
 
     loadingDiv.classList.remove('hidden');
     setStatusMessage(`Računam doseg za ${walkMinutes} min hodanja...`);
@@ -13752,24 +13856,27 @@ async function renderCatchmentCheckerAt(latlng) {
             interactive: false,
         }).addTo(map);
 
-        if (catchmentMarker) map.removeLayer(catchmentMarker);
-        catchmentMarker = L.marker(latlng, {
-            icon: catchmentOriginIcon,
-            interactive: false,
-            keyboard: false,
-        }).addTo(map);
-
         setStatusMessage(`Doseg prikazan: ${walkMinutes} min hodanja.`);
 
         const geometry = getOutermostPolygon(polygonData);
         if (geometry) {
+            pointRef.catchmentPolygon = geometry;
             const stats = await fetchCatchmentStats(geometry);
             if (requestToken !== catchmentRequestToken) return;
-            updateCatchmentStatsPanel(stats);
+            pointRef.population = Number(stats?.catchment_population) || 0;
+            pointRef.jobs = Number(stats?.catchment_jobs) || 0;
+        }
+        pointRef.loading = false;
+        if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
+            renderSelectionSheet();
         }
     } catch (err) {
         if (requestToken !== catchmentRequestToken) return;
         console.error(err);
+        pointRef.loading = false;
+        if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
+            renderSelectionSheet();
+        }
         setStatusMessage(err.message, true);
     } finally {
         if (requestToken === catchmentRequestToken) {
@@ -13779,21 +13886,15 @@ async function renderCatchmentCheckerAt(latlng) {
 }
 
 async function handleExploreClick(e) {
-    // Explore mode owns catchments and the walk action. New route/station
-    // creation is armed only by the persistent map toolbar, so background
-    // clicks cannot accidentally switch from geometry editing into drawing.
     const latlng = e.latlng;
     removeStationPicker();
     await renderCatchmentCheckerAt(latlng);
-    showWalkPopup(latlng);
 }
 
 function handleStationPlacementClick(e) {
     const trackSnap = project.tracks.length > 0 ? snapToTrack(e.latlng.lat, e.latlng.lng, 50) : null;
     if (trackSnap) {
-        // Show picker at the click position so the cursor lands on the first button;
-        // the actual station will be placed at the snapped position on the track.
-        showStationPicker(e.latlng);
+        handleStationClick({ latlng: trackSnap.latlng }, 'normal');
         return;
     }
     setStatusMessage('Kliknite bliže trasi na kojoj želite postaviti stanicu.', true);
@@ -15772,6 +15873,10 @@ document.addEventListener('keydown', (e) => {
             finishEditMode();
             return;
         }
+        if (mapContextMenuMarker) {
+            closeMapContextMenu();
+            if (!selectedObject) return;
+        }
         if (selectedObject) {
             deselectObject();
             return;
@@ -16564,6 +16669,8 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         syncMapActionButtons();
 
         renderTrackLevelLegend();
+        syncExclusiveEditInteractivity();
+        if (typeof refreshRouteEditHandles === 'function') refreshRouteEditHandles();
         // Fit map to project bounds
         if (project.tracks.length > 0) {
             const allPoints = project.tracks.flatMap(t => t.latlngs);

@@ -1,0 +1,144 @@
+'use strict';
+
+const { test, expect } = require('@playwright/test');
+const {
+  barButton,
+  clickMap,
+  clickRoute,
+  drag,
+  drawRoute,
+  nodeSpot,
+  openPlanner,
+  plannerState,
+  sheet,
+  stationSpot,
+} = require('./planner-ui.cjs');
+
+test.describe('contextual map-click editing', () => {
+  test.beforeEach(async ({ page }) => {
+    await openPlanner(page);
+  });
+
+  test('clicking bare map opens point catchment dialog without walk popup and shows floating + button', async ({ page }) => {
+    await clickMap(page, 0.5, 0.5);
+
+    await expect(page.locator('.walk-popup-pill')).toHaveCount(0);
+    await expect(page.locator('#catchmentStats')).toBeHidden();
+
+    const dialog = sheet(page);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Doseg pješaka');
+    await expect(dialog.locator('.sel-walk-link')).toBeVisible();
+    await expect(dialog).toContainText('Stanovnika');
+    await expect(dialog).toContainText('Radnih mjesta');
+    await expect(dialog.locator('.sel-popup-btn-3d')).toHaveCount(0);
+    await expect(dialog.locator('.sel-popup-btn-delete')).toHaveCount(0);
+
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track"]')).toBeVisible();
+  });
+
+  test('clicking the bare-map + button places the first node and draws a track', async ({ page }) => {
+    await clickMap(page, 0.36, 0.48);
+    const startBtn = page.locator('.map-ctx-btn[data-ctx-action="start-track"]');
+    await expect(startBtn).toBeVisible();
+    await startBtn.click();
+
+    expect(await page.evaluate(() => currentMode)).toBe('drawLine');
+    expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
+    await expect(page.locator('#mapActionPanel')).toBeVisible();
+    await expect(sheet(page)).toBeHidden();
+
+    await clickMap(page, 0.52, 0.52);
+    await clickMap(page, 0.68, 0.48);
+    await expect(barButton(page, 'finish')).toBeEnabled();
+    await barButton(page, 'finish').click();
+    await barButton(page, 'done').click();
+
+    await expect.poll(async () => (await plannerState(page)).tracks.map(t => t.nodes)).toEqual([3]);
+    expect(await page.evaluate(() => currentMode)).toBe('explore');
+    await expect(page.locator('.vertex-handle.vertex-handle-direct')).toHaveCount(3);
+  });
+
+  test('clicking an existing track shows Node and Station icons above the click', async ({ page }) => {
+    await drawRoute(page, [[0.34, 0.48], [0.68, 0.48]]);
+
+    await clickRoute(page, 0, 0.5);
+    await expect(sheet(page)).toBeVisible();
+    const addNodeBtn = page.locator('.map-ctx-btn[data-ctx-action="add-node"]');
+    const addStationBtn = page.locator('.map-ctx-btn[data-ctx-action="add-station"]');
+    await expect(addNodeBtn).toBeVisible();
+    await expect(addStationBtn).toBeVisible();
+
+    await addNodeBtn.click();
+    await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(3);
+    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+
+    await clickRoute(page, 0, 0.3);
+    await expect(addStationBtn).toBeVisible();
+    await addStationBtn.click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
+    const stationType = await page.evaluate(() => project.stations[0].stationType);
+    expect(stationType).toBe('normal');
+  });
+
+  test('dragging a node or station in browse mode moves it directly without showing context icons', async ({ page }) => {
+    await drawRoute(page, [[0.3, 0.5], [0.5, 0.5], [0.7, 0.5]]);
+
+    // Place a station via the track context menu.
+    await clickRoute(page, 0, 0.25);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
+
+    // Drag the middle node directly in explore mode.
+    const beforeNode = await page.evaluate(() => [...project.tracks[0].latlngs[1]]);
+    const mid = await nodeSpot(page, 0, 1);
+    await drag(page, mid, { x: mid.x, y: mid.y - 48 });
+
+    await expect.poll(async () => {
+      const after = await page.evaluate(() => project.tracks[0].latlngs[1]);
+      return Math.hypot(after[0] - beforeNode[0], after[1] - beforeNode[1]);
+    }).toBeGreaterThan(0.0002);
+    expect(await page.evaluate(() => currentMode)).toBe('explore');
+    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+
+    // Drag the station along the track directly in explore mode.
+    const beforeStation = await page.evaluate(() => [...project.stations[0].latlng]);
+    const st = await stationSpot(page, 0);
+    await drag(page, st, { x: st.x + 55, y: st.y });
+
+    await expect.poll(async () => {
+      const after = await page.evaluate(() => project.stations[0].latlng);
+      return Math.hypot(after[0] - beforeStation[0], after[1] - beforeStation[1]);
+    }).toBeGreaterThan(0.0002);
+    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+  });
+
+  test('node click shows Depot, Extend and Remove on ends, and only Remove on interior nodes', async ({ page }) => {
+    await drawRoute(page, [[0.3, 0.5], [0.5, 0.5], [0.7, 0.5]]);
+
+    // Interior node: only Remove, never Depot.
+    const mid = await nodeSpot(page, 0, 1);
+    await page.mouse.click(mid.x, mid.y);
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="add-depot"]')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="remove-node"]')).toBeEnabled();
+
+    // End node: Depot, Extend, and Remove.
+    const end = await nodeSpot(page, 0, 2);
+    await page.mouse.click(end.x, end.y);
+    const depotBtn = page.locator('.map-ctx-btn[data-ctx-action="add-depot"]');
+    await expect(depotBtn).toBeEnabled();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="extend-track"]')).toBeEnabled();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="remove-node"]')).toBeEnabled();
+
+    // Placing a depot at the track end works cleanly.
+    await depotBtn.click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
+    expect(await page.evaluate(() => project.stations[0].stationType)).toBe('depot');
+
+    // Removing the interior node via its icon drops node count from 3 to 2.
+    const midAgain = await nodeSpot(page, 0, 1);
+    await page.mouse.click(midAgain.x, midAgain.y);
+    await page.locator('.map-ctx-btn[data-ctx-action="remove-node"]').click();
+    await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(2);
+  });
+});

@@ -2130,114 +2130,33 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 .sel-popup-btn-3d:hover:not(:disabled) { background: #1e40af !important; }
 .sel-popup-btn-3d:disabled { background: #94a3b8 !important; color: #e5e7eb !important; cursor: not-allowed; opacity: 0.75; }
 .sel-popup-btn-3d.is-loading { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-/* Walk popup: strip the Leaflet bubble so only the pill shows. */
-/* Šetnja pill: a dot marks the exact clicked point and the pill hangs to its
-   RIGHT — × first, then the action — rendered via a divIcon marker. */
-.walk-popup-icon { background: transparent; border: 0; }
-.walk-popup-anchor { position: relative; }
-.walk-popup-mark {
+/* Contextual floating icon menus anchored to a map click (bare map "+",
+   track "Add node | Add station", node "Depot | Extend | Remove"). */
+.map-ctx-icon { background: transparent; border: 0; }
+.map-ctx-anchor { position: relative; }
+.map-ctx-pill {
     position: absolute;
-    left: -6px;
-    top: -6px;
-    width: 12px;
-    height: 12px;
-    box-sizing: border-box;
-    border-radius: 50%;
-    background: #1d4ed8;
-    border: 2px solid #ffffff;
-    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4);
-}
-.walk-popup-facing {
-    position: absolute;
-    left: -4px;
-    top: -17px;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-bottom: 8px solid #1d4ed8;
-    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
-}
-.walk-popup-pill {
-    position: absolute;
-    left: 14px;
-    top: -17px;
-    height: 34px;
-    /* The anchor is a 0x0 point: without max-content an absolute box falls
-       into min-content sizing and crushes the cells. */
     width: max-content;
-    display: flex;
-    align-items: center;
-    border-radius: 9px;
-    overflow: hidden;
-    background: #1d4ed8;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
-    font: 600 13px/1 system-ui, sans-serif;
-    white-space: nowrap;
-}
-.walk-popup-pill.has-terrain-elevation {
-    top: -22px;
-    height: 44px;
-}
-.walk-popup-pill.has-terrain-elevation .walk-popup-btn,
-.walk-popup-pill.has-terrain-elevation .walk-popup-close {
-    height: 44px;
-}
-.terrain-elevation-readout {
-    display: flex;
-    height: 44px;
-    min-width: 104px;
-    box-sizing: border-box;
-    padding: 0 10px;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    border-right: 1px solid rgba(255, 255, 255, 0.25);
-    color: #ffffff;
-    font-variant-numeric: tabular-nums;
-}
-.terrain-elevation-value { font-size: 13px; font-weight: 750; line-height: 1.1; }
-.terrain-elevation-meta {
-    max-width: 150px;
-    margin-top: 2px;
-    overflow: hidden;
-    color: rgba(255, 255, 255, 0.78);
-    font-size: 9px;
-    font-weight: 500;
-    line-height: 1;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-/* Both cells are exact-height flex-centred boxes, so the label and the ×
-   sit dead-centre; icons are inline SVG (no font metrics involved). */
-.walk-popup-btn {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 7px;
-    height: 34px;
-    box-sizing: border-box;
-    /* The global `select, button` rule adds width:100% + margin-top:5px —
-       the margin made flex centre the MARGIN box (content shifted 2.5 px
-       down, clipped below). Reset everything it sets. */
-    width: auto;
-    margin: 0;
-    flex: none;
-    padding: 0 14px;
-    border: 0;
-    background: transparent;
-    color: #ffffff;
-    cursor: pointer;
-    font: inherit;
-    white-space: nowrap;
-    appearance: none;
-    -webkit-appearance: none;
+    gap: 3px;
+    padding: 4px;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.97);
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.22), 0 1px 3px rgba(15, 23, 42, 0.12);
+    backdrop-filter: blur(8px);
 }
-.walk-popup-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
-.walk-popup-btn:disabled { cursor: wait; }
-.walk-popup-btn-icon { display: flex; align-items: center; }
-.walk-popup-btn-icon svg { display: block; }
-.walk-popup-close {
+.map-ctx-anchor.is-above .map-ctx-pill {
+    left: 0;
+    bottom: 16px;
+    transform: translateX(-50%);
+}
+.map-ctx-anchor.is-right .map-ctx-pill {
+    left: 14px;
+    top: -21px;
+}
+.map-ctx-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2245,18 +2164,28 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     height: 34px;
     box-sizing: border-box;
     margin: 0;
+    padding: 0;
     flex: none;
     border: 0;
-    border-right: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 8px;
     background: transparent;
-    color: #ffffff;
+    color: #0f172a;
     cursor: pointer;
-    padding: 0;
     appearance: none;
     -webkit-appearance: none;
+    transition: background-color 0.12s ease, color 0.12s ease;
 }
-.walk-popup-close svg { display: block; }
-.walk-popup-close:hover { background: rgba(255, 255, 255, 0.2); }
+.map-ctx-btn svg { display: block; pointer-events: none; }
+.map-ctx-btn:hover:not(:disabled) { background: #eff6ff; color: #1d4ed8; }
+.map-ctx-btn.is-primary { background: #1d4ed8; color: #ffffff; }
+.map-ctx-btn.is-primary:hover:not(:disabled) { background: #1e40af; color: #ffffff; }
+.map-ctx-btn.is-danger { color: #dc2626; }
+.map-ctx-btn.is-danger:hover:not(:disabled) { background: #fef2f2; color: #b91c1c; }
+.map-ctx-btn:disabled { opacity: 0.36; cursor: not-allowed; }
+@media (pointer: coarse) {
+    .map-ctx-btn { width: 42px; height: 42px; }
+    .map-ctx-anchor.is-right .map-ctx-pill { top: -25px; }
+}
 .sel-popup-btn-loader {
     display: inline-block;
     flex: 0 0 auto;
@@ -2292,6 +2221,26 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     box-shadow: 0 0 4px rgba(0,0,0,0.4);
 }
 .vertex-handle:active { cursor: grabbing; }
+/* Subtle direct-manipulation handles shown in explore mode so nodes can be
+   dragged or clicked for contextual actions without entering edit mode. */
+.vertex-handle.vertex-handle-direct {
+    background: rgba(255, 255, 255, 0.94);
+    border: 2px solid #475569;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+    opacity: 0.84;
+    transition: opacity 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.vertex-handle.vertex-handle-direct-end {
+    border-color: #1d4ed8;
+    opacity: 0.94;
+}
+.vertex-handle.vertex-handle-direct:hover {
+    opacity: 1;
+    border-color: #1d4ed8;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25), 0 1px 5px rgba(15, 23, 42, 0.4);
+}
+.station-marker.is-direct-draggable { cursor: grab; }
+.station-marker.is-direct-draggable:active { cursor: grabbing; }
 /* Touch devices get an invisible enlarged hit area around the small visual
    dot (and around draggable stations) so nodes are grabbable with a finger. */
 @media (pointer: coarse) {

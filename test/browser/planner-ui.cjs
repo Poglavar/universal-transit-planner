@@ -184,16 +184,26 @@ async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = tru
   return before;
 }
 
-// "＋ Stanica", a click on the route, then the type in the picker.
+// Places a normal station via "＋ Stanica" (or a depot at a track end node).
 async function placeStation(page, trackIndex, t, type = 'normal') {
   const before = (await plannerState(page)).stations.length;
-  await openTools(page);
-  if (await page.evaluate(() => currentMode) !== 'placeStation') {
-    await page.locator('#toggleStationPlacement').click();
+  if (type === 'depot') {
+    if (await page.evaluate(() => currentMode) !== 'explore') {
+      await page.keyboard.press('Escape');
+    }
+    const trackLen = await page.evaluate(idx => project.tracks[idx]?.latlngs?.length || 0, trackIndex);
+    const vertexIndex = t >= 0.5 ? Math.max(0, trackLen - 1) : 0;
+    const spot = await nodeSpot(page, trackIndex, vertexIndex);
+    await page.mouse.click(spot.x, spot.y);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-depot"]').click();
+  } else {
+    await openTools(page);
+    if (await page.evaluate(() => currentMode) !== 'placeStation') {
+      await page.locator('#toggleStationPlacement').click();
+    }
+    const spot = await routeSpot(page, trackIndex, t);
+    await page.mouse.click(spot.x, spot.y);
   }
-  const spot = await routeSpot(page, trackIndex, t);
-  await page.mouse.click(spot.x, spot.y);
-  await page.locator(`.station-picker-btn[data-station-type="${type}"]`).click();
   await expect.poll(async () => (await plannerState(page)).stations.length).toBe(before + 1);
   return before;
 }

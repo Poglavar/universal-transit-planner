@@ -519,7 +519,8 @@ test.describe('editing the network', () => {
       await expect(page.locator('#workBarActions')).toBeHidden();
       await expect(page.locator('#mapActionPanel')).toBeHidden();
       expect(await page.evaluate(() => currentMode)).toBe('explore');
-      await expect(page.locator('.vertex-handle')).toHaveCount(0);
+      await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
+      await expect(page.locator('.vertex-handle.vertex-handle-direct')).not.toHaveCount(0);
     });
   }
 });

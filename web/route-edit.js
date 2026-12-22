@@ -1652,11 +1652,151 @@ document.addEventListener('keydown', event => {
     requestTrackVertexRemoval(activeVertexSelection.track, activeVertexSelection.vertexIndex);
 });
 
+function shouldShowDirectEditHandles() {
+    return projectLifecyclePolicy().canEdit
+        && (currentMode === 'edit' || currentMode === 'explore')
+        && !trackElectrificationEditor
+        && (project.tracks || []).length > 0;
+}
+
+function canRemoveEdgeNode(track, vertexIndex) {
+    if (!track || !Array.isArray(track.latlngs)) return { ok: false, reason: I18N.t('nodeIsEnd') };
+    const lastIndex = track.latlngs.length - 1;
+    if (vertexIndex !== 0 && vertexIndex !== lastIndex) return { ok: false, reason: '' };
+    if (track.latlngs.length <= 2) {
+        return { ok: false, reason: ui('A track needs at least two nodes.', 'Trasa mora imati barem dva čvora.') };
+    }
+    if (isTrackVertexJunction(track, vertexIndex)) {
+        return { ok: false, reason: I18N.t('nodeIsJunction') };
+    }
+    const droppedSegment = vertexIndex === 0 ? 0 : lastIndex - 1;
+    const hasStationOnEnd = (project.stations || []).some(station => (
+        station.trackId === track.id
+        && getStationSegmentAnchor(station, track.latlngs).segmentIndex === droppedSegment
+    ));
+    if (hasStationOnEnd) {
+        return { ok: false, reason: ui('Move or remove the station on this end segment first.', 'Prvo pomaknite ili uklonite stanicu na ovom krajnjem odsjeku.') };
+    }
+    return { ok: true, reason: '' };
+}
+
+function removeEdgeNode(track, vertexIndex) {
+    const check = canRemoveEdgeNode(track, vertexIndex);
+    if (!check.ok) {
+        setStatusMessage(check.reason, true);
+        return false;
+    }
+    const chainage = buildTrackChainage(track);
+    const undoSnapshot = captureRouteEditTrackSnapshot(track);
+    const originalElectrificationSegments = (track.electrificationSegments || []).map(segment => ({ ...segment }));
+    const keptOldOffsets = chainage.offsets.filter((_, index) => index !== vertexIndex);
+    const removedPoint = [...track.latlngs[vertexIndex]];
+    const stationProjections = project.stations
+        .filter(station => station.trackId === track.id)
+        .map(station => ({
+            station,
+            originalLatLng: [station.latlng[0], station.latlng[1]],
+            originalOffsetM: getStationTrackOffsetM(track, station, chainage),
+        }))
+        .sort((left, right) => left.originalOffsetM - right.originalOffsetM);
+    const endpoint = vertexIndex === 0 ? 'start' : 'end';
+    track.latlngs.splice(vertexIndex, 1);
+    track.levels.splice(vertexIndex, 1);
+    reflowTrackRampShapeLevels(track);
+    track.electrificationSegments = window.__trackElectrification.remapElectrificationSegments(
+        originalElectrificationSegments,
+        keptOldOffsets,
+        buildTrackChainage(track).offsets,
+    );
+    removeReferenceConnectionIntent(track, endpoint);
+    reprojectStationsAfterVertexMove(track, stationProjections);
+    clearTrackVertexSelection();
+    afterTrackGeometryChange(track, { refetchCatchments: true });
+    const removalMarker = L.marker(removedPoint, {
+        icon: L.divIcon({ className: 'vertex-remove-effect', iconSize: [22, 22], iconAnchor: [11, 11] }),
+        interactive: false,
+        zIndexOffset: 1300,
+    }).addTo(map);
+    const effectElement = removalMarker.getElement();
+    if (effectElement) {
+        effectElement.addEventListener('animationend', () => map.removeLayer(removalMarker), { once: true });
+    }
+    const undoEntry = pushRouteEditUndoSnapshot(undoSnapshot, I18N.t('stepRemoveNode'), I18N.t('undoneRemoveNode'));
+    setStatusMessage('Čvor je uklonjen.', false, {
+        label: 'Poništi',
+        onClick: () => undoLastRouteEdit(undoEntry),
+    });
+    return true;
+}
+
+function showNodeContextMenu(track, vertexIndex) {
+    if (!track || !track.latlngs?.[vertexIndex] || !projectLifecyclePolicy().canEdit) return;
+    if (selectedObject?.type === 'catchmentPoint') deselectObject();
+    const lastIndex = track.latlngs.length - 1;
+    const isEdge = vertexIndex === 0 || vertexIndex === lastIndex;
+    const latlng = L.latLng(track.latlngs[vertexIndex][0], track.latlngs[vertexIndex][1]);
+    const items = [];
+    if (isEdge) {
+        const depotCheck = getEndpointDepotPlacement(track, vertexIndex);
+        const depotTitle = depotCheck.ok ? ui('Place depot at track end', 'Postavi remizu na kraju trase') : depotCheck.reason;
+        items.push({
+            action: 'add-depot',
+            disabled: !depotCheck.ok,
+            title: depotTitle,
+            ariaLabel: depotTitle,
+            html: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5 9 3l6.5 5.5"/><path d="M4.5 7.5V15h9V7.5"/><path d="M7.5 15v-4h3v4"/></svg>',
+            onClick: () => placeDepotAtTrackEndpoint(track, vertexIndex),
+        });
+        if (isTrackEndpointFree(track, vertexIndex)) {
+            const extendTitle = ui('Extend track from here', 'Nastavi trasu odavde');
+            items.push({
+                action: 'extend-track',
+                title: extendTitle,
+                ariaLabel: extendTitle,
+                html: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
+                onClick: () => startExtendFromEndpoint(track, vertexIndex),
+            });
+        }
+        const edgeRemovable = canRemoveEdgeNode(track, vertexIndex);
+        items.push({
+            action: 'remove-node',
+            danger: true,
+            disabled: !edgeRemovable.ok,
+            title: edgeRemovable.ok ? I18N.t('workRemoveNodeTitle') : edgeRemovable.reason,
+            ariaLabel: I18N.t('workRemoveNode'),
+            html: TRASH_ICON,
+            onClick: () => removeEdgeNode(track, vertexIndex),
+        });
+    } else {
+        const role = getTrackVertexRole(track, vertexIndex);
+        items.push({
+            action: 'remove-node',
+            danger: true,
+            disabled: !role.removable,
+            title: role.removable ? I18N.t('workRemoveNodeTitle') : role.reason,
+            ariaLabel: I18N.t('workRemoveNode'),
+            html: TRASH_ICON,
+            onClick: () => requestTrackVertexRemoval(track, vertexIndex),
+        });
+    }
+    showMapContextMenu(latlng, items, { placement: 'above' });
+}
+
 function getVertexHandleIcon(track, index, isFreeEndpoint) {
     // Elevation is authored in the strip now, so handles no longer encode level
     // (no ±1 badge, no below/above tint) — they're plain drag handles.
     const fresh = isFreshVertex(track, index);
     const freshClass = fresh ? ' vertex-handle-fresh' : '';
+    if (currentMode === 'explore') {
+        const isEdge = index === 0 || index === track.latlngs.length - 1;
+        const size = fresh ? 22 : isEdge ? 14 : 10;
+        return L.divIcon({
+            className: `vertex-handle vertex-handle-direct${isEdge ? ' vertex-handle-direct-end' : ''}${freshClass}`,
+            html: '',
+            iconSize: [size, size],
+            iconAnchor: [size / 2, size / 2],
+        });
+    }
     // A just-added node is drawn oversized so it can be grabbed and dragged
     // immediately, on a phone as much as with a mouse.
     const size = isFreeEndpoint ? 20 : fresh ? 22 : 12;
@@ -1755,7 +1895,6 @@ let hiddenVertexHandleCount = 0;
 function showTrackVertexHandles(track, { append = false } = {}) {
     if (!append) removeVertexHandles();
     if (!track) return;
-    const trackStations = project.stations.filter(s => s.trackId === track.id);
 
     const lastIndex = track.latlngs.length - 1;
     const startFree = isTrackEndpointFree(track, 0);
@@ -1773,41 +1912,43 @@ function showTrackVertexHandles(track, { append = false } = {}) {
             interactive: true,
             keyboard: false,
             icon: getVertexHandleIcon(track, index, isFreeEndpoint),
-            zIndexOffset: isFreshVertex(track, index) ? 1200 : isFreeEndpoint ? 1100 : 1000,
+            zIndexOffset: currentMode === 'explore'
+                ? (isFreeEndpoint ? -180 : -200)
+                : (isFreshVertex(track, index) ? 1200 : isFreeEndpoint ? 1100 : 1000),
         }).addTo(map);
         handle._track = track;
         handle._vertexIndex = index;
         activeVertexHandles.push(handle);
 
-        // Free endpoints: click to extend (enter draw mode from this point).
-        // Other vertices: click selects the node, whose actions are in the
-        // work bar; right-click (long-press on mobile) selects any vertex,
-        // endpoints included.
-        if (isFreeEndpoint) {
-            handle.on('click', (e) => {
-                L.DomEvent.stopPropagation(e);
-                startExtendFromEndpoint(track, index);
-            });
-        } else {
-            handle.on('click', (e) => {
-                L.DomEvent.stopPropagation(e);
-                selectTrackVertex(track, index);
-            });
-        }
+        let handleDragged = false;
+        handle.on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            if (handleDragged) return;
+            if (currentMode === 'edit') {
+                if (isFreeEndpoint) startExtendFromEndpoint(track, index);
+                else selectTrackVertex(track, index);
+            } else if (currentMode === 'explore') {
+                showNodeContextMenu(track, index);
+            }
+        });
         handle.on('contextmenu', (e) => {
             L.DomEvent.stopPropagation(e);
             if (e.originalEvent) e.originalEvent.preventDefault();
-            selectTrackVertex(track, index);
+            if (currentMode === 'edit') selectTrackVertex(track, index);
+            else if (currentMode === 'explore') showNodeContextMenu(track, index);
         });
 
         handle.on('dragstart', () => {
+            handleDragged = true;
             draggingVertex = true;
+            closeMapContextMenu();
             clearTrackVertexSelection();
             routeEditFocusTrack = track;
             removeRouteEditMidpointHandles();
             clearVertexDragReferenceSnap();
-            beginTrackVertexDrag(track, trackStations, index);
-            vertexDragStationProjections = captureAdjacentStationProjections(track, trackStations, index);
+            const liveTrackStations = project.stations.filter(s => s.trackId === track.id);
+            beginTrackVertexDrag(track, liveTrackStations, index);
+            vertexDragStationProjections = captureAdjacentStationProjections(track, liveTrackStations, index);
             updateVertexDragLegalityPreview(handle, track);
             if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
             clearPreviewCatchment();
@@ -1854,6 +1995,7 @@ function showTrackVertexHandles(track, { append = false } = {}) {
 
         handle.on('dragend', () => {
             draggingVertex = false;
+            setTimeout(() => { handleDragged = false; }, 120);
             const isEndpoint = index === 0 || index === lastIndex;
             const referenceSnap = vertexDragReferenceSnap;
             clearVertexDragReferenceSnap();
@@ -1892,6 +2034,7 @@ function showTrackVertexHandles(track, { append = false } = {}) {
 // hiddenVertexHandleCount feeds the work bar, which says when nodes are thinned
 // out — otherwise a thinned view reads as nodes having gone missing.
 function showAllTrackVertexHandles() {
+    ensureVertexHandleViewportWatch();
     removeVertexHandles();
     hiddenVertexHandleCount = 0;
     for (const track of project.tracks || []) showTrackVertexHandles(track, { append: true });
@@ -2007,7 +2150,8 @@ function moveSelectedVertexToCenter() {
 }
 
 function refreshRouteEditHandles() {
-    if (currentMode === 'edit') showAllTrackVertexHandles();
+    if (shouldShowDirectEditHandles()) showAllTrackVertexHandles();
+    else removeVertexHandles();
 }
 
 // Which vertices are close enough together to be worth drawing depends on the
@@ -2019,7 +2163,7 @@ function ensureVertexHandleViewportWatch() {
     if (vertexHandleViewportWatchBound) return;
     vertexHandleViewportWatchBound = true;
     map.on('moveend zoomend', () => {
-        if (currentMode !== 'edit' || draggingVertex) return;
+        if (!shouldShowDirectEditHandles() || draggingVertex) return;
         showAllTrackVertexHandles();
     });
 }
@@ -2140,16 +2284,21 @@ function syncExclusiveEditInteractivity() {
     // Leaflet's marker drag handler can begin before a click is emitted. It
     // therefore has to be disabled explicitly, not merely ignored by the
     // click dispatcher, while edit mode owns map interaction.
+    const canDirectDrag = projectLifecyclePolicy().canEdit
+        && (currentMode === 'edit' || currentMode === 'explore')
+        && !trackElectrificationEditor;
     for (const station of project.stations || []) {
         const marker = station.markerLayer;
         const markerElement = marker?.getElement();
-        markerElement?.classList.remove('station-edit-target', 'station-edit-active');
+        markerElement?.classList.remove('station-edit-target', 'station-edit-active', 'is-direct-draggable');
         if (editing) {
             markerElement?.classList.remove('station-marker-hover');
             markerElement?.classList.add('station-edit-target');
+        } else if (canDirectDrag) {
+            markerElement?.classList.add('is-direct-draggable');
         }
         if (!marker?.dragging) continue;
-        if (editing) marker.dragging.enable();
+        if (canDirectDrag) marker.dragging.enable();
         else marker.dragging.disable();
     }
     if (editing) {
@@ -2192,7 +2341,7 @@ function finishEditMode() {
     routeEditFocusTrack = null;
     setMode('explore');
     closeSelectionDisplay();
-    setStatusMessage('Uređivanje mreže završeno. Klikovi na kartu ponovno služe pregledu i Šetnji.');
+    setStatusMessage('Uređivanje mreže završeno.');
 }
 
 // Live legality while a station is being dragged, mirroring what vertex drags
@@ -2233,10 +2382,21 @@ function attachStationDrag(station) {
     const marker = station.markerLayer;
     if (!marker) return;
     marker.options.draggable = true;
-    if (marker.dragging) marker.dragging.disable();
+    const canDirectDrag = projectLifecyclePolicy().canEdit
+        && (currentMode === 'edit' || currentMode === 'explore')
+        && !trackElectrificationEditor;
+    if (marker.dragging) {
+        if (canDirectDrag) marker.dragging.enable();
+        else marker.dragging.disable();
+    }
+    if (canDirectDrag && currentMode === 'explore') {
+        marker.getElement()?.classList.add('is-direct-draggable');
+    }
 
     marker.on('dragstart', () => {
-        if (currentMode !== 'edit') return;
+        if (currentMode !== 'edit' && currentMode !== 'explore') return;
+        station._suppressNextClick = true;
+        closeMapContextMenu();
         draggingVertex = true;
         station._moveStartLatLng = [station.latlng[0], station.latlng[1]];
         const startTrack = project.tracks.find(t => t.id === station.trackId);
@@ -2254,7 +2414,7 @@ function attachStationDrag(station) {
     });
 
     marker.on('drag', () => {
-        if (currentMode !== 'edit') return;
+        if (currentMode !== 'edit' && currentMode !== 'explore') return;
         const track = project.tracks.find(t => t.id === station.trackId);
         if (!track) return;
         const pos = marker.getLatLng();
@@ -2284,7 +2444,8 @@ function attachStationDrag(station) {
     });
 
     marker.on('dragend', () => {
-        if (currentMode !== 'edit') return;
+        if (currentMode !== 'edit' && currentMode !== 'explore') return;
+        setTimeout(() => { station._suppressNextClick = false; }, 150);
         draggingVertex = false;
         const track = project.tracks.find(t => t.id === station.trackId);
         const pos = marker.getLatLng();
