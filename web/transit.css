@@ -1978,7 +1978,16 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 }
 .sel-popup-btn:hover:not(:disabled) { background: #e2e8f0; }
 /* Only removal is drawn red. */
-.sel-popup-btn.sel-popup-btn-delete { background: #fff; color: #b91c1c; border-color: #fca5a5; }
+.sel-popup-btn.sel-popup-btn-delete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: #fff;
+    color: #b91c1c;
+    border-color: #fca5a5;
+}
+.sel-popup-btn.sel-popup-btn-delete svg { width: 15px; height: 15px; flex: none; display: block; }
 .sel-popup-btn.sel-popup-btn-delete:hover:not(:disabled) { background: #fee2e2; }
 /* A route's actions: [Uredi][Ukloni] over [Nastavi od početka][Nastavi od kraja]. */
 #selectionSheet .sel-popup-actions.is-grid {
@@ -2167,7 +2176,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     transform: translateX(-50%);
 }
 .map-ctx-anchor.is-right .map-ctx-pill {
-    left: 14px;
+    left: 22px;
     top: -21px;
 }
 .map-ctx-btn {
@@ -2200,13 +2209,20 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .map-ctx-btn { width: 42px; height: 42px; }
     .map-ctx-anchor.is-right .map-ctx-pill { top: -25px; }
 }
-/* Small floating check button next to the last placed draft node for quick finish. */
+/* Small floating check + cancel buttons next to the last placed draft node. */
 .draft-finish-icon { background: transparent; border: 0; }
 .draft-finish-anchor { position: relative; }
-.draft-finish-btn {
+.draft-node-actions {
     position: absolute;
-    left: 14px;
+    left: 20px;
     top: -15px;
+    width: max-content;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.draft-finish-btn,
+.draft-cancel-node-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2217,18 +2233,22 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     padding: 0;
     border: 2px solid #ffffff;
     border-radius: 50%;
-    background: #16a34a;
-    color: #ffffff;
     box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
     cursor: pointer;
     appearance: none;
     -webkit-appearance: none;
     transition: background-color 0.12s ease, transform 0.12s ease;
 }
-.draft-finish-btn svg { display: block; pointer-events: none; }
+.draft-finish-btn { background: #16a34a; color: #ffffff; }
 .draft-finish-btn:hover { background: #15803d; transform: scale(1.06); }
+.draft-cancel-node-btn { background: #ffffff; color: #b91c1c; border-color: #fca5a5; }
+.draft-cancel-node-btn:hover { background: #fef2f2; color: #991b1b; transform: scale(1.06); }
+.draft-finish-btn svg,
+.draft-cancel-node-btn svg { display: block; pointer-events: none; }
 @media (pointer: coarse) {
-    .draft-finish-btn { width: 38px; height: 38px; top: -19px; left: 16px; }
+    .draft-node-actions { top: -19px; left: 22px; }
+    .draft-finish-btn,
+    .draft-cancel-node-btn { width: 38px; height: 38px; }
 }
 .sel-popup-btn-loader {
     display: inline-block;
@@ -2274,6 +2294,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     opacity: 0.84;
     transition: opacity 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
+.vertex-handle.vertex-handle-end,
 .vertex-handle.vertex-handle-direct-end {
     border-color: #1d4ed8;
     opacity: 0.94;

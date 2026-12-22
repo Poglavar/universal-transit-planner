@@ -46,11 +46,17 @@ test.describe('contextual map-click editing', () => {
     expect(await page.evaluate(() => currentMode)).toBe('drawLine');
     expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
     await expect(page.locator('.draft-finish-btn')).toHaveCount(0);
+    await expect(page.locator('.draft-cancel-node-btn')).toBeVisible();
     await expect(page.locator('#mapActionPanel')).toBeVisible();
     await expect(sheet(page)).toBeHidden();
 
     await clickMap(page, 0.52, 0.52);
     await expect(page.locator('.draft-finish-btn')).toBeVisible();
+    await expect(page.locator('.draft-cancel-node-btn')).toBeVisible();
+    // Clicking × cancels the last placed node; re-placing and clicking ✓ finishes.
+    await page.locator('.draft-cancel-node-btn').click();
+    expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
+    await clickMap(page, 0.52, 0.52);
     await clickMap(page, 0.68, 0.48);
     await expect(page.locator('.draft-finish-btn')).toBeVisible();
     await page.locator('.draft-finish-btn').click();
@@ -132,9 +138,12 @@ test.describe('contextual map-click editing', () => {
     await expect(page.locator('.map-ctx-btn[data-ctx-action="add-depot"]')).toHaveCount(0);
     await expect(page.locator('.map-ctx-btn[data-ctx-action="remove-node"]')).toBeEnabled();
 
-    // End node: Depot, Extend, and Remove.
+    // End node: Extend first, then Depot, then Remove; never rendered as "(+)".
+    await expect(page.locator('.vertex-handle-extend')).toHaveCount(0);
     const end = await nodeSpot(page, 0, 2);
     await page.mouse.click(end.x, end.y);
+    const actionsOrder = await page.locator('.map-ctx-btn').evaluateAll(els => els.map(el => el.dataset.ctxAction));
+    expect(actionsOrder).toEqual(['extend-track', 'add-depot', 'remove-node']);
     const depotBtn = page.locator('.map-ctx-btn[data-ctx-action="add-depot"]');
     await expect(depotBtn).toBeEnabled();
     await expect(page.locator('.map-ctx-btn[data-ctx-action="extend-track"]')).toBeEnabled();

@@ -11086,7 +11086,7 @@ function buildSelectionHTML(type, ref) {
 }
 
 function selectionDeleteButtonHTML() {
-    return `<button class="sel-popup-btn sel-popup-btn-delete" type="button">${I18N.t('remove')}</button>`;
+    return `<button class="sel-popup-btn sel-popup-btn-delete" type="button">${TRASH_ICON}<span>${I18N.t('remove')}</span></button>`;
 }
 
 // Attaches delegated event handlers to a popup or sheet root element.
@@ -14193,29 +14193,71 @@ function removeDraftFinishMarker() {
     draftFinishMarker = null;
 }
 
+function cancelLastDraftNode() {
+    if (currentMode !== 'drawLine') return;
+    if (currentLinePoints.length <= 1) {
+        endDrawingSession();
+        return;
+    }
+    if (draftHistory.size > 0) {
+        draftHistory.undo();
+        if (currentLinePoints.length === 0) endDrawingSession();
+    } else {
+        currentLinePoints.pop();
+        renderDraft();
+    }
+}
+
 function syncDraftFinishMarker() {
     removeDraftFinishMarker();
-    if (currentMode !== 'drawLine' || currentLinePoints.length < 2 || draggingVertex) return;
+    if (currentMode !== 'drawLine' || currentLinePoints.length < 1 || draggingVertex) return;
     const last = currentLinePoints[currentLinePoints.length - 1];
     const container = document.createElement('div');
     container.className = 'draft-finish-anchor';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'draft-finish-btn';
-    btn.dataset.draftAction = 'finish';
-    const label = I18N.t('workFinish');
-    btn.title = label;
-    btn.setAttribute('aria-label', label);
-    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>';
-    btn.addEventListener('mouseenter', () => {
+    const row = document.createElement('div');
+    row.className = 'draft-node-actions';
+
+    if (currentLinePoints.length >= 2) {
+        const finishBtn = document.createElement('button');
+        finishBtn.type = 'button';
+        finishBtn.className = 'draft-finish-btn';
+        finishBtn.dataset.draftAction = 'finish';
+        const label = I18N.t('workFinish');
+        finishBtn.title = label;
+        finishBtn.setAttribute('aria-label', label);
+        finishBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>';
+        finishBtn.addEventListener('mouseenter', () => {
+            removeSnapMarker();
+            updateCurrentLinePreview();
+        });
+        finishBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            finishCurrentTrack();
+        });
+        row.appendChild(finishBtn);
+    }
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'draft-cancel-node-btn';
+    cancelBtn.dataset.draftAction = 'cancel-node';
+    const cancelLabel = currentLinePoints.length > 1
+        ? ui('Remove last node', 'Poništi zadnji čvor')
+        : I18N.t('cancel');
+    cancelBtn.title = cancelLabel;
+    cancelBtn.setAttribute('aria-label', cancelLabel);
+    cancelBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+    cancelBtn.addEventListener('mouseenter', () => {
         removeSnapMarker();
         updateCurrentLinePreview();
     });
-    btn.addEventListener('click', (event) => {
+    cancelBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        finishCurrentTrack();
+        cancelLastDraftNode();
     });
-    container.appendChild(btn);
+    row.appendChild(cancelBtn);
+
+    container.appendChild(row);
     L.DomEvent.disableClickPropagation(container);
     L.DomEvent.disableScrollPropagation(container);
     draftFinishMarker = L.marker(last, {

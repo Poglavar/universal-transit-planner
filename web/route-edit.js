@@ -1738,16 +1738,6 @@ function showNodeContextMenu(track, vertexIndex) {
     const latlng = L.latLng(track.latlngs[vertexIndex][0], track.latlngs[vertexIndex][1]);
     const items = [];
     if (isEdge) {
-        const depotCheck = getEndpointDepotPlacement(track, vertexIndex);
-        const depotTitle = depotCheck.ok ? ui('Place depot at track end', 'Postavi remizu na kraju trase') : depotCheck.reason;
-        items.push({
-            action: 'add-depot',
-            disabled: !depotCheck.ok,
-            title: depotTitle,
-            ariaLabel: depotTitle,
-            html: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="1.65" d="M1.5 8.5 9 2l7.5 6.5"/><path stroke-width="1.65" d="M3 7.5V16h12V7.5"/><path stroke-width="1.5" d="M5.4 11.4 9 8.4l3.6 3"/><path stroke-width="1.5" d="M6.4 10.7V16h5.2v-5.3"/></svg>',
-            onClick: () => placeDepotAtTrackEndpoint(track, vertexIndex),
-        });
         if (isTrackEndpointFree(track, vertexIndex)) {
             const extendTitle = ui('Extend track from here', 'Nastavi trasu odavde');
             items.push({
@@ -1758,6 +1748,16 @@ function showNodeContextMenu(track, vertexIndex) {
                 onClick: () => startExtendFromEndpoint(track, vertexIndex),
             });
         }
+        const depotCheck = getEndpointDepotPlacement(track, vertexIndex);
+        const depotTitle = depotCheck.ok ? ui('Place depot at track end', 'Postavi remizu na kraju trase') : depotCheck.reason;
+        items.push({
+            action: 'add-depot',
+            disabled: !depotCheck.ok,
+            title: depotTitle,
+            ariaLabel: depotTitle,
+            html: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="1.65" d="M1.5 8.5 9 2l7.5 6.5"/><path stroke-width="1.65" d="M3 7.5V16h12V7.5"/><path stroke-width="1.5" d="M5.4 11.4 9 8.4l3.6 3"/><path stroke-width="1.5" d="M6.4 10.7V16h5.2v-5.3"/></svg>',
+            onClick: () => placeDepotAtTrackEndpoint(track, vertexIndex),
+        });
         const edgeRemovable = canRemoveEdgeNode(track, vertexIndex);
         items.push({
             action: 'remove-node',
@@ -1783,13 +1783,13 @@ function showNodeContextMenu(track, vertexIndex) {
     showMapContextMenu(latlng, items, { placement: 'above' });
 }
 
-function getVertexHandleIcon(track, index, isFreeEndpoint) {
-    // Elevation is authored in the strip now, so handles no longer encode level
-    // (no ±1 badge, no below/above tint) — they're plain drag handles.
+function getVertexHandleIcon(track, index) {
+    // Track ends always stay normal nodes (never "(+)" extend circles) so they
+    // look consistent and can always be clicked to place a depot, extend, or remove.
     const fresh = isFreshVertex(track, index);
     const freshClass = fresh ? ' vertex-handle-fresh' : '';
+    const isEdge = index === 0 || index === track.latlngs.length - 1;
     if (currentMode === 'explore') {
-        const isEdge = index === 0 || index === track.latlngs.length - 1;
         const size = fresh ? 22 : isEdge ? 14 : 10;
         return L.divIcon({
             className: `vertex-handle vertex-handle-direct${isEdge ? ' vertex-handle-direct-end' : ''}${freshClass}`,
@@ -1798,11 +1798,9 @@ function getVertexHandleIcon(track, index, isFreeEndpoint) {
             iconAnchor: [size / 2, size / 2],
         });
     }
-    // A just-added node is drawn oversized so it can be grabbed and dragged
-    // immediately, on a phone as much as with a mouse.
-    const size = isFreeEndpoint ? 20 : fresh ? 22 : 12;
+    const size = fresh ? 22 : isEdge ? 14 : 12;
     return L.divIcon({
-        className: (isFreeEndpoint ? 'vertex-handle vertex-handle-extend' : 'vertex-handle') + freshClass,
+        className: `vertex-handle${isEdge ? ' vertex-handle-end' : ''}${freshClass}`,
         html: '',
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
@@ -1926,8 +1924,8 @@ function showTrackVertexHandles(track, { append = false } = {}) {
             L.DomEvent.stopPropagation(e);
             if (handleDragged) return;
             if (currentMode === 'edit') {
-                if (isFreeEndpoint) startExtendFromEndpoint(track, index);
-                else selectTrackVertex(track, index);
+                if (!isFreeEndpoint) selectTrackVertex(track, index);
+                showNodeContextMenu(track, index);
             } else if (currentMode === 'explore') {
                 showNodeContextMenu(track, index);
             }

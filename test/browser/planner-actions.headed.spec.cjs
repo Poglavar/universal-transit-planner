@@ -489,10 +489,12 @@ test.describe('editing the network', () => {
     await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(2);
   });
 
-  test('a click on a free end carries the route on; finishing adds the new points to it', async ({ page }) => {
+  test('a click on a free end opens its menu so Extend carries the route on; finishing adds the new points to it', async ({ page }) => {
     await startEditing(page);
+    await expect(page.locator('.vertex-handle-extend')).toHaveCount(0);
     const end = await nodeSpot(page, 0, 2);
     await page.mouse.click(end.x, end.y);
+    await page.locator('.map-ctx-btn[data-ctx-action="extend-track"]').click();
     await expect(barButton(page, 'gauge:g1435')).toBeDisabled();
     await clickMap(page, 0.7, 0.3);
     await barButton(page, 'finish').click();
@@ -504,6 +506,7 @@ test.describe('editing the network', () => {
     await startEditing(page);
     const end = await nodeSpot(page, 0, 2);
     await page.mouse.click(end.x, end.y);
+    await page.locator('.map-ctx-btn[data-ctx-action="extend-track"]').click();
     await barButton(page, 'cancel').click();
     await expect(page.locator('#discardDraftModal')).toBeHidden();
     const state = await plannerState(page);
