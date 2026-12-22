@@ -699,7 +699,7 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261222-1">
+    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261222-2">
 </head>
 
 <body data-page="leaderboard">
@@ -805,6 +805,13 @@
             <progress id="walkProgress" max="100" value="0"></progress>
             <span id="walkProgressText" class="walk-progress-text"></span>
         </div>
+        <div id="parcelModeGroup" class="parcel-mode-group" hidden>
+            <span id="parcelModeLabel" class="walk-time-label"></span>
+            <div class="price-switch parcel-mode-switch" role="group" id="parcelModeSwitch">
+                <button id="parcelModeCount" type="button" aria-pressed="true"></button>
+                <button id="parcelModeArea" type="button" aria-pressed="false"></button>
+            </div>
+        </div>
     </div>
 
     <div id="content">
@@ -825,11 +832,11 @@
     <script src="runtime-config.js?v=20261221-1"></script>
     <script>window.__transitI18n.boot();</script>
     <script src="city-branding.js"></script>
-    <script src="leaderboard-api.js?v=20261222-1"></script>
-    <script src="leaderboard-format.js?v=20261222-1"></script>
+    <script src="leaderboard-api.js?v=20261222-2"></script>
+    <script src="leaderboard-format.js?v=20261222-2"></script>
     <script src="project-export.js?v=20261219-1"></script>
     <script src="network-thumbnail.js?v=20261219-1"></script>
-    <script src="leaderboard.js?v=20261222-1"></script>
+    <script src="leaderboard.js?v=20261222-2"></script>
 </body>
 
 </html>

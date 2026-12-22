@@ -11,6 +11,19 @@
     'use strict';
 
     const DEFAULT_WALK_MINUTES = 10;
+    const PARCEL_COLUMNS = Object.freeze([
+        { key: 'parcels_all', field: 'all' },
+        { key: 'parcels_owners', field: 'distinctOwners' },
+        { key: 'parcels_up_to_five', field: 'upToFive' },
+        { key: 'parcels_up_to_three', field: 'upToThree' },
+        { key: 'parcels_sole', field: 'sole' },
+        { key: 'parcels_individuals', field: 'individuals' },
+        { key: 'parcels_companies', field: 'companies' },
+        { key: 'parcels_public', field: 'public' },
+    ]);
+    const PARCEL_FIELD_BY_KEY = Object.freeze(Object.fromEntries(
+        PARCEL_COLUMNS.map(({ key, field }) => [key, field]),
+    ));
     const SHORT_MONTHS_HR = [
         'sij', 'velj', 'ožu', 'tra', 'svi', 'lip', 'srp', 'kol', 'ruj', 'lis', 'stu', 'pro',
     ];
@@ -121,21 +134,52 @@
                     ? Number(override.cost_per_person) : null,
                 cost_per_job: totalJobs > 0 && override.cost_per_job != null
                     ? Number(override.cost_per_job) : null,
+                ...(override.parcels !== undefined ? { parcels: override.parcels } : {}),
             };
         });
+    }
+
+    function parcelMetricValue(parcels, keyOrField, mode = 'count') {
+        if (!parcels || typeof parcels !== 'object') return null;
+        const field = PARCEL_FIELD_BY_KEY[keyOrField] || keyOrField;
+        if (field === 'distinctOwners') {
+            const owners = Number(parcels.distinctOwners);
+            return parcels.distinctOwners != null && Number.isFinite(owners) ? owners : null;
+        }
+        if (field !== 'all' && !parcels.covered) return null;
+        const bucket = parcels[field];
+        if (!bucket || typeof bucket !== 'object') return null;
+        const raw = mode === 'area' ? bucket.areaM2 : bucket.count;
+        const num = Number(raw);
+        return raw != null && Number.isFinite(num) ? num : null;
+    }
+
+    function formatParcelArea(areaM2, locale = 'en') {
+        const value = Number(areaM2);
+        if (!Number.isFinite(value)) return '—';
+        const ha = value / 10000;
+        const formatted = ha.toLocaleString(locale, {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1,
+        });
+        return `${formatted} ha`;
     }
 
     return {
         DEFAULT_WALK_MINUTES,
         LEADERBOARD_TAB_QUERY,
+        PARCEL_COLUMNS,
+        PARCEL_FIELD_BY_KEY,
         SHORT_MONTHS_EN,
         SHORT_MONTHS_HR,
         applyWalkOverrides,
         displayProjectName,
+        formatParcelArea,
         formatWalkEstimate,
         leaderboardTabQueryValue,
         formatCreatedAt,
         normalizeLeaderboardTab,
+        parcelMetricValue,
         timestampValue,
         findProjectById,
         walkProgressPercent,

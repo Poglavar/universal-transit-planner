@@ -2,18 +2,46 @@
 // Recalculate trigger, progress polling, ranking update and instant 10-min reset.
 const { test, expect } = require('./fixtures.cjs');
 
+const PARCELS_A_10 = {
+    distinctOwners: 500, covered: 90, estimated: true,
+    all: { count: 100, areaM2: 250000 },
+    upToFive: { count: 70, areaM2: 140000 },
+    upToThree: { count: 60, areaM2: 120000 },
+    sole: { count: 40, areaM2: 80000 },
+    individuals: { count: 45, areaM2: 70000 },
+    companies: { count: 15, areaM2: 30000 },
+    public: { count: 20, areaM2: 60000 },
+};
+const PARCELS_B_10 = {
+    distinctOwners: 900, covered: 180, estimated: false,
+    all: { count: 210, areaM2: 540000 },
+    upToFive: { count: 150, areaM2: 300000 },
+    upToThree: { count: 130, areaM2: 260000 },
+    sole: { count: 80, areaM2: 150000 },
+    individuals: { count: 95, areaM2: 180000 },
+    companies: { count: 35, areaM2: 90000 },
+    public: { count: 40, areaM2: 110000 },
+};
+const PARCELS_B_15 = {
+    ...PARCELS_B_10,
+    distinctOwners: 1800,
+    all: { count: 430, areaM2: 1240000 },
+};
+
 const BASE_ROWS = [
     {
         id: 10, author_name: 'Line A', station_count: 3, total_length_km: 2.0, total_cost_eur: 40000000,
         total_population: 20000, total_jobs: 5000, cost_per_person: 2000, cost_per_job: 8000,
         upvotes: 1, downvotes: 0, vote_score: 1, created_at: '2026-10-12T08:30:00.000Z',
         leaderboard_calculated_at: '2026-12-21T10:00:00.000Z',
+        parcels: PARCELS_A_10,
     },
     {
         id: 20, author_name: 'Line B', station_count: 4, total_length_km: 3.0, total_cost_eur: 60000000,
         total_population: 24000, total_jobs: 6000, cost_per_person: 2500, cost_per_job: 10000,
         upvotes: 0, downvotes: 0, vote_score: 0, created_at: '2026-10-13T08:30:00.000Z',
         leaderboard_calculated_at: '2026-12-21T10:00:00.000Z',
+        parcels: PARCELS_B_10,
     },
 ];
 
@@ -73,9 +101,9 @@ async function mockBoard(page, state) {
                         total_projects: 2,
                         calculated_at: '2026-12-22T03:00:00.000Z',
                         rows: [
-                            // At 15 min Line B jumps ahead of Line A!
-                            { id: 10, total_population: 25000, total_jobs: 7000, cost_per_person: 1600, cost_per_job: 5714.29 },
-                            { id: 20, total_population: 60000, total_jobs: 15000, cost_per_person: 1000, cost_per_job: 4000 },
+                            // At 15 min Line B jumps ahead of Line A and updates its parcel totals too!
+                            { id: 10, total_population: 25000, total_jobs: 7000, cost_per_person: 1600, cost_per_job: 5714.29, parcels: PARCELS_A_10 },
+                            { id: 20, total_population: 60000, total_jobs: 15000, cost_per_person: 1000, cost_per_job: 4000, parcels: PARCELS_B_15 },
                         ],
                     },
                 });
@@ -124,18 +152,30 @@ test('walk-time slider shows time estimate, recalculates only on click, re-ranks
     await expect(recalc).toHaveText('Recalculate (~3 min)');
     expect(state.postCalls).toEqual([]);
 
-    // Clicking Recalculate triggers POST, polls to ready, and re-sorts Line B to #1.
+    // Clicking Recalculate triggers POST, polls to ready, and re-sorts Line B to #1 with updated parcels.
     await recalc.click();
     await expect(firstRowName).toHaveText('Line B', { timeout: 10000 });
+    await expect(page.locator('.project-row').first().locator('.parcel-cell').first()).toHaveText('430');
     expect(state.postCalls).toEqual([15]);
     await expect(recalc).toBeHidden();
     await expect(reset).toBeVisible();
+
+    // Toggling Parcels to Area switches parcel columns from counts to hectares.
+    await page.locator('#parcelModeArea').click();
+    await expect(page.locator('.project-row').first().locator('.parcel-cell').first()).toHaveText('124.0 ha');
+    await page.locator('#parcelModeCount').click();
+    await expect(page.locator('.project-row').first().locator('.parcel-cell').first()).toHaveText('430');
 
     // Resetting restores the canonical 10-minute ranking immediately.
     await reset.click();
     await expect(slider).toHaveValue('10');
     await expect(firstRowName).toHaveText('Line A');
+    await expect(page.locator('.project-row').first().locator('.parcel-cell').first()).toHaveText('100');
     await expect(reset).toBeHidden();
+
+    // Clicking the Parcels header sorts Line B (210 parcels) ahead of Line A (100 parcels).
+    await page.locator('th[data-sort-key="parcels_all"]').click();
+    await expect(firstRowName).toHaveText('Line B');
 
     // Switching away from Ranked hides the walk-time bar cleanly.
     await page.locator('#tabUnranked').click();

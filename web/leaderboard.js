@@ -15,13 +15,16 @@
     // unit-testable without a browser (see leaderboard-format.test.mjs).
     const {
         DEFAULT_WALK_MINUTES,
+        PARCEL_FIELD_BY_KEY,
         applyWalkOverrides,
         displayProjectName,
+        formatParcelArea,
         formatWalkEstimate,
         leaderboardTabQueryValue,
         findProjectById,
         formatCreatedAt,
         normalizeLeaderboardTab,
+        parcelMetricValue,
         timestampValue,
         walkProgressPercent,
     } = window.__leaderboardFormat;
@@ -44,6 +47,11 @@
     const walkProgressWrap = document.getElementById('walkProgressWrap');
     const walkProgress = document.getElementById('walkProgress');
     const walkProgressText = document.getElementById('walkProgressText');
+    const parcelModeGroup = document.getElementById('parcelModeGroup');
+    const parcelModeLabel = document.getElementById('parcelModeLabel');
+    const parcelModeSwitch = document.getElementById('parcelModeSwitch');
+    const parcelModeCountBtn = document.getElementById('parcelModeCount');
+    const parcelModeAreaBtn = document.getElementById('parcelModeArea');
     function showCalculationTime(value) {
         const at = timestampValue(value);
         calculatedAt.hidden = at === null;
@@ -103,10 +111,20 @@
         { key: 'total_jobs', label: ui('Jobs', 'Radna mj.'), defaultDir: 'desc' },
         { key: 'cost_per_person', label: ui('EUR/person', 'EUR/stan.'), defaultDir: 'asc' },
         { key: 'cost_per_job', label: ui('EUR/job', 'EUR/r.mj.'), defaultDir: 'asc' },
+        { key: 'parcels_all', label: ui('Parcels', 'Parcele'), defaultDir: 'desc' },
+        { key: 'parcels_owners', label: ui('Owners', 'Suvlasnika'), defaultDir: 'desc' },
+        { key: 'parcels_up_to_five', label: ui('≤5 owners', '≤5 suvl.'), defaultDir: 'desc' },
+        { key: 'parcels_up_to_three', label: ui('≤3 owners', '≤3 suvl.'), defaultDir: 'desc' },
+        { key: 'parcels_sole', label: ui('1 owner', '1 vlasnik'), defaultDir: 'desc' },
+        { key: 'parcels_individuals', label: ui('Individuals', 'Fizičke'), defaultDir: 'desc' },
+        { key: 'parcels_companies', label: ui('Companies', 'Tvrtke'), defaultDir: 'desc' },
+        { key: 'parcels_public', label: ui('Public', 'Javno'), defaultDir: 'desc' },
         { key: 'vote_score', label: ui('Popularity', 'Popularnost'), defaultDir: 'desc' },
         { key: 'created_at', label: ui('Added', 'Dodano'), defaultDir: 'desc', type: 'date' },
     ];
     const SORTABLE_KEYS = new Set(SORTABLE_COLUMNS.map(c => c.key));
+    const parcelsEnabled = APP_CONFIG.capabilities?.stationParcels === true;
+    let parcelMode = 'count';
 
     let currentSortKey = 'cost_per_person';
     let currentSortDir = 'asc';
@@ -135,6 +153,24 @@
         walkTimeLabel.textContent = ui('Walk time:', 'Vrijeme hodanja:');
         resetWalkBtn.textContent = ui(`Reset to ${DEFAULT_WALK_MINUTES} min`, `Vrati na ${DEFAULT_WALK_MINUTES} min`);
     }
+    if (parcelsEnabled && parcelModeGroup) {
+        parcelModeLabel.textContent = ui('Parcels:', 'Parcele:');
+        parcelModeSwitch.setAttribute('aria-label', ui('Parcel units', 'Prikaz parcela'));
+        parcelModeCountBtn.textContent = ui('Count', 'Broj');
+        parcelModeAreaBtn.textContent = ui('Area', 'Površina');
+    }
+
+    function setParcelMode(nextMode) {
+        const normalized = nextMode === 'area' ? 'area' : 'count';
+        if (parcelMode === normalized) return;
+        parcelMode = normalized;
+        parcelModeCountBtn?.setAttribute('aria-pressed', String(parcelMode === 'count'));
+        parcelModeAreaBtn?.setAttribute('aria-pressed', String(parcelMode === 'area'));
+        if (activeTab === 'ranked' && currentProjects.length) renderLeaderboard();
+    }
+
+    parcelModeCountBtn?.addEventListener('click', () => setParcelMode('count'));
+    parcelModeAreaBtn?.addEventListener('click', () => setParcelMode('area'));
 
     function cancelWalkTimers() {
         if (walkEstimateTimer) {
@@ -148,10 +184,11 @@
     }
 
     function syncWalkControls() {
-        if (!walkTimeEnabled) return;
-        const showBar = activeTab === 'ranked';
-        walkTimeBar.hidden = !showBar;
+        const showBar = activeTab === 'ranked' && (walkTimeEnabled || parcelsEnabled);
+        if (walkTimeBar) walkTimeBar.hidden = !showBar;
         if (!showBar) return;
+        if (parcelModeGroup) parcelModeGroup.hidden = !parcelsEnabled;
+        if (!walkTimeEnabled) return;
         walkTimeSlider.value = String(selectedWalkMinutes);
         walkTimeValue.textContent = `${selectedWalkMinutes} min`;
         walkTimeSlider.disabled = walkRecalcInFlight;
@@ -453,6 +490,11 @@
                 primary = compareNullableNumbers(
                     timestampValue(left[key]), timestampValue(right[key]),
                 ) * multiplier;
+            } else if (PARCEL_FIELD_BY_KEY[key]) {
+                const leftVal = parcelMetricValue(left.parcels, key, parcelMode);
+                const rightVal = parcelMetricValue(right.parcels, key, parcelMode);
+                if (leftVal == null || rightVal == null) return Number(leftVal == null) - Number(rightVal == null);
+                primary = compareNullableNumbers(leftVal, rightVal) * multiplier;
             } else {
                 if (left[key] == null || right[key] == null) return Number(left[key] == null) - Number(right[key] == null);
                 primary = compareNullableNumbers(left[key], right[key]) * multiplier;
@@ -1209,11 +1251,35 @@
             return `<th class="${cls}" data-sort-key="${sortKey}">${label}</th>`;
         }
 
+        const parcelHeaderMarkup = parcelsEnabled
+            ? `${thTag(parcelMode === 'area' ? ui('Area', 'Površina') : ui('Parcels', 'Parcele'), 'parcels_all')}`
+                + `${thTag(ui('Owners', 'Suvlasnika'), 'parcels_owners')}`
+                + `${thTag(ui('≤5 owners', '≤5 suvl.'), 'parcels_up_to_five')}`
+                + `${thTag(ui('≤3 owners', '≤3 suvl.'), 'parcels_up_to_three')}`
+                + `${thTag(ui('1 owner', '1 vlasnik'), 'parcels_sole')}`
+                + `${thTag(ui('Individuals', 'Fizičke'), 'parcels_individuals')}`
+                + `${thTag(ui('Companies', 'Tvrtke'), 'parcels_companies')}`
+                + `${thTag(ui('Public', 'Javno'), 'parcels_public')}`
+            : '';
+
+        function parcelCellMarkup(parcels, key) {
+            const val = parcelMetricValue(parcels, key, parcelMode);
+            if (val == null) return '<td class="parcel-cell">&mdash;</td>';
+            if (key === 'parcels_owners') {
+                const prefix = parcels?.estimated ? '≈ ' : '';
+                return `<td class="parcel-cell">${prefix}${formatNumber(val)}</td>`;
+            }
+            if (parcelMode === 'area') {
+                return `<td class="parcel-cell" title="${escapeAttribute(`${formatNumber(val)} m²`)}">${escapeHtml(formatParcelArea(val, UI_LOCALE))}</td>`;
+            }
+            return `<td class="parcel-cell">${formatNumber(val)}</td>`;
+        }
+
         let html = `<div class="table-scroll" role="region" aria-label="Ljestvica projekata" tabindex="0"><table>
             <thead><tr>
                 ${thTag('#', null)}<th>Mreža</th>${thTag('Autor', 'author_name')}${thTag('Duljina', 'total_length_km')}${thTag('Cijena', 'total_cost_eur')}
                 ${thTag('Stanica', 'station_count')}${thTag('Broj veza', 'transfer_link_count')}${thTag('Stan.', 'total_population')}${thTag('Radna mj.', 'total_jobs')}
-                ${thTag('EUR/stan.', 'cost_per_person')}${thTag('EUR/r.mj.', 'cost_per_job')}${thTag('Popularnost', 'vote_score')}
+                ${thTag('EUR/stan.', 'cost_per_person')}${thTag('EUR/r.mj.', 'cost_per_job')}${parcelHeaderMarkup}${thTag('Popularnost', 'vote_score')}
                 ${thTag('Dodano', 'created_at')}<th>Podaci</th>
             </tr></thead><tbody>`;
 
@@ -1221,6 +1287,12 @@
             const rank = index + 1;
             const storedVote = getStoredVote(project.id);
             const isPending = pendingVotes.has(project.id);
+            const parcelCellsMarkup = parcelsEnabled
+                ? ['parcels_all', 'parcels_owners', 'parcels_up_to_five', 'parcels_up_to_three',
+                    'parcels_sole', 'parcels_individuals', 'parcels_companies', 'parcels_public']
+                    .map(key => parcelCellMarkup(project.parcels, key))
+                    .join('')
+                : '';
             html += `<tr class="project-row" data-project-id="${project.id}">
                 <td class="rank">${getRankMarkup(rank)}</td>
                 <td class="network-thumb" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
@@ -1235,6 +1307,7 @@
                 <td>${formatMetric(project.total_jobs)}</td>
                 <td>${formatCurrencyMetric(project.cost_per_person)}</td>
                 <td>${formatCurrencyMetric(project.cost_per_job)}</td>
+                ${parcelCellsMarkup}
                 <td class="popularity-cell">
                     <div class="vote-controls">
                         <button

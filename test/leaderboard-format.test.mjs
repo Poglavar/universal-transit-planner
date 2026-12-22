@@ -59,3 +59,29 @@ test('applyWalkOverrides replaces population/jobs/ratios and maps zero populatio
         { id: 1, total_population: 100, total_jobs: 40, cost_per_person: 1000, cost_per_job: 2500 },
     ]), /Incomplete walk-time snapshot/);
 });
+
+test('parcelMetricValue and formatParcelArea handle count, area, coverage and missing summaries', () => {
+    const sample = {
+        distinctOwners: 420,
+        covered: 80,
+        estimated: true,
+        all: { count: 100, areaM2: 185400 },
+        upToFive: { count: 60, areaM2: 90000 },
+        upToThree: { count: 50, areaM2: 75000 },
+        sole: { count: 30, areaM2: 45000 },
+        individuals: { count: 40, areaM2: 50000 },
+        companies: { count: 10, areaM2: 20000 },
+        public: { count: 15, areaM2: 40000 },
+    };
+    assert.equal(fmt.parcelMetricValue(sample, 'parcels_all', 'count'), 100);
+    assert.equal(fmt.parcelMetricValue(sample, 'parcels_all', 'area'), 185400);
+    assert.equal(fmt.parcelMetricValue(sample, 'parcels_owners', 'count'), 420);
+    assert.equal(fmt.parcelMetricValue(sample, 'parcels_public', 'count'), 15);
+    assert.equal(fmt.parcelMetricValue(sample, 'parcels_public', 'area'), 40000);
+    assert.equal(fmt.parcelMetricValue(null, 'parcels_all', 'count'), null);
+    // Uncovered parcel summary keeps "all" but hides ownership-dependent buckets.
+    const uncovered = { ...sample, covered: 0 };
+    assert.equal(fmt.parcelMetricValue(uncovered, 'parcels_all', 'count'), 100);
+    assert.equal(fmt.parcelMetricValue(uncovered, 'parcels_sole', 'count'), null);
+    assert.equal(fmt.formatParcelArea(185400, 'en'), '18.5 ha');
+});
