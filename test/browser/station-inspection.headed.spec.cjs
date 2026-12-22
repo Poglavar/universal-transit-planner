@@ -243,13 +243,16 @@ test.describe('phone controls', () => {
       const box = await page.locator(selector).boundingBox();
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
-    await page.locator('#toggleMapActions').tap();
+    if (await page.locator('#mapActionPanel').isHidden()) {
+      await page.locator('#toggleMapActions').tap();
+    }
     const station = page.locator('#toggleStationPlacement');
     await expect(station).toBeDisabled();
     const box = await station.boundingBox();
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     await expect(page.locator('.toast').last()).toContainText('Nacrtajte prvo trasu.');
     await openSaved(page, '');
+    await page.locator('#toggleMapActions').tap();
     if (await menu.getAttribute('aria-expanded') === 'false') await menu.tap();
     await expect(page.locator('.sidebar-tab').first()).toBeVisible();
     await page.locator('.sidebar-tab').first().scrollIntoViewIfNeeded();

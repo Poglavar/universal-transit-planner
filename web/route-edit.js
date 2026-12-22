@@ -287,12 +287,12 @@ function pushNetworkCommit(before, label) {
 // network changes, the routes finished in it included.
 function canUndoWork() {
     if (currentMode === 'drawLine') return draftHistory.size > 0;
-    return currentMode === 'edit' && !draggingVertex && routeEditUndoHistory.size > 0;
+    return (currentMode === 'edit' || isEditingUnlocked()) && !draggingVertex && routeEditUndoHistory.size > 0;
 }
 
 function canRedoWork() {
     if (currentMode === 'drawLine') return draftHistory.redoSize > 0;
-    return currentMode === 'edit' && !draggingVertex && routeEditUndoHistory.redoSize > 0;
+    return (currentMode === 'edit' || isEditingUnlocked()) && !draggingVertex && routeEditUndoHistory.redoSize > 0;
 }
 
 // What the next undo and redo would take back or put back, for the work bar's
@@ -1653,7 +1653,7 @@ document.addEventListener('keydown', event => {
 });
 
 function shouldShowDirectEditHandles() {
-    return projectLifecyclePolicy().canEdit
+    return isEditingUnlocked()
         && (currentMode === 'edit' || currentMode === 'explore')
         && !trackElectrificationEditor
         && (project.tracks || []).length > 0;
@@ -1730,7 +1730,7 @@ function removeEdgeNode(track, vertexIndex) {
 }
 
 function showNodeContextMenu(track, vertexIndex) {
-    if (!track || !track.latlngs?.[vertexIndex] || !projectLifecyclePolicy().canEdit) return;
+    if (!track || !track.latlngs?.[vertexIndex] || !isEditingUnlocked()) return;
     removePreviewVertex();
     if (selectedObject?.type === 'catchmentPoint') deselectObject();
     const lastIndex = track.latlngs.length - 1;
@@ -2248,7 +2248,7 @@ function syncExclusiveEditInteractivity() {
     // Leaflet's marker drag handler can begin before a click is emitted. It
     // therefore has to be disabled explicitly, not merely ignored by the
     // click dispatcher, while edit mode owns map interaction.
-    const canDirectDrag = projectLifecyclePolicy().canEdit
+    const canDirectDrag = isEditingUnlocked()
         && (currentMode === 'edit' || currentMode === 'explore')
         && !trackElectrificationEditor;
     for (const station of project.stations || []) {
@@ -2346,7 +2346,7 @@ function attachStationDrag(station) {
     const marker = station.markerLayer;
     if (!marker) return;
     marker.options.draggable = true;
-    const canDirectDrag = projectLifecyclePolicy().canEdit
+    const canDirectDrag = isEditingUnlocked()
         && (currentMode === 'edit' || currentMode === 'explore')
         && !trackElectrificationEditor;
     if (marker.dragging) {

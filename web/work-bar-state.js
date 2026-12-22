@@ -118,7 +118,6 @@
                     title: state.selectedNode.removable ? t('workRemoveNodeTitle') : state.selectedNode.reason,
                 }));
             }
-            actions.push(action('done', t('workDone'), { variant: state.selectedNode ? 'neutral' : 'primary' }));
             return {
                 visible: true,
                 showCenterTarget: !!(state.centerTarget && state.selectedNode && movable),
@@ -126,10 +125,13 @@
             };
         }
         if (mode === 'placeStation') {
+            return { visible: false, showCenterTarget: false, actions: [] };
+        }
+        if (state.editUnlocked) {
             return {
                 visible: true,
                 showCenterTarget: false,
-                actions: [action('done', t('workDone'), { variant: 'primary' })],
+                actions: [...gaugeActions(t, state), ...historyActions(t, state)],
             };
         }
         return { visible: false, showCenterTarget: false, actions: [] };

@@ -43,12 +43,17 @@ test('every text the bar and mode buttons show has a translation', () => {
     assert.deepEqual(texts.filter(text => /^[a-z]+[A-Z]\w*$/.test(text || '')), []);
 });
 
-test('contextual controls are hidden until a mode is active', () => {
+test('contextual controls are hidden in browse mode and show gauge + undo without done when edit is unlocked', () => {
     const idle = workBarModel({ mode: 'explore' });
     assert.equal(idle.visible, false);
     assert.deepEqual(idle.actions, []);
     assert.equal(idle.title, undefined);
     assert.equal(idle.hint, undefined);
+
+    const unlocked = workBarModel({ mode: 'explore', editUnlocked: true, gauge: 'g1435', canUndo: true });
+    assert.equal(unlocked.visible, true);
+    assert.deepEqual(ids(unlocked), ['gauge:g1000', 'gauge:g1435', 'undo']);
+    assert.equal(byId(unlocked, 'done'), undefined);
 });
 
 test('drawing offers inline gauge toggle, undo, finish and cancel (no redo button); finish needs two points', () => {
@@ -90,15 +95,15 @@ test('touch screens get the centre target and an add-point button while drawing'
     assert.ok(!ids(mouse).includes('add-point'));
 });
 
-test('editing offers heights, undo and done; a selected node adds its own actions', () => {
+test('editing offers heights and undo without a done button; a selected node adds its own actions', () => {
     const plain = workBarModel({ mode: 'edit', canUndo: true, heightsVisible: true });
-    assert.deepEqual(ids(plain), ['heights', 'undo', 'done']);
+    assert.deepEqual(ids(plain), ['heights', 'undo']);
     assert.equal(byId(plain, 'heights').pressed, true);
     assert.equal(workBarModel({ mode: 'edit', heightsVisible: false }).actions[0].pressed, false);
     assert.equal(plain.showCenterTarget, false);
 
     const node = workBarModel({ mode: 'edit', selectedNode: { removable: true, movable: true, reason: '' } });
-    assert.deepEqual(ids(node), ['heights', 'undo', 'remove-node', 'done']);
+    assert.deepEqual(ids(node), ['heights', 'undo', 'remove-node']);
     assert.equal(byId(node, 'remove-node').enabled, true);
 
     const junction = workBarModel({
@@ -109,7 +114,7 @@ test('editing offers heights, undo and done; a selected node adds its own action
     assert.equal(byId(junction, 'remove-node').title, 'Čvor je spoj s drugom trasom.');
 
     const touchNode = workBarModel({ mode: 'edit', centerTarget: true, selectedNode: { removable: true, movable: true, reason: '' } });
-    assert.deepEqual(ids(touchNode), ['heights', 'undo', 'move-node', 'remove-node', 'done']);
+    assert.deepEqual(ids(touchNode), ['heights', 'undo', 'move-node', 'remove-node']);
     assert.equal(touchNode.showCenterTarget, true);
 });
 
@@ -151,8 +156,10 @@ test('undo names the step it would take, only when it can take it', () => {
     assert.equal(byId(disabled, 'undo').ariaLabel, 'Poništi');
 });
 
-test('station placement has one way out', () => {
-    assert.deepEqual(ids(workBarModel({ mode: 'placeStation' })), ['done']);
+test('station placement has no done button (toggle button / Esc / pencil exit)', () => {
+    const model = workBarModel({ mode: 'placeStation' });
+    assert.equal(model.visible, false);
+    assert.deepEqual(ids(model), []);
 });
 
 test('electrification shows its three states and done', () => {

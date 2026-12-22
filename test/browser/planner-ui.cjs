@@ -167,18 +167,16 @@ async function startRoute(page, gauge = 'g1435') {
 // The default route: three points across the middle of the map.
 const ROUTE = [[0.2, 0.5], [0.38, 0.54], [0.56, 0.5]];
 
-// Draws a route with the mouse and finishes it with the top row, then leaves the editing that
-// finishing opens. Returns the route's index.
-async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = true } = {}) {
+// Draws a route with the mouse and finishes it with the top row. Returns the route's index.
+async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = false } = {}) {
   const before = (await plannerState(page)).tracks.length;
   await startRoute(page, gauge);
   for (const [fx, fy] of spots) await clickMap(page, fx, fy);
   await expect(barButton(page, 'finish')).toBeEnabled();
   await barButton(page, 'finish').click();
-  await expect.poll(() => page.evaluate(() => currentMode)).toBe('edit');
+  await expect.poll(() => page.evaluate(() => currentMode)).toBe('explore');
   if (leaveEdit) {
-    await barButton(page, 'done').click();
-    await expect(page.locator('#workBarActions')).toBeHidden();
+    await closeTools(page);
   }
   await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(before + 1);
   return before;

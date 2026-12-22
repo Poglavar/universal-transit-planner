@@ -29,12 +29,13 @@ function workBarStateInput() {
     const electrificationTrack = trackElectrificationEditor?.track || null;
     return {
         mode: currentMode,
+        editUnlocked: typeof isEditingUnlocked === 'function' ? isEditingUnlocked() : false,
         electrification: electrificationTrack ? {
             trackName: I18N.t('trackName', { id: electrificationTrack.id }),
             choice: trackElectrificationEditor.choice,
             rangeStart: trackElectrificationEditor.rangeStartIndex,
         } : null,
-        gauge: currentMode === 'drawLine' ? draftGauge() : 'g1435',
+        gauge: draftGauge(),
         heightsVisible: editProfileVisible,
         draftPoints: currentMode === 'drawLine' ? currentLinePoints.length : 0,
         extending: Boolean(extendingTrack),
@@ -126,7 +127,7 @@ function refreshWorkBar() {
     workBarRenderedJoin = input.snapJoins;
     const model = window.__workBarState.workBarModel(input, I18N.t);
     actionsEl.classList.toggle('hidden', !model.visible);
-    document.body.classList.toggle('work-bar-open', model.visible);
+    document.body.classList.toggle('work-bar-open', model.visible && currentMode !== 'explore');
     document.getElementById('mapCenterTarget')?.classList.toggle('hidden', !model.showCenterTarget);
     ensureWorkBarMapWatch();
     if (!model.visible) {

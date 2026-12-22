@@ -3387,11 +3387,11 @@ function updateElevationDock() {
     queueMicrotask(syncViewportChrome);
     const track = elevationDockTargetTrack();
     if (track && isCivilObjectsPanelOpen()) syncCivilObjectsLink();
-    const editable = currentMode === 'edit';
+    const editable = currentMode === 'edit' || (isEditingUnlocked() && Boolean(track));
     dock.classList.toggle('is-editable', editable);
     const editHeightsBtn = dock.querySelector('.elevation-dock-edit');
     if (editHeightsBtn) {
-        editHeightsBtn.hidden = editable || !track || !projectLifecyclePolicy().canEdit;
+        editHeightsBtn.hidden = editable || !track || !isEditingUnlocked();
         editHeightsBtn.onclick = () => startHeightEditing(track);
     }
     const fresh = track && trackHasFreshAslProfile(track) && track.verticalProfile;
@@ -5024,7 +5024,7 @@ function syncMapActionButtons() {
 }
 
 function setDraftGauge(nextGauge) {
-    if (currentMode !== 'drawLine' || extendingTrack) return;
+    if ((currentMode !== 'drawLine' && !isEditingUnlocked()) || extendingTrack) return;
     const gauge = normalizeGauge(nextGauge);
     const radio = document.querySelector(`input[name="trackGauge"][value="${gauge}"]`);
     if (radio) radio.checked = true;
@@ -5059,13 +5059,8 @@ function setMode(mode) {
         selectionSheet.classList.add('hidden');
         selectionSheet.innerHTML = '';
     }
-    // Drawing and network editing form one working session with one undo
-    // history; it starts when either is entered from anywhere else, so an old
-    // snapshot can never roll back changes made outside the session.
-    const sessionModes = ['drawLine', 'edit'];
-    if (sessionModes.includes(mode) && !sessionModes.includes(previousMode)) {
-        clearRouteEditUndoHistory();
-    }
+    // Drawing and editing inside an active edit session share one undo history;
+    // only clear it when leaving/entering edit mode via setEditUnlocked().
     if (mode === 'drawLine') {
         draftHistory.clear();
         draftPenLifted = false;
@@ -5112,6 +5107,7 @@ function setMode(mode) {
 
     if (mode === 'edit' || mode === 'drawLine' || mode === 'placeStation') {
         closeMapContextMenu();
+        if (!editUnlocked && projectLifecyclePolicy().canEdit) editUnlocked = true;
         setMapActionsOpen(true);
     }
     if (typeof removePreviewVertex === 'function') removePreviewVertex();
@@ -5119,7 +5115,7 @@ function setMode(mode) {
     if (typeof refreshRouteEditHandles === 'function') refreshRouteEditHandles();
 
     syncAllCommittedStationDistanceLabels();
-    if (mode === 'explore' && previousMode !== 'explore' && !trackElectrificationEditor) {
+    if (mode === 'explore' && previousMode !== 'explore' && !trackElectrificationEditor && !editUnlocked) {
         setMapActionsOpen(false);
     }
     refreshWorkBar();
@@ -5128,8 +5124,8 @@ function setMode(mode) {
 if (toggleTrackDrawingBtn) {
     toggleTrackDrawingBtn.addEventListener('click', () => {
         if (currentMode === 'drawLine') {
-            if (draftAddedPointCount() === 0 && project.tracks.length > 0) {
-                drawingReturnsToEdit = true;
+            if (draftAddedPointCount() === 0) {
+                drawingReturnsToEdit = false;
                 endDrawingSession();
             }
             return;
@@ -5145,8 +5141,7 @@ if (toggleTrackDrawingBtn) {
 if (toggleStationPlacementBtn) {
     toggleStationPlacementBtn.addEventListener('click', () => {
         if (currentMode === 'placeStation') {
-            if (project.tracks.length > 0) enterEditMode();
-            else setMode('explore');
+            setMode('explore');
             return;
         }
         requestDraftDiscard(() => {
@@ -5158,10 +5153,15 @@ if (toggleStationPlacementBtn) {
     });
 }
 
-// The unified editing row stays collapsed behind the pencil button until opened
-// or a task starts, expanding to the left into one horizontal row. Opening it
-// immediately enters edit mode when tracks exist, or track drawing when empty.
+// Edit mode is an explicit ON/OFF switch behind the pencil button (Browse vs.
+// Edit). Blank new projects start with editing ON; opening an existing saved
+// project starts in clean read-only Browse mode until the user clicks ✎.
 let mapActionsOpen = false;
+let editUnlocked = false;
+
+function isEditingUnlocked() {
+    return projectLifecyclePolicy().canEdit && editUnlocked;
+}
 
 function setMapActionsOpen(open) {
     mapActionsOpen = open;
@@ -5173,47 +5173,56 @@ function setMapActionsOpen(open) {
     syncViewportChrome();
 }
 
+function setEditUnlocked(next, { clearHistory = false } = {}) {
+    const allowed = Boolean(next) && projectLifecyclePolicy().canEdit;
+    const changed = allowed !== editUnlocked;
+    editUnlocked = allowed;
+    if (allowed && (changed || clearHistory) && typeof clearRouteEditUndoHistory === 'function') {
+        clearRouteEditUndoHistory();
+    }
+    if (!allowed) {
+        if (trackElectrificationEditor) stopTrackElectrificationEditor({ rerender: false });
+        if (currentMode !== 'explore') setMode('explore');
+        closeMapContextMenu();
+        if (typeof removePreviewVertex === 'function') removePreviewVertex();
+        setMapActionsOpen(false);
+    } else {
+        setMapActionsOpen(true);
+    }
+    if (typeof syncExclusiveEditInteractivity === 'function') syncExclusiveEditInteractivity();
+    if (typeof refreshRouteEditHandles === 'function') refreshRouteEditHandles();
+    if (selectedObject) renderSelectionSheet();
+    updateTracksListUI();
+    syncMapActionButtons();
+    refreshWorkBar();
+}
+
 if (toggleMapActionsBtn) {
     toggleMapActionsBtn.addEventListener('click', () => {
-        if (!mapActionsOpen) {
+        if (!editUnlocked) {
             if (!projectLifecyclePolicy().canEdit) {
                 setStatusMessage('Ovaj projekt nije moguće uređivati.', true);
                 return;
             }
-            if (project.tracks.length > 0) {
-                enterEditMode();
-            } else {
-                if (selectedObject) deselectObject({ keepMode: true });
-                setMode('drawLine');
-                setStatusMessage(`Nova ${GAUGES[draftGauge()].label} trasa: kliknite početnu točku, zatim nastavite trasu.`);
-            }
+            setEditUnlocked(true);
             return;
         }
         if (trackElectrificationEditor) {
             stopTrackElectrificationEditor();
-            setMapActionsOpen(false);
-            setStatusMessage(I18N.t('electrificationDone'));
+            setEditUnlocked(false);
             return;
         }
         if (currentMode === 'drawLine') {
             if (draftAddedPointCount() === 0) {
                 drawingReturnsToEdit = false;
                 endDrawingSession();
+                setEditUnlocked(false);
             } else {
                 requestDrawingCancel();
             }
             return;
         }
-        if (currentMode === 'edit') {
-            finishEditMode();
-            return;
-        }
-        if (currentMode === 'placeStation') {
-            setMode('explore');
-            setStatusMessage('Postavljanje stanica isključeno.');
-            return;
-        }
-        setMapActionsOpen(false);
+        setEditUnlocked(false);
     });
 }
 setMapActionsOpen(false);
@@ -10859,25 +10868,9 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row"><span class="sel-label">Elektrifikacija:</span><span class="sel-value">${trackElectrificationSummaryLabel(track)}${trackElectrificationProvenanceNoteHTML(track)}</span></div>
             ${vpViolationHTML}
         `;
-        // Geometry work starts from the route itself: edit its nodes, or carry
-        // it on from a free end, without hunting for the map tools first. Not
-        // while a route is being drawn: either would end that drawing.
-        if (projectLifecyclePolicy().canEdit && currentMode !== 'drawLine') {
-            gridActions = true;
-            extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-edit-track" type="button">${I18N.t('trackEdit')}</button>`;
-            extraActionsHTML += selectionDeleteButtonHTML();
-            const lastIndex = track.latlngs.length - 1;
-            if (isTrackEndpointFree(track, 0)) {
-                extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-extend" type="button" data-endpoint="start">${I18N.t('trackExtendStart')}</button>`;
-            }
-            if (isTrackEndpointFree(track, lastIndex)) {
-                extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-extend" type="button" data-endpoint="end">${I18N.t('trackExtendEnd')}</button>`;
-            }
-            if (!trackElectrificationEditor) {
-                extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-electrify" type="button">${I18N.t('toolElectrification')}</button>`;
-            }
-        }
-        showDelete = !gridActions;
+        // Track mutation actions are only shown when Edit mode is ON.
+        // Electrification painting is removed (tracks default to electrified).
+        showDelete = isEditingUnlocked() && currentMode !== 'drawLine';
     } else if (type === 'line') {
         const line = ref;
         titleText = `Linija ${line.number || line.id}`;
@@ -10917,8 +10910,10 @@ function buildSelectionHTML(type, ref) {
                 : '<div class="line-popup-train-list line-popup-empty">Nema vlakova</div>'}
             <div class="sel-row"><span class="sel-label">Prihod:</span><span class="sel-value">${lineRevenue.toLocaleString()} €</span></div>
         `;
-        extraActionsHTML = '<button class="sel-popup-btn line-popup-add-train" type="button">+ Vlak</button>';
-        showDelete = true;
+        extraActionsHTML = isEditingUnlocked()
+            ? '<button class="sel-popup-btn line-popup-add-train" type="button">+ Vlak</button>'
+            : '';
+        showDelete = isEditingUnlocked();
     } else if (type === 'station') {
         const station = ref;
         const stationLines = project.lines.filter(l => l.stationIds && l.stationIds.includes(station.id));
@@ -10932,7 +10927,7 @@ function buildSelectionHTML(type, ref) {
         const waitingCount = station.waitingCount || 0;
         const servedCount = station.servedCount || 0;
         titleText = getStationDisplayName(station);
-        isEditable = true;
+        isEditable = isEditingUnlocked();
         // Depot-specific: list lines originating from this depot with clickable rows
         let depotLinesHTML = '';
         if (station.stationType === 'depot') {
@@ -11007,10 +11002,10 @@ function buildSelectionHTML(type, ref) {
         `;
         // "Vidi" (3D view) goes after Zatvori (rendered via trailingActionsHTML below).
         trailingActionsHTML = '<button class="sel-popup-btn sel-popup-btn-3d" type="button">Vidi</button>';
-        if (station.stationType === 'depot') {
+        if (station.stationType === 'depot' && isEditingUnlocked()) {
             extraActionsHTML += '<button class="sel-popup-btn sel-popup-btn-add-line" type="button">Dodaj liniju</button>';
         }
-        showDelete = true;
+        showDelete = isEditingUnlocked();
     } else if (type === 'train') {
         const { train, line } = ref;
         const capacity = TRAIN_CAPACITY[normalizeGauge(line.gauge)];
@@ -11031,7 +11026,7 @@ function buildSelectionHTML(type, ref) {
         // Cab view is available for both surface tram routes and underground
         // planner lines; Station3D chooses the matching scene path at open time.
         trailingActionsHTML = '<button class="sel-popup-btn sel-popup-btn-3d" type="button" data-action="cab">U kabinu</button>';
-        showDelete = true;
+        showDelete = isEditingUnlocked();
     } else if (type === 'catchmentPoint') {
         const point = ref;
         titleText = ui('Walking catchment', 'Doseg pješaka');
@@ -11061,7 +11056,7 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeName}</span></div>
             <div class="sel-row"><span class="sel-label">Cijena:</span><span class="sel-value">${link.cost > 0 ? formatCost(link.cost) : 'Besplatno'}</span></div>
         `;
-        showDelete = true;
+        showDelete = isEditingUnlocked();
     }
 
     const editableClass = isEditable ? ' is-editable' : '';
@@ -12004,14 +11999,21 @@ function removeSnapMarker() {
 }
 
 function clearSnapMarkerTooltip(marker) {
-    if (!marker?.getTooltip?.()) return;
+    const tooltip = marker?.getTooltip?.();
+    if (!tooltip) return;
+    const el = tooltip.getElement?.();
     marker.closeTooltip();
     marker.unbindTooltip();
+    if (el && el.isConnected) el.remove();
 }
 
 function syncExternalRailSnapTooltip(marker, snap, { direction = 'top', offset = [0, -12] } = {}) {
     if (!marker) return;
     const label = formatReferenceSnapTooltip(snap);
+    const activeEl = marker.getTooltip()?.getElement?.() || null;
+    document.querySelectorAll('.snap-marker-external-tooltip').forEach(el => {
+        if (el !== activeEl) el.remove();
+    });
     if (marker.getTooltip()) {
         marker.setTooltipContent(label);
     } else {
@@ -12079,7 +12081,7 @@ map.on('mousemove', function (e) {
             if ((currentMode === 'explore' || currentMode === 'edit')
                 && !trackElectrificationEditor
                 && !mapContextMenuMarker
-                && projectLifecyclePolicy().canEdit
+                && isEditingUnlocked()
                 && !overInteractiveOverlay
                 && typeof showPreviewVertex === 'function') {
                 const snap = nearestPointOnTrack(nearbyTrack, e.latlng.lat, e.latlng.lng);
@@ -13664,7 +13666,7 @@ function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot 
 }
 
 function showBareMapAddMenu(latlng) {
-    if (!projectLifecyclePolicy().canEdit || currentMode !== 'explore') return;
+    if (!isEditingUnlocked() || currentMode !== 'explore') return;
     const title = ui('Start a new track here', 'Započni novu trasu ovdje');
     showMapContextMenu(latlng, [{
         action: 'start-track',
@@ -13682,7 +13684,7 @@ function showBareMapAddMenu(latlng) {
 }
 
 function showTrackContextMenu(track, clickLatLng) {
-    if (!track || !projectLifecyclePolicy().canEdit) return;
+    if (!track || !isEditingUnlocked()) return;
     if (currentMode !== 'explore' && currentMode !== 'edit') return;
     if (typeof removePreviewVertex === 'function') removePreviewVertex();
     const snap = nearestPointOnTrack(track, clickLatLng.lat, clickLatLng.lng);
@@ -13808,7 +13810,7 @@ map.on('click', function (e) {
         } else {
             selectObject('track', nearbyTrack.id, nearbyTrack, e.latlng);
         }
-        if (currentMode === 'explore' && projectLifecyclePolicy().canEdit) {
+        if (currentMode === 'explore' && isEditingUnlocked()) {
             showTrackContextMenu(nearbyTrack, e.latlng);
         }
         return;
@@ -14382,7 +14384,7 @@ function cleanUpDrawingArtifacts() {
 // mode. One undo history runs through all of it.
 function endDrawingSession(focusTrack = null) {
     const backToEdit = !drawingStartedFromMap
-        && (drawingReturnsToEdit || Boolean(focusTrack))
+        && drawingReturnsToEdit
         && project.tracks.length > 0;
     drawingReturnsToEdit = false;
     drawingStartedFromMap = false;
@@ -15280,7 +15282,7 @@ function updateTracksListUI() {
                 <span class="line-item-type"><span class="line-item-swatch" style="background:#6b7280"></span>${trackLabel} · ${typeName}</span>
                 <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}</span>
             </div>
-            <button class="delete-btn" data-del-track-id="${track.id}" title="${I18N.t('deleteTrackConfirm')}" aria-label="${I18N.t('deleteTrackConfirm')}">${TRASH_ICON}</button>
+            ${isEditingUnlocked() ? `<button class="delete-btn" data-del-track-id="${track.id}" title="${I18N.t('deleteTrackConfirm')}" aria-label="${I18N.t('deleteTrackConfirm')}">${TRASH_ICON}</button>` : ''}
         </div>`;
     }).join('');
 
@@ -15343,7 +15345,7 @@ function updateRoutesListUI() {
                 <span class="line-item-type"><span class="line-item-swatch" style="background:${color}"></span>${ui('Line', 'Linija')} ${line.number}</span>
                 <span class="line-item-meta">${stationCount} ${ui('stations', 'stanica')} &middot; ${trainCount} ${ui('vehicles', 'vlak.')} ${depotName ? '&middot; ' + escapeHtml(depotName) : ''}</span>
             </div>
-            <button class="delete-btn" data-del-line-id="${line.id}" title="${I18N.t('deleteLineConfirm')}" aria-label="${I18N.t('deleteLineConfirm')}">${TRASH_ICON}</button>
+            ${isEditingUnlocked() ? `<button class="delete-btn" data-del-line-id="${line.id}" title="${I18N.t('deleteLineConfirm')}" aria-label="${I18N.t('deleteLineConfirm')}">${TRASH_ICON}</button>` : ''}
         </div>`;
     }).join('');
 
@@ -16091,6 +16093,10 @@ document.addEventListener('keydown', (e) => {
         }
         if (selectedObject) {
             deselectObject();
+            return;
+        }
+        if (editUnlocked) {
+            setEditUnlocked(false);
             return;
         }
         return;
@@ -16881,8 +16887,9 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         syncMapActionButtons();
 
         renderTrackLevelLegend();
-        syncExclusiveEditInteractivity();
-        if (typeof refreshRouteEditHandles === 'function') refreshRouteEditHandles();
+        // Existing saved projects open in read-only Browse mode until the user
+        // clicks ✎; an empty project opens with editing enabled.
+        setEditUnlocked(project.tracks.length === 0, { clearHistory: true });
         // Fit map to project bounds
         if (project.tracks.length > 0) {
             const allPoints = project.tracks.flatMap(t => t.latlngs);
@@ -16956,6 +16963,7 @@ const loadProjectId = urlParams.get('project');
 // the top leaderboard project (a landing demo), which would hijack "start a new
 // project here" back into someone else's project.
 const blankProjectRequested = !loadProjectId && urlParams.get('new') === '1';
+if (blankProjectRequested) setEditUnlocked(true, { clearHistory: true });
 const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === 'live-network';
 // Coordinates are the canonical opening view. `loc` is accepted once for old
 // links, then removed after the page's synchronous boot so legacy lazy-load

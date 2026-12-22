@@ -210,4 +210,45 @@ test.describe('contextual map-click editing', () => {
       return intersects(pillRect, sheetRect) || intersects(dotRect, sheetRect);
     })).toBe(false);
   });
+
+  test('pencil toggles Browse (read-only) vs Edit mode with no Gotovo button and no Electrification button', async ({ page }) => {
+    // Blank ?new=1 starts with Edit ON and no "done" (Gotovo) button.
+    expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
+    await expect(page.locator('#mapActionPanel')).toBeVisible();
+    await expect(barButton(page, 'done')).toHaveCount(0);
+
+    await drawRoute(page, [[0.34, 0.48], [0.68, 0.48]]);
+    // Track dialog has Ukloni (with trash icon) and NO Electrification button.
+    await clickRoute(page, 0, 0.5);
+    await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
+    await expect(sheet(page).locator('.sel-popup-btn-electrify')).toHaveCount(0);
+
+    // Toggle Edit OFF via the pencil button: read-only Browse mode.
+    await page.locator('#toggleMapActions').click();
+    expect(await page.evaluate(() => isEditingUnlocked())).toBe(false);
+    await expect(page.locator('#mapActionPanel')).toBeHidden();
+    await expect(page.locator('.vertex-handle')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+    await expect(sheet(page).locator('.sel-popup-btn-delete')).toHaveCount(0);
+    await expect(page.locator('[data-del-track-id]')).toHaveCount(0);
+
+    // Clicking bare map in Browse mode opens catchment dialog WITHOUT "+".
+    await page.keyboard.press('Escape');
+    await clickMap(page, 0.5, 0.65);
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track"]')).toHaveCount(0);
+
+    // Clicking the track in Browse mode inspects it WITHOUT Node|Station popup or Ukloni.
+    await clickRoute(page, 0, 0.5);
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+    await expect(sheet(page).locator('.sel-popup-btn-delete')).toHaveCount(0);
+
+    // Toggle Edit back ON via the pencil button: handles and Ukloni return.
+    await page.locator('#toggleMapActions').click();
+    expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
+    await expect(page.locator('#mapActionPanel')).toBeVisible();
+    await expect(page.locator('.vertex-handle')).toHaveCount(2);
+    await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
+  });
 });

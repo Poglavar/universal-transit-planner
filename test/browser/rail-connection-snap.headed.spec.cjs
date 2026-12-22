@@ -136,7 +136,7 @@ test('dragging a 1435 mm endpoint onto an existing railway connects it, and drag
   // Draw a 1435 mm track above the elevation dock and stay in edit mode.
   await drawRoute(page, [[0.28, 0.45], [0.48, 0.45]], { gauge: 'g1435', leaveEdit: false });
   await waitForSnapGeometryLoaded(page);
-  expect((await plannerState(page)).mode).toBe('edit');
+  expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
 
   // Drag the end handle onto the mocked M202 line.
   const endBefore = await nodeSpot(page, 0, 1);
