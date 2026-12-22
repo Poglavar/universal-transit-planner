@@ -33,7 +33,6 @@
     function historyActions(t, state) {
         return [
             historyAction(t, 'undo', 'workUndo', 'workUndoVerb', state.undoLabel, Boolean(state.canUndo), 'Ctrl/Cmd+Z', '↶'),
-            historyAction(t, 'redo', 'workRedo', 'workRedoVerb', state.redoLabel, Boolean(state.canRedo), 'Ctrl/Cmd+Shift+Z', '↷'),
         ];
     }
 

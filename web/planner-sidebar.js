@@ -17,6 +17,7 @@
     mute:'M11 5 6 9H3v6h3l5 4ZM16 10l5 5m0-5-5 5',
     layers:'m2 8 10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5',
     simulation:'M8 5a1 1 0 0 1 1.5-.9l11 7a1 1 0 0 1 0 1.8l-11 7A1 1 0 0 1 8 19Z',
+    pause:'M7 5h3.5v14H7ZM13.5 5H17v14h-3.5Z',
     doseg:'M12 21a9 9 0 1 1 9-9 9 9 0 0 1-9 9ZM12 17a5 5 0 1 1 5-5 5 5 0 0 1-5 5ZM12 11v2m-1-1h2',
     minus:'M5 12h14', plus:'M5 12h14M12 5v14',
     train:'M6 17h12a2 2 0 0 0 2-2V6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2ZM4 10h16M8 14h.1M16 14h.1M8 17l-3 4m11-4 3 4M12 3v7',
@@ -88,6 +89,16 @@
   const reach=group('doseg',ui('Catchment','Doseg'));
   const layers=group('layers',ui('Map layers','Slojevi karte'));
   const simulation=group('simulation',ui('Simulation','Simulacija'),!mobileSidebarMedia.matches);
+  const simSummaryIcon = groups.simulation.details.querySelector('summary .b-icon');
+  const simToggle = make('button', 'b-icon b-sim-toggle', icon(svg.pause));
+  simToggle.type = 'button';
+  simToggle.id = 'toggleSimPlayPause';
+  simSummaryIcon.replaceWith(simToggle);
+  simToggle.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    id('toggleTimeFlow').click();
+  });
   const railLabel=row('toggleReferenceRailProjects');
   const tramLabel=railLabel.cloneNode(true);
   tramLabel.htmlFor='toggleTramTracks';
@@ -99,17 +110,12 @@
   tramLabel.dataset.requiresCapability='referenceTransit';
   tramLabel.title=ui('OpenStreetMap tram tracks','Tramvajske pruge iz OpenStreetMapa');
   railLabel.title=ui('Reference tracks for maps, 3D views and connections','Postojeće pruge na karti i u 3D prikazu, uključujući spojeve s projektom');
-  const both=make('button','b-both');
-  both.type='button';
-  both.id='bothNetworks';
   const networks=make('div','b-networks','<strong>'+ui('Existing tracks','Postojeće pruge')+'</strong>');
-  networks.append(both);
   groups.doseg.details.hidden = !CAPABILITIES.routing;
   tramLabel.classList.toggle('capability-unavailable', !CAPABILITIES.referenceTransit);
   tramLabel.hidden = !CAPABILITIES.referenceTransit;
   tram.disabled = !CAPABILITIES.referenceTransit;
   networks.hidden = !CAPABILITIES.referenceTransit && !CAPABILITIES.referenceRail;
-  both.hidden = !CAPABILITIES.referenceTransit || !CAPABILITIES.referenceRail;
   const ref = id('toggleReferenceRailProjects');
   const heat = q('.heatmap-buttons');
   id('b-heat-mix').textContent=ui('Overlap','Preklapanje slojeva');
@@ -271,6 +277,20 @@
   reachGroup.details.addEventListener('toggle',renderReach);
   new MutationObserver(renderReach).observe(root,{attributes:true,attributeFilter:['class']});
   window.syncProjectReach=renderReach;
+  let reachHighlightTimer = null;
+  window.focusSidebarCatchmentSetting = () => {
+    if (reachGroup.details.hidden) return;
+    if (!sidebarOpen) setSidebarOpen(true);
+    reachGroup.details.open = true;
+    renderReach();
+    catchment.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    catchment.classList.remove('b-setting-highlight');
+    void catchment.offsetWidth;
+    catchment.classList.add('b-setting-highlight');
+    clearTimeout(reachHighlightTimer);
+    reachHighlightTimer = setTimeout(() => catchment.classList.remove('b-setting-highlight'), 1600);
+    walkSlider.focus({ preventScroll: true });
+  };
   const footer = id('saveSection');
   const actions=footer.querySelector('.save-actions');
   actions.append(id('discardChanges'),id('shareProject'),id('saveProject'));
@@ -284,8 +304,6 @@
   function sync() {
     objects.hidden=!CAPABILITIES.terrain || !project.tracks.length;
     const total = Number(tram.checked)+Number(ref.checked);
-    both.disabled=ref.disabled;
-    text(both,total===2 ? ui('Hide both','Sakrij obje') : ui('Show both','Prikaži obje'));
     const network=total===2 ? ui('Rail and tram','Vlak i tramvaj') : tram.checked ? ui('Tram tracks','Tramvaj') : ref.checked ? ui('Rail tracks','Željeznica') : '';
     const trackState=total===2?ui('Both networks','Obje mreže'):network;
     const activeLayers=[
@@ -299,6 +317,11 @@
     text(groups.layers.sub,(activeLayers.length>2 ? join(activeLayers.slice(0,2))+' +'+(activeLayers.length-2) : join(activeLayers)) || ui('No active layers','Bez aktivnih slojeva'));
     const multiplier=parseInt(id('simSpeedLabel').textContent,10);
     const flow=on('toggleTimeFlow');
+    simToggle.innerHTML = icon(flow ? svg.pause : svg.simulation);
+    simToggle.setAttribute('aria-pressed', String(flow));
+    const simToggleLabel = flow ? ui('Pause simulation', 'Pauziraj simulaciju') : ui('Resume simulation', 'Nastavi simulaciju');
+    simToggle.setAttribute('aria-label', simToggleLabel);
+    simToggle.title = simToggleLabel;
     const activeSim=join([simTram.checked && ui('Tram','Tramvaj'),simRail.checked && ui('Rail','Vlak')]);
     text(groups.simulation.sub,join([flow?ui('Running','U tijeku'):ui('Paused','Pauzirano'),multiplier+'×',activeSim]));
     text(speed.querySelector('output'),multiplier+'×');
@@ -330,11 +353,6 @@
     }
   };
   tram.onchange=()=>window.setTramTrackVisibility(tram.checked);
-  both.onclick=()=>{
-    const show = !(tram.checked && ref.checked);
-    window.setTramTrackVisibility(show);
-    if(ref.checked!==show && !ref.disabled) void toggleReferenceRailProjects({keepView:true});
-  };
   root.addEventListener('change',()=>queueMicrotask(sync));
   const observer = new MutationObserver(sync);
   for(const node of [list, id('simSpeedLabel'), grid,label, id('toggleReferenceRailProjectsText'),id('toggleTramStopsText'),id('toggleRailStationsText'),id('toggleTerrainMapText'),heat,id('loading')]){

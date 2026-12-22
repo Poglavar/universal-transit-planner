@@ -51,14 +51,15 @@ test('contextual controls are hidden until a mode is active', () => {
     assert.equal(idle.hint, undefined);
 });
 
-test('drawing offers inline gauge toggle, undo, redo, finish and cancel; finish needs two points', () => {
+test('drawing offers inline gauge toggle, undo, finish and cancel (no redo button); finish needs two points', () => {
     const empty = workBarModel({ mode: 'drawLine', gauge: 'g1435', draftPoints: 0 });
-    assert.deepEqual(ids(empty), ['gauge:g1000', 'gauge:g1435', 'undo', 'redo', 'finish', 'cancel']);
+    assert.deepEqual(ids(empty), ['gauge:g1000', 'gauge:g1435', 'undo', 'finish', 'cancel']);
     assert.equal(byId(empty, 'gauge:g1000').pressed, false);
     assert.equal(byId(empty, 'gauge:g1435').pressed, true);
     assert.equal(byId(empty, 'gauge:g1000').enabled, true);
     assert.equal(byId(empty, 'finish').enabled, false);
     assert.equal(byId(empty, 'undo').enabled, false);
+    assert.equal(byId(empty, 'redo'), undefined);
 
     const metre = workBarModel({ mode: 'drawLine', gauge: 'g1000', draftPoints: 1, canUndo: true });
     assert.equal(byId(metre, 'gauge:g1000').pressed, true);
@@ -66,9 +67,8 @@ test('drawing offers inline gauge toggle, undo, redo, finish and cancel; finish 
     assert.equal(byId(metre, 'finish').enabled, false);
     assert.equal(byId(metre, 'undo').enabled, true);
 
-    const two = workBarModel({ mode: 'drawLine', draftPoints: 2, canRedo: true });
+    const two = workBarModel({ mode: 'drawLine', draftPoints: 2 });
     assert.equal(byId(two, 'finish').enabled, true);
-    assert.equal(byId(two, 'redo').enabled, true);
 });
 
 test('extending an existing track locks the inline gauge toggle', () => {
@@ -82,7 +82,7 @@ test('extending an existing track locks the inline gauge toggle', () => {
 test('touch screens get the centre target and an add-point button while drawing', () => {
     const touch = workBarModel({ mode: 'drawLine', draftPoints: 1, centerTarget: true });
     assert.equal(touch.showCenterTarget, true);
-    assert.deepEqual(ids(touch), ['gauge:g1000', 'gauge:g1435', 'undo', 'redo', 'add-point', 'finish', 'cancel']);
+    assert.deepEqual(ids(touch), ['gauge:g1000', 'gauge:g1435', 'undo', 'add-point', 'finish', 'cancel']);
     assert.equal(byId(touch, 'add-point').variant, 'primary');
 
     const mouse = workBarModel({ mode: 'drawLine', draftPoints: 1, centerTarget: false });
@@ -90,15 +90,15 @@ test('touch screens get the centre target and an add-point button while drawing'
     assert.ok(!ids(mouse).includes('add-point'));
 });
 
-test('editing offers heights, undo, redo and done; a selected node adds its own actions', () => {
+test('editing offers heights, undo and done; a selected node adds its own actions', () => {
     const plain = workBarModel({ mode: 'edit', canUndo: true, heightsVisible: true });
-    assert.deepEqual(ids(plain), ['heights', 'undo', 'redo', 'done']);
+    assert.deepEqual(ids(plain), ['heights', 'undo', 'done']);
     assert.equal(byId(plain, 'heights').pressed, true);
     assert.equal(workBarModel({ mode: 'edit', heightsVisible: false }).actions[0].pressed, false);
     assert.equal(plain.showCenterTarget, false);
 
     const node = workBarModel({ mode: 'edit', selectedNode: { removable: true, movable: true, reason: '' } });
-    assert.deepEqual(ids(node), ['heights', 'undo', 'redo', 'remove-node', 'done']);
+    assert.deepEqual(ids(node), ['heights', 'undo', 'remove-node', 'done']);
     assert.equal(byId(node, 'remove-node').enabled, true);
 
     const junction = workBarModel({
@@ -109,7 +109,7 @@ test('editing offers heights, undo, redo and done; a selected node adds its own 
     assert.equal(byId(junction, 'remove-node').title, 'Čvor je spoj s drugom trasom.');
 
     const touchNode = workBarModel({ mode: 'edit', centerTarget: true, selectedNode: { removable: true, movable: true, reason: '' } });
-    assert.deepEqual(ids(touchNode), ['heights', 'undo', 'redo', 'move-node', 'remove-node', 'done']);
+    assert.deepEqual(ids(touchNode), ['heights', 'undo', 'move-node', 'remove-node', 'done']);
     assert.equal(touchNode.showCenterTarget, true);
 });
 
@@ -141,13 +141,14 @@ test('with the centre target on a route the add button says it joins and finishe
     assert.equal(byId(free, 'add-point').label, '＋ Dodaj točku');
 });
 
-test('undo and redo name the step they would take, only when they can take it', () => {
+test('undo names the step it would take, only when it can take it', () => {
     const model = workBarModel({
-        mode: 'edit', canUndo: true, canRedo: false, undoLabel: 'dodavanje čvora', redoLabel: 'nova trasa',
+        mode: 'edit', canUndo: true, undoLabel: 'dodavanje čvora',
     });
     assert.equal(byId(model, 'undo').ariaLabel, 'Poništi: dodavanje čvora');
     assert.equal(byId(model, 'undo').title, 'Poništi: dodavanje čvora (Ctrl/Cmd+Z)');
-    assert.equal(byId(model, 'redo').ariaLabel, 'Ponovi');
+    const disabled = workBarModel({ mode: 'edit', canUndo: false, undoLabel: 'dodavanje čvora' });
+    assert.equal(byId(disabled, 'undo').ariaLabel, 'Poništi');
 });
 
 test('station placement has one way out', () => {

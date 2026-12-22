@@ -644,26 +644,12 @@ function stationParcelMarkup(station) {
 function updateStationParcelRows() {
     if (!infoModal.classList.contains('hidden')) updateParcelHelp();
     const host = selectionSheet.querySelector('.sel-station-parcels');
-    if (!host || selectedObject?.type !== 'station' || selectionSheetCollapsed) return;
+    if (!host || selectedObject?.type !== 'station') return;
     window.__domPatch.patchChildren(host, stationParcelMarkup(selectedObject.ref));
 }
 const railConnectionChoiceModal = document.getElementById('railConnectionChoiceModal');
 const railConnectionChoices = document.getElementById('railConnectionChoices');
-// Collapsed state: the sheet shrinks to a corner chip so the map and the
-// elevation strip stay usable while the object remains selected. A NEW
-// selection always re-expands. Created here (before any setMode/boot call
-// path can reach updateSelectionSheetChip) to keep the const out of TDZ.
-let selectionSheetCollapsed = false;
 let lastSelectionSheetKey = null;
-const selectionSheetChip = document.createElement('button');
-selectionSheetChip.type = 'button';
-selectionSheetChip.className = 'selection-sheet-chip hidden';
-selectionSheetChip.setAttribute('aria-label', 'Otvori panel odabira');
-document.body.appendChild(selectionSheetChip);
-selectionSheetChip.onclick = () => {
-    selectionSheetCollapsed = false;
-    renderSelectionSheet();
-};
 const mapContainer = map.getContainer();
 
 function isStation3DMapSuspended() {
@@ -3937,10 +3923,6 @@ function openCivilObjectsPanel() {
     // discard a track being drawn — so a draft in progress keeps them open. A
     // read-only list must not throw away work to make room for itself.
     if (mapActionsOpen && currentMode === 'explore' && !trackElectrificationEditor) setMapActionsOpen(false);
-    if (selectedObject && currentMode !== 'edit' && !selectionSheetCollapsed) {
-        selectionSheetCollapsed = true;
-        renderSelectionSheet();
-    }
     renderCivilObjectsPanel();
     panel.classList.remove('hidden');
     document.body.classList.add('objects-panel-open');
@@ -5086,7 +5068,7 @@ function setMode(mode) {
     // The red problem outlines belong to edit mode; left on the map they would
     // catch clicks meant for drawing.
     if (previousMode === 'edit') refreshTrackProblemOutlines();
-    updateSelectionSheetChip();
+    syncMapActionButtons();
     mapContainer.classList.toggle('edit-mode', mode === 'edit');
     mapContainer.classList.toggle('draw-mode', mode === 'drawLine');
     lineControlsDiv.classList.add('hidden');
@@ -10801,7 +10783,6 @@ function startTrackElectrificationEditor(track) {
         layers: [],
     };
     mapContainer.classList.add('track-electrification-edit-mode');
-    selectionSheetCollapsed = false;
     rebuildTrackElectrificationEditorLayers();
     renderSelectionSheet();
     refreshWorkBar();
@@ -10937,11 +10918,6 @@ function buildSelectionHTML(type, ref) {
             }
         }
 
-        const walkTimeOptions = [0, 5, 10, 15, 20];
-        const walkPickerHTML = walkTimeOptions.map(v =>
-            `<label class="sel-walk-option"><input type="radio" name="selWalkTime" value="${v}"${v === station.walkMinutes ? ' checked' : ''}><span>${v === 0 ? 'isklj.' : v + ' min'}</span></label>`
-        ).join('');
-
         // A station drawn before the straight-alignment rule (or one whose route
         // was bent around it) still renders its box through the tunnel wall.
         // Say so where the user is already looking, with the numbers — and name
@@ -10992,8 +10968,7 @@ function buildSelectionHTML(type, ref) {
         catchmentHTML = `
             <details class="sel-catchment-group sel-popup-details" ${catchmentOpen ? 'open' : ''}>
                 <summary>${ui('Catchment stats', 'Statistika pješačkog dosega')}</summary>
-                <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><span class="sel-value sel-walk-value" role="button" tabindex="0">${station.walkMinutes} min ▾</span></div>
-                <div class="sel-walk-picker hidden">${walkPickerHTML}</div>
+                <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${station.walkMinutes > 0 ? `${station.walkMinutes} min` : ui('Off', 'Isključeno')}</button></div>
                 <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${formatNumber(station.catchmentPopulation)}</span></div>
                 <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${formatNumber(station.catchmentJobs)}</span></div>
                 ${stationParcels && station.walkMinutes > 0
@@ -11042,14 +11017,12 @@ function buildSelectionHTML(type, ref) {
 
     const editableClass = isEditable ? ' is-editable' : '';
     const editableAttrs = isEditable ? ' role="button" tabindex="0" title="Kliknite za promjenu imena stanice"' : '';
-    // The shared popup header (transit.css, "Popup chrome"): the title, then
-    // – (minimise to the corner chip) and ×.
+    // The shared popup header (transit.css, "Popup chrome"): the title and ×.
     return `<div class="sel-popup-inner">
         <div class="popup-header">
             <div class="popup-title sel-popup-title${editableClass}"${editableAttrs}>${escapeHtml(titleText)}</div>
             ${isEditable ? '<input class="popup-title sel-popup-title-input hidden" type="text" maxlength="120">' : ''}
             <div class="popup-controls">
-                <button class="popup-icon-btn popup-minimize" type="button" aria-label="${I18N.t('panelMinimize')}" title="${I18N.t('panelMinimize')}">–</button>
                 <button class="popup-icon-btn popup-close" type="button" aria-label="${I18N.t('panelClose')}" title="${I18N.t('panelClose')}">×</button>
             </div>
         </div>
@@ -11244,11 +11217,10 @@ function attachSelectionHandlers(root) {
                 deselectObject();
                 startLineBuildingMode(station);
             }
+        } else if (btn.classList.contains('sel-walk-link')) {
+            window.focusSidebarCatchmentSetting?.();
         } else if (btn.classList.contains('popup-close')) {
             deselectObject();
-        } else if (btn.classList.contains('popup-minimize')) {
-            selectionSheetCollapsed = true;
-            renderSelectionSheet();
         }
     }, listenerOptions);
 
@@ -11273,33 +11245,13 @@ function attachSelectionHandlers(root) {
 
     const catchment = root.querySelector('.sel-catchment-group');
     catchment?.addEventListener('toggle', () => {
-        if (!catchment.isConnected || selectedObject?.type !== 'station' || selectionSheetCollapsed) return;
+        if (!catchment.isConnected || selectedObject?.type !== 'station') return;
         catchmentOpen = catchment.open;
         if (!stationParcels) return;
         const station = selectedObject.ref;
         stationParcels.select(catchmentOpen && station.walkMinutes > 0 ? station.catchmentPolygon : null);
         if (catchmentOpen) updateStationParcelRows();
     }, listenerOptions);
-
-    // Walk-time toggle and picker for station catchment
-    const walkToggle = root.querySelector('.sel-walk-value');
-    const walkPicker = root.querySelector('.sel-walk-picker');
-    if (walkToggle && walkPicker) {
-        walkToggle.addEventListener('click', () => {
-            walkPicker.classList.toggle('hidden');
-        }, listenerOptions);
-        walkPicker.addEventListener('change', async (e) => {
-            const radio = e.target.closest('input[name="selWalkTime"]');
-            if (!radio || !selectedObject || selectedObject.type !== 'station') return;
-            const station = selectedObject.ref;
-            const newWalk = Number(radio.value);
-            walkToggle.textContent = `${newWalk} min ▾`;
-            // Sync the global walk-time control in the sidebar
-            syncWalkTimeControls(newWalk, { persist: true });
-            // Recalculate all stations, prioritising the selected one for instant feedback
-            await recalculatePlacedStationsForCurrentWalkTime(station.id);
-        }, listenerOptions);
-    }
 
     // The track elevation graph lives in the map-docked strip now
     // (updateElevationDock, called from renderSelectionSheet), not the sheet.
@@ -11331,50 +11283,32 @@ function refreshSelectedTrainPopup(train, line) {
     `;
 }
 
-function updateSelectionSheetChip() {
-    const show = selectionSheetCollapsed && !!selectedObject && currentMode !== 'edit';
-    selectionSheetChip.classList.toggle('hidden', !show);
-    if (show) {
-        // Icon-only chip; the selection's name lives in the accessible label.
-        selectionSheetChip.textContent = 'ⓘ';
-        selectionSheetChip.setAttribute(
-            'aria-label',
-            `Otvori panel: ${selectionSheet.dataset.chipTitle || 'odabir'}`,
-        );
-        selectionSheetChip.title = selectionSheet.dataset.chipTitle || '';
-    }
-    syncMapActionButtons();
-}
-
 function renderSelectionSheet() {
     if (currentMode === 'edit' || !selectedObject) {
         if (stationParcels) stationParcels.select(null);
         selectionSheet.classList.add('hidden');
         selectionSheet.innerHTML = '';
-        updateSelectionSheetChip();
+        syncMapActionButtons();
         updateElevationDock();
         return;
     }
     const selectionKey = `${selectedObject.type}:${selectedObject.ref?.id ?? ''}`;
     if (selectionKey !== lastSelectionSheetKey) {
         lastSelectionSheetKey = selectionKey;
-        selectionSheetCollapsed = false;
         catchmentOpen = true;
     }
     if (stationParcels) {
-        const station = catchmentOpen && !selectionSheetCollapsed && selectedObject.type === 'station' ? selectedObject.ref : null;
+        const station = catchmentOpen && selectedObject.type === 'station' ? selectedObject.ref : null;
         stationParcels.select(station?.walkMinutes > 0 ? station.catchmentPolygon : null);
     }
     // Only what changed is replaced: the panel is drawn again whenever the
     // selected route's data arrives, and a whole new panel swallowed a click on
-    // its – or × made at that moment.
+    // its × made at that moment.
     window.__domPatch.patchChildren(selectionSheet, buildSelectionHTML(selectedObject.type, selectedObject.ref));
-    const titleEl = selectionSheet.querySelector('.sel-popup-title, h3, strong');
-    selectionSheet.dataset.chipTitle = (titleEl?.textContent || '').trim() || 'ⓘ Info';
-    selectionSheet.classList.toggle('hidden', selectionSheetCollapsed);
+    selectionSheet.classList.remove('hidden');
     selectionSheet.setAttribute('aria-label', 'Odabrani objekt');
     attachSelectionHandlers(selectionSheet);
-    updateSelectionSheetChip();
+    syncMapActionButtons();
     updateElevationDock();
 }
 
@@ -11386,7 +11320,7 @@ function closeSelectionDisplay() {
     if (currentMode === 'edit') return;
     selectionSheet.classList.add('hidden');
     selectionSheet.innerHTML = '';
-    updateSelectionSheetChip();
+    syncMapActionButtons();
     updateElevationDock();
 }
 
@@ -11446,7 +11380,7 @@ function deselectObject({ keepMode = false } = {}) {
     syncExclusiveEditInteractivity();
     selectionSheet.classList.add('hidden');
     selectionSheet.innerHTML = '';
-    updateSelectionSheetChip();
+    syncMapActionButtons();
     updateElevationDock();
 }
 

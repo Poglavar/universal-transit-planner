@@ -152,17 +152,17 @@ test.describe('new route: drawing', () => {
     expect(await page.evaluate(() => currentMode)).toBe('edit');
   });
 
-  test('"↶ Poništi" and "↷ Ponovi" in the work bar step points back and forth', async ({ page }) => {
+  test('"↶ Poništi" in the work bar steps points back and redo button is removed', async ({ page }) => {
     await startRoute(page);
     await expect(barButton(page, 'undo')).toBeDisabled();
+    await expect(barButton(page, 'redo')).toHaveCount(0);
     await clickMap(page, 0.2, 0.5);
     await clickMap(page, 0.35, 0.54);
     await clickMap(page, 0.5, 0.5);
     await barButton(page, 'undo').click();
     await barButton(page, 'undo').click();
     const afterUndo = await page.evaluate(() => currentLinePoints.length);
-    await expect(barButton(page, 'redo')).toBeEnabled();
-    await barButton(page, 'redo').click();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     const afterRedo = await page.evaluate(() => currentLinePoints.length);
     expect({ afterUndo, afterRedo }).toEqual({ afterUndo: 1, afterRedo: 2 });
   });
@@ -285,7 +285,7 @@ test.describe('joining routes', () => {
       .toEqual({ mode: 'edit', selected: null, tracks: 3 });
     await barButton(page, 'undo').click();
     expect((await plannerState(page)).tracks.length).toBe(1);
-    await barButton(page, 'redo').click();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     expect((await plannerState(page)).tracks.length).toBe(3);
   });
 
@@ -660,9 +660,9 @@ test.describe('height profile', () => {
     expect(await anyPinned(page)).toBe(true);
     await barButton(page, 'undo').click();
     await expect.poll(() => anyPinned(page)).toBe(false);
-    await barButton(page, 'redo').click();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     await expect.poll(() => anyPinned(page)).toBe(true);
-    await barButton(page, 'redo').click();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     expect((await plannerState(page)).tracks[0].nodes).toBe(3);
   });
 
@@ -1028,18 +1028,15 @@ test.describe('popups and removal', () => {
     expect(await close.evaluate(button => button.isConnected)).toBe(true);
   });
 
-  test('the route panel has – and × at the top right, and no "Zatvori" among its actions', async ({ page }) => {
+  test('the route panel has only × at the top right, no minimise chip, and no "Zatvori" among its actions', async ({ page }) => {
     await drawRoute(page);
     await clickRoute(page, 0, 0.3);
     const panel = sheet(page);
     await expect(panel).toBeVisible();
     await expectCloseTopRight(panel);
+    await expect(panel.locator('.popup-minimize')).toHaveCount(0);
+    await expect(page.locator('.selection-sheet-chip')).toHaveCount(0);
     await expect(panel.locator('.sel-popup-actions button', { hasText: 'Zatvori' })).toHaveCount(0);
-    // – minimises it to the corner chip, which brings it back.
-    await panel.locator('.popup-minimize').click();
-    await expect(panel).toBeHidden();
-    await page.locator('.selection-sheet-chip').click();
-    await expect(panel).toBeVisible();
     // × closes it, as Esc does.
     await panel.locator('.popup-close').click();
     await expect(panel).toBeHidden();
@@ -1050,12 +1047,12 @@ test.describe('popups and removal', () => {
     await expect(panel).toBeHidden();
   });
 
-  test('a route\'s actions sit two by two, and only "Ukloni" is red', async ({ page }) => {
+  test('a route\'s actions sit two by two with electrification below, and only "Ukloni" is red', async ({ page }) => {
     await drawRoute(page);
     await clickRoute(page, 0, 0.3);
-    const order = ['sel-popup-btn-edit-track', 'sel-popup-btn-delete', 'sel-popup-btn-extend', 'sel-popup-btn-extend'];
+    const order = ['sel-popup-btn-edit-track', 'sel-popup-btn-delete', 'sel-popup-btn-extend', 'sel-popup-btn-extend', 'sel-popup-btn-electrify'];
     const buttons = sheet(page).locator('.sel-popup-actions button');
-    await expect(buttons).toHaveCount(4);
+    await expect(buttons).toHaveCount(5);
     const facts = await buttons.evaluateAll(list => list.map((button) => {
       const box = button.getBoundingClientRect();
       const style = getComputedStyle(button);
@@ -1402,8 +1399,8 @@ test.describe('at 300 px wide', () => {
     await barButton(page, 'undo').click();
     await barButton(page, 'undo').click();
     expect({ node: await node(), platform: await platform() }).toEqual(start);
-    await barButton(page, 'redo').click();
-    await barButton(page, 'redo').click();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
     expect({ node: await node(), platform: await platform() }).toEqual({ node: movedNode, platform: raisedPlatform });
 
     await expect(page.locator('#mapActionPanel')).toBeVisible();

@@ -83,8 +83,10 @@ test('legend starts open and switching modes respects a collapsed key', async ({
   const scale = page.locator('.leaflet-control-scale');
   const top = (await toggle.boundingBox()).y;
   const rows = await key.boundingBox();
+  const legendBox = await legend.boundingBox();
+  const scaleBox = await scale.boundingBox();
   expect(rows.y + rows.height).toBeLessThanOrEqual(top);
-  expect(top + (await toggle.boundingBox()).height).toBeLessThan((await scale.boundingBox()).y);
+  expect(scaleBox.x).toBeGreaterThanOrEqual(legendBox.x + legendBox.width);
   await toggle.click();
   await expect(key).toBeHidden();
   expect((await toggle.boundingBox()).y).toBe(top);
@@ -123,6 +125,27 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await expect(sheet).toContainText('Trasa 1 (1000 mm, površina)');
   await expect(sheet).toContainText('5,0 mil. EUR');
   await expect(sheet).not.toContainText(/Stations|Track 1|Metre gauge|surface/);
+  await expect(sheet.locator('.popup-minimize')).toHaveCount(0);
+  await expect(sheet.locator('.sel-walk-picker')).toHaveCount(0);
+  // Clicking the walking time in the station dialog opens the sidebar's Catchment section and highlights it.
+  await page.locator('#toggleControls').click();
+  await expect(page.locator('#controls')).toHaveClass(/collapsed/);
+  await sheet.locator('.sel-walk-link').click();
+  await expect(page.locator('#controls')).not.toHaveClass(/collapsed/);
+  await expect(page.locator('#group-doseg')).toHaveJSProperty('open', true);
+  await expect(page.locator('#catchmentControls')).toHaveClass(/b-setting-highlight/);
+  // Sidebar starts full height, has no "Sakrij obje"/"Prikaži obje", and simulation play/pause icon toggles without expanding.
+  const controlsHeight = (await page.locator('#controls').boundingBox()).height;
+  expect(controlsHeight).toBeGreaterThanOrEqual(750);
+  await expect(page.locator('#bothNetworks')).toHaveCount(0);
+  await page.locator('#group-simulation summary').click();
+  await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
+  await page.locator('#toggleSimPlayPause').click();
+  await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
+  await expect(page.locator('#toggleTimeFlow')).not.toBeChecked();
+  await page.locator('#toggleSimPlayPause').click();
+  await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
+  await expect(page.locator('#toggleTimeFlow')).toBeChecked();
   const parcels = sheet.locator('.sel-station-parcels');
   await expect(parcels).toContainText('Suvlasnika12');
   await expect(parcels).toContainText('Ukupno parcela15');
@@ -147,6 +170,20 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await page.locator('#openInfoModal').click();
   await expect(page.locator('#parcelHelp')).toContainText('Poznato vlasništvo za 15 / 15 parcela.');
   await expect(page.locator('#parcelHelp')).toContainText('Kako se računaju parcele');
+  await page.locator('#closeInfoModal').click();
+  // Closing the station dialog leaves the revenue HUD centred over the visible map (left of the open sidebar).
+  await sheet.locator('.popup-close').click();
+  await expect(sheet).toBeHidden();
+  await page.evaluate(() => {
+    const hud = document.getElementById('revenueHud');
+    hud.textContent = '💰 334 EUR';
+    hud.classList.remove('hidden');
+  });
+  const [hudBox, sidebarBox] = await Promise.all([
+    page.locator('#revenueHud').boundingBox(),
+    page.locator('#controls').boundingBox(),
+  ]);
+  expect(Math.abs((hudBox.x + hudBox.width / 2) - sidebarBox.x / 2)).toBeLessThan(15);
 });
 
 test('shared prices reopen without changing the saved project or local prices', async ({ page }) => {

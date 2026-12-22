@@ -1955,39 +1955,21 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     }
     .sel-catchment-group > summary { line-height: 28px; }
 }
-.sel-walk-value {
-    cursor: pointer;
-    color: #2563eb;
-    user-select: none;
-}
-.sel-walk-value:hover { text-decoration: underline; }
-.sel-walk-picker {
-    display: flex;
-    gap: 2px;
-    padding: 4px 0 2px;
-}
-.sel-walk-picker.hidden { display: none; }
-.sel-walk-option {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    cursor: pointer;
-    font-size: 0.75rem;
-    color: #475569;
-    flex: 1;
-    text-align: center;
-}
-.sel-walk-option input {
-    width: 16px;
-    height: 16px;
+.sel-walk-link {
+    width: auto;
     margin: 0;
-    accent-color: #166534;
-}
-.sel-walk-option input:checked + span {
-    color: #166534;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #2563eb;
+    font: inherit;
     font-weight: 700;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 2px;
 }
+.sel-walk-link:hover { color: #1d4ed8; background: transparent; text-decoration-style: solid; }
 .sel-popup-actions { display: flex; gap: 6px; margin-top: 8px; }
 .sel-popup-btn {
     flex: 1; font-size: 0.82em; padding: 5px 8px;
@@ -2039,29 +2021,6 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     transition: top 0.18s ease;
 }
 #selectionSheet:not(.hidden) { display: block; }
-/* The minimised sheet (its header's –): a corner chip, so the map and the
-   elevation strip stay usable while something is selected. */
-.selection-sheet-chip {
-    position: fixed;
-    /* Share one horizontal toolbar row with the 📝 edit control. */
-    top: calc(var(--visual-viewport-top) + 11px);
-    left: 154px;
-    z-index: 2050;
-    width: 42px;
-    height: 42px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 2px solid #007bff;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.95);
-    color: #007bff;
-    font: 600 19px/1 system-ui, sans-serif;
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
-    cursor: pointer;
-}
-.selection-sheet-chip.hidden { display: none; }
 #selectionSheet .sel-popup-inner {
     padding: 16px 20px calc(16px + env(safe-area-inset-bottom));
 }
@@ -2680,13 +2639,14 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     transition: box-shadow 2s linear;
     pointer-events: none;
 }
-/* Revenue floats independently at the top centre and stays absent until earned. */
+/* Revenue floats independently at the top centre of the visible map and stays absent until earned. */
 .time-clock-revenue-hud {
     position: fixed;
     top: 10px;
     left: 50%;
     z-index: 1100;
     transform: translateX(-50%);
+    transition: left 0.25s ease;
     padding: 6px 10px;
     border: 1px solid rgba(148, 163, 184, 0.35);
     border-radius: 8px;
@@ -2890,10 +2850,6 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     /* A phone's menu and the structures sheet cover the map controls. */
     body.sidebar-open .track-level-legend,
     body.objects-panel-open .track-level-legend { display: none; }
-    .selection-sheet-chip {
-        top: calc(var(--visual-viewport-top) + 11px + env(safe-area-inset-top, 0px));
-        left: calc(172px + env(safe-area-inset-left, 0px));
-    }
     /* Touch targets */
     .walk-time-option { padding: 8px 4px; margin: -8px -4px; }
     .walk-time-option input { width: 22px; height: 22px; }
@@ -3095,8 +3051,7 @@ body.objects-panel-open.sidebar-open .elevation-dock {
 @media (max-width: 768px) {
     :root { --objects-panel-width: calc(100vw - 64px - env(safe-area-inset-left, 0px)); }
     body.objects-panel-open .map-action-toolbar,
-    body.objects-panel-open .sim-panel,
-    body.objects-panel-open .selection-sheet-chip { display: none; }
+    body.objects-panel-open .sim-panel { display: none; }
     body.objects-panel-open .elevation-dock { right: 8px; }
 }
 
@@ -3183,11 +3138,19 @@ body.objects-panel-open.sidebar-open .elevation-dock {
    clicked whenever a track was selected. The corner now rides on top of the
    strip, so the scale and the legend are readable in every state. */
 .leaflet-bottom.leaflet-left {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 8px;
     margin-bottom: var(--elevation-dock-height, 0px);
     transition: margin-bottom 0.15s ease;
 }
+.leaflet-bottom.leaflet-left .leaflet-control {
+    float: none;
+    clear: none;
+}
 .leaflet-control-scale {
-    margin: 0 0 8px 10px !important;
+    margin: 0 0 10px 0 !important;
 }
 .leaflet-control-scale-line {
     /* Transparent, so the bar reads as part of the map rather than a card laid
