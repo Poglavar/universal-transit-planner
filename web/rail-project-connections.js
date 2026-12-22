@@ -121,22 +121,55 @@
         return url.toString();
     }
 
+    function hasPendingIntent(intents, sourceTrackId, sourceEndpoint) {
+        return (intents || []).some(intent => (
+            intent.sourceTrackId === sourceTrackId
+            && intent.sourceEndpoint === sourceEndpoint
+        ));
+    }
+
+    function removePendingIntent(intents, sourceTrackId, sourceEndpoint) {
+        return (intents || []).filter(intent => !(
+            intent.sourceTrackId === sourceTrackId
+            && intent.sourceEndpoint === sourceEndpoint
+        ));
+    }
+
     function upsertPendingIntent(intents, nextIntent) {
         return [
-            ...(intents || []).filter(intent => !(
-                intent.sourceTrackId === nextIntent.sourceTrackId
-                && intent.sourceEndpoint === nextIntent.sourceEndpoint
-            )),
+            ...removePendingIntent(intents, nextIntent.sourceTrackId, nextIntent.sourceEndpoint),
             nextIntent,
         ];
+    }
+
+    function referenceSnapTargetName(snap) {
+        if (!snap || typeof snap !== 'object') return null;
+        for (const candidate of [snap.ref, snap.name, snap.projectName]) {
+            if (typeof candidate === 'string' && candidate.trim()) return candidate.trim();
+        }
+        return null;
+    }
+
+    function formatReferenceSnapLabel(snap, t = null) {
+        const target = referenceSnapTargetName(snap);
+        if (typeof t === 'function') {
+            return target
+                ? t('snapConnectToRailNamed', { target })
+                : t('snapConnectToRail');
+        }
+        return target ? `Connect to ${target}` : 'Connect to existing railway';
     }
 
     return {
         buildCabHandoffUrl,
         chooseContinuingDirection,
         connectionChoices,
+        formatReferenceSnapLabel,
+        hasPendingIntent,
         nearestReferenceSnap,
         nearestPointOnSegment,
+        referenceSnapTargetName,
+        removePendingIntent,
         upsertPendingIntent,
     };
 });

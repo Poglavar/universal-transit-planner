@@ -193,10 +193,10 @@ test('the planner loads the work bar model before its view, and both before tran
 });
 
 test('tool buttons: choosing a gauge leaves only the choice, shown pressed', () => {
-    const model = toolButtonsModel({ canEdit: true, mode: 'explore', picking: true, hasTracks: true, hasSelectedTrack: true, referenceRailAvailable: true });
+    const model = toolButtonsModel({ canEdit: true, mode: 'explore', picking: true, hasTracks: true, hasSelectedTrack: true });
     assert.equal(model.track.active, true);
     assert.equal(model.track.enabled, true);
-    for (const name of ['station', 'routeEdit', 'electrification', 'reference']) {
+    for (const name of ['station', 'routeEdit', 'electrification']) {
         assert.equal(model[name].enabled, false, name);
         assert.match(model[name].title, /širinu kolosijeka/);
     }
@@ -216,14 +216,13 @@ test('tool buttons: the task under way keeps its name and is pressed, never a se
         const labels = Object.values(model).map(tool => tool.label).filter(Boolean);
         assert.deepEqual(labels.filter(label => /Završi|Gotovo|Odustani/.test(label)), [], state.mode);
     }
-    const drawing = toolButtonsModel({ canEdit: true, mode: 'drawLine', hasTracks: true, referenceRailAvailable: true });
+    const drawing = toolButtonsModel({ canEdit: true, mode: 'drawLine', hasTracks: true });
     assert.deepEqual([drawing.track.label, drawing.track.active], ['＋ Nova trasa', true]);
     // The other tools end the drawing (asking first), so they stay usable.
     assert.equal(drawing.station.enabled, true);
     assert.equal(drawing.routeEdit.enabled, true);
     assert.equal(drawing.electrification.enabled, false, 'needs a selected route');
-    assert.equal(drawing.reference.enabled, true);
-    assert.match(drawing.reference.title, /podlogu za spajanje/, 'a usable button keeps its hint');
+    assert.equal(drawing.reference, undefined);
     const electrifying = toolButtonsModel({ canEdit: true, mode: 'explore', hasTracks: true, electrificationActive: true });
     assert.deepEqual([electrifying.electrification.label, electrifying.electrification.active], ['⚡ Elektrifikacija', true]);
 });
@@ -246,8 +245,8 @@ test('tool buttons: stations and network editing need a route', () => {
 });
 
 test('tool buttons: a project that cannot be edited disables them all', () => {
-    const model = toolButtonsModel({ canEdit: false, mode: 'explore', hasTracks: true, hasSelectedTrack: true, referenceRailAvailable: true });
-    for (const name of ['track', 'station', 'routeEdit', 'electrification', 'reference']) {
+    const model = toolButtonsModel({ canEdit: false, mode: 'explore', hasTracks: true, hasSelectedTrack: true });
+    for (const name of ['track', 'station', 'routeEdit', 'electrification']) {
         assert.equal(model[name].enabled, false, name);
     }
 });

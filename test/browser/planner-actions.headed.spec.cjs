@@ -12,7 +12,6 @@ const TOOLS = {
   station: '#toggleStationPlacement',
   edit: '#toggleRouteEditing',
   electrification: '#toggleElectrificationEditing',
-  reference: '#toggleReferenceConnection',
 };
 
 test.beforeEach(async ({ page }) => {
@@ -87,7 +86,7 @@ test.describe('new route: gauge choice', () => {
     await expect(page.locator('#mapGaugePicker')).toBeVisible();
     await expect(page.locator('#gaugePickScrim')).toBeVisible();
     await expect(page.locator(TOOLS.route)).toHaveAttribute('aria-pressed', 'true');
-    for (const id of [TOOLS.station, TOOLS.edit, TOOLS.electrification, TOOLS.reference]) {
+    for (const id of [TOOLS.station, TOOLS.edit, TOOLS.electrification]) {
       await expect(page.locator(id)).toBeDisabled();
     }
     await expect(page.locator('#mapGaugePicker [data-gauge="g1000"]')).toBeFocused();

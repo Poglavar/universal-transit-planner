@@ -1176,6 +1176,20 @@ body.gauge-picking .map-action-toolbar { z-index: 4003; }
 .snap-marker-transfer { width: 18px; height: 18px; background: #f59f00; border: 2px solid white; box-shadow: 0 0 8px rgba(245,159,0,0.6); }
 .snap-marker-junction { width: 18px; height: 18px; background: #6b7280; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 8px rgba(107,114,128,0.7); }
 .snap-marker-external { width: 18px; height: 18px; background: #7c3aed; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 8px rgba(124,58,237,0.75); }
+.leaflet-tooltip.snap-marker-external-tooltip {
+    background: #5b21b6;
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(91, 33, 182, 0.35);
+    pointer-events: none;
+}
+.leaflet-tooltip.snap-marker-external-tooltip::before { border-top-color: #5b21b6; border-bottom-color: #5b21b6; }
 
 .rail-connection-choice { max-width: 440px; }
 #railConnectionChoiceModal { z-index: 4300; }

@@ -32,9 +32,9 @@ for (const language of ['en', 'hr']) {
         const context = vm.createContext({
             window, I18N: i18n(language), projectLifecyclePolicy: () => ({ canEdit: true }),
             currentMode: 'explore', routeGaugePickerOpen: false, project: { tracks: [{}] }, selectedObject: null,
-            trackElectrificationEditor: null, locationSupportsReferenceRail: () => false, referenceConnectionMode: false,
+            trackElectrificationEditor: null,
             toggleTrackDrawingBtn: buttons[0], toggleStationPlacementBtn: buttons[1], toggleRouteEditingBtn: buttons[2],
-            toggleElectrificationEditingBtn: null, toggleReferenceConnectionBtn: null,
+            toggleElectrificationEditingBtn: null,
         });
         vm.runInContext(body('syncMapActionButtons()', 'setMode('), context);
         for (const mode of ['explore', 'drawLine', 'placeStation', 'edit', 'explore']) {

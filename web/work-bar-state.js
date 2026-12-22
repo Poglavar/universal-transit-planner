@@ -174,7 +174,6 @@
         const {
             canEdit = false, mode = 'explore', picking = false, hasTracks = false,
             hasSelectedTrack = false, electrificationActive = false,
-            referenceRailAvailable = false,
         } = state;
         const why = (reasons) => reasons.find(([applies]) => applies)?.[1] || '';
         // A usable button keeps its hint as the title; an unusable one says why.
@@ -207,11 +206,7 @@
             active: electrificationActive,
         }, [locked, pickingReason,
             [!electrificationActive && !hasSelectedTrack, t('toolReasonSelectTrack')]]);
-        const reference = button({ active: false, hint: t('toolReferenceHint') }, [
-            locked, pickingReason,
-            [!referenceRailAvailable, t('toolReasonNoReferenceRail')],
-        ]);
-        return { track, station, routeEdit, electrification, reference };
+        return { track, station, routeEdit, electrification };
     }
 
     // Esc while drawing never throws work away on its own. The first press

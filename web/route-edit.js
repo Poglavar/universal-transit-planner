@@ -1814,11 +1814,14 @@ function showTrackVertexHandles(track, { append = false } = {}) {
             clearPreviewStationDistances();
         });
 
-        handle.on('drag', () => {
+        handle.on('drag', (e) => {
             let pos = handle.getLatLng();
             const isEndpoint = index === 0 || index === lastIndex;
-            const referenceSnap = isEndpoint
-                ? snapPointToReferenceRail(pos, track.gauge)
+            const canSnapEndpoint = isEndpoint && !(vertexDragOriginalState?.junctionPartners?.length > 0);
+            const referenceSnap = canSnapEndpoint
+                ? snapPointToReferenceRail(pos, track.gauge, 30, {
+                    bypassSnap: Boolean(e?.originalEvent?.shiftKey),
+                })
                 : null;
             if (referenceSnap) {
                 vertexDragReferenceSnap = referenceSnap;
@@ -1833,6 +1836,10 @@ function showTrackVertexHandles(track, { append = false } = {}) {
                 } else {
                     vertexDragReferenceSnapMarker.setLatLng(pos);
                 }
+                syncExternalRailSnapTooltip(vertexDragReferenceSnapMarker, referenceSnap, {
+                    direction: 'bottom',
+                    offset: [0, 14],
+                });
             } else {
                 clearVertexDragReferenceSnap();
             }
@@ -1847,6 +1854,7 @@ function showTrackVertexHandles(track, { append = false } = {}) {
 
         handle.on('dragend', () => {
             draggingVertex = false;
+            const isEndpoint = index === 0 || index === lastIndex;
             const referenceSnap = vertexDragReferenceSnap;
             clearVertexDragReferenceSnap();
             clearVertexDragLegalityPreview();
@@ -1859,18 +1867,23 @@ function showTrackVertexHandles(track, { append = false } = {}) {
                 refreshRouteEditHandles();
                 return;
             }
-            if (referenceSnap) {
+            let disconnectedReference = false;
+            if (isEndpoint) {
                 const endpoint = index === 0 ? 'start' : 'end';
-                const pointBeforeJunction = index === 0
-                    ? track.latlngs[1]
-                    : track.latlngs[track.latlngs.length - 2];
-                queueReferenceConnectionIntent(track, endpoint, referenceSnap, pointBeforeJunction);
+                if (referenceSnap) {
+                    const pointBeforeJunction = index === 0
+                        ? track.latlngs[1]
+                        : track.latlngs[track.latlngs.length - 2];
+                    queueReferenceConnectionIntent(track, endpoint, referenceSnap, pointBeforeJunction);
+                } else {
+                    disconnectedReference = removeReferenceConnectionIntent(track, endpoint);
+                }
             }
             finalizeTrackVertexDrag(track);
             if (referenceSnap) {
-                setStatusMessage(
-                    'Kraj postojeće trase pripremljen je za spoj. Spremite projekt za potvrdu veze.',
-                );
+                setStatusMessage(formatRailConnectionPreparedMessage(referenceSnap));
+            } else if (disconnectedReference) {
+                setStatusMessage(I18N.t('railConnectionRemoved'));
             }
         });
     });
@@ -1958,9 +1971,13 @@ function moveSelectedVertexToCenter() {
     const selection = activeVertexSelection;
     if (!selection || !project.tracks.includes(selection.track)) return false;
     const { track, vertexIndex } = selection;
-    const target = map.getCenter();
+    const isEndpoint = vertexIndex === 0 || vertexIndex === track.latlngs.length - 1;
+    let target = map.getCenter();
     const trackStations = project.stations.filter(station => station.trackId === track.id);
     beginTrackVertexDrag(track, trackStations, vertexIndex);
+    const canSnapEndpoint = isEndpoint && !(vertexDragOriginalState?.junctionPartners?.length > 0);
+    const referenceSnap = canSnapEndpoint ? snapPointToReferenceRail(target, track.gauge) : null;
+    if (referenceSnap) target = L.latLng(referenceSnap.lat, referenceSnap.lng);
     vertexDragStationProjections = captureAdjacentStationProjections(track, trackStations, vertexIndex);
     track.latlngs[vertexIndex] = [target.lat, target.lng];
     reflowTrackRampShapeLevels(track, { nearVertexIndex: vertexIndex });
@@ -1968,7 +1985,23 @@ function moveSelectedVertexToCenter() {
     reprojectStationsAfterVertexMove(track, vertexDragStationProjections);
     vertexDragStationProjections = null;
     const accepted = acceptTrackVertexCurveEdit(track);
-    if (accepted) finalizeTrackVertexDrag(track);
+    if (accepted) {
+        let disconnectedReference = false;
+        if (isEndpoint) {
+            const endpoint = vertexIndex === 0 ? 'start' : 'end';
+            if (referenceSnap) {
+                const pointBeforeJunction = vertexIndex === 0
+                    ? track.latlngs[1]
+                    : track.latlngs[track.latlngs.length - 2];
+                queueReferenceConnectionIntent(track, endpoint, referenceSnap, pointBeforeJunction);
+            } else {
+                disconnectedReference = removeReferenceConnectionIntent(track, endpoint);
+            }
+        }
+        finalizeTrackVertexDrag(track);
+        if (referenceSnap) setStatusMessage(formatRailConnectionPreparedMessage(referenceSnap));
+        else if (disconnectedReference) setStatusMessage(I18N.t('railConnectionRemoved'));
+    }
     refreshRouteEditHandles();
     return accepted;
 }

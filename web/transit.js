@@ -351,9 +351,10 @@ let drawingStartJunctionTrackId = null;
 let drawingStartReferenceConnection = null;
 let drawingTrackLevel = 0;
 let extendingTrack = null;       // { track, endpoint: 'start'|'end' } when extending an existing track
-let referenceConnectionMode = false;
 let referenceRailSnapRequest = null;
 let lastReferenceRailSnap = null;
+let lastDrawingPointerLatLng = null;
+let referenceSnapBypassShift = false;
 let pendingRailConnectionIntents = [];
 let loadedRailJunctions = [];
 
@@ -577,7 +578,6 @@ const toggleTrackDrawingBtn = document.getElementById('toggleTrackDrawing');
 const toggleStationPlacementBtn = document.getElementById('toggleStationPlacement');
 const toggleRouteEditingBtn = document.getElementById('toggleRouteEditing');
 const toggleElectrificationEditingBtn = document.getElementById('toggleElectrificationEditing');
-const toggleReferenceConnectionBtn = document.getElementById('toggleReferenceConnection');
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
 const mapActionPanel = document.getElementById('mapActionPanel');
 const mapGaugePicker = document.getElementById('mapGaugePicker');
@@ -5043,7 +5043,6 @@ function syncMapActionButtons() {
         hasTracks: project.tracks.length > 0,
         hasSelectedTrack: selectedObject?.type === 'track',
         electrificationActive: Boolean(trackElectrificationEditor),
-        referenceRailAvailable: locationSupportsReferenceRail(),
     }, I18N.t);
     const apply = (button, state, { pressed = state.active } = {}) => {
         if (!button) return;
@@ -5058,7 +5057,6 @@ function syncMapActionButtons() {
     apply(toggleStationPlacementBtn, model.station);
     apply(toggleRouteEditingBtn, model.routeEdit);
     apply(toggleElectrificationEditingBtn, model.electrification);
-    apply(toggleReferenceConnectionBtn, model.reference, { pressed: referenceConnectionMode });
 }
 
 function setMode(mode) {
@@ -5122,6 +5120,10 @@ function setMode(mode) {
     lastSnappedLatLng = null;
     lastSnappedTrackId = null;
     lastReferenceRailSnap = null;
+    lastDrawingPointerLatLng = null;
+    if ((mode === 'drawLine' || mode === 'edit') && referenceRailVisible) {
+        void ensureReferenceRailSnapGeometry();
+    }
     setMapCursor(mode === 'placeStation'
         ? 'copy'
         : mode === 'drawLine'
@@ -5218,27 +5220,6 @@ if (toggleElectrificationEditingBtn) {
             return;
         }
         startTrackElectrificationEditor(selectedObject.ref);
-    });
-}
-
-if (toggleReferenceConnectionBtn) {
-    toggleReferenceConnectionBtn.addEventListener('click', async () => {
-        if (!locationSupportsReferenceRail() || !projectLifecyclePolicy().canEdit) return;
-        referenceConnectionMode = !referenceConnectionMode;
-        toggleReferenceConnectionBtn.classList.toggle('active', referenceConnectionMode);
-        toggleReferenceConnectionBtn.setAttribute('aria-pressed', String(referenceConnectionMode));
-        if (referenceConnectionMode) {
-            referenceRailVisible = true;
-            updateReferenceRailProjectsButton();
-            await Promise.all([
-                ensureReferenceRailSnapGeometry(),
-                refreshReferenceRailMapLayer(),
-            ]);
-            setStatusMessage('Spajanje uključeno: završetak nove trase zalijepite na ljubičasti čvor postojeće pruge.');
-        } else {
-            lastReferenceRailSnap = null;
-            setStatusMessage('Spajanje na postojeću prugu isključeno.');
-        }
     });
 }
 
@@ -9526,7 +9507,6 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
     if (referenceRailVisible) {
         referenceRailVisible = false;
         rememberReferenceRailVisible(false);
-        referenceConnectionMode = false;
         lastReferenceRailSnap = null;
         await refreshReferenceRailMapLayer();
         updateReferenceRailProjectsButton();
@@ -9543,6 +9523,9 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
         const count = await refreshReferenceRailMapLayer();
         if (count === null) {
             throw new Error('reference-project geometry endpoint unavailable');
+        }
+        if (currentMode === 'drawLine' || currentMode === 'edit') {
+            void ensureReferenceRailSnapGeometry();
         }
         if (!keepView) fitMapToConnectedReferenceRailContext();
         setStatusMessage(count > 0
@@ -11989,8 +11972,71 @@ function snapDrawingToCompatibleTrack(lat, lng, maxScreenPx = 30) {
     });
 }
 
-function snapPointToReferenceRail(latlng, gauge, maxScreenPx = 30) {
-    if (!referenceConnectionMode || !window.__railProjectConnections) return null;
+function referenceRailSnapKey(locationId = getProjectLocationId()) {
+    return `${locationId}|${savedProjectId ?? 'unsaved'}`;
+}
+
+function setReferenceSnapBypassShift(active) {
+    const next = Boolean(active);
+    if (next === referenceSnapBypassShift) return;
+    referenceSnapBypassShift = next;
+    if (currentMode === 'drawLine' && !draggingVertex && lastDrawingPointerLatLng) {
+        updateDrawingPointerPreview(lastDrawingPointerLatLng);
+    }
+}
+
+window.addEventListener('keydown', (event) => {
+    if (event.key === 'Shift') setReferenceSnapBypassShift(true);
+});
+window.addEventListener('keyup', (event) => {
+    if (event.key === 'Shift') setReferenceSnapBypassShift(false);
+});
+window.addEventListener('blur', () => {
+    setReferenceSnapBypassShift(false);
+});
+
+function formatReferenceSnapTooltip(snap) {
+    return window.__railProjectConnections?.formatReferenceSnapLabel(snap, I18N.t)
+        || I18N.t('snapConnectToRail');
+}
+
+function formatRailConnectionPreparedMessage(snap) {
+    const target = window.__railProjectConnections?.referenceSnapTargetName(snap);
+    return target
+        ? I18N.t('railConnectionPrepared', { target })
+        : I18N.t('railConnectionPreparedGeneric');
+}
+
+function clearSnapMarkerTooltip(marker) {
+    if (!marker?.getTooltip?.()) return;
+    marker.closeTooltip();
+    marker.unbindTooltip();
+}
+
+function syncExternalRailSnapTooltip(marker, snap, { direction = 'top', offset = [0, -12] } = {}) {
+    if (!marker) return;
+    const label = formatReferenceSnapTooltip(snap);
+    if (marker.getTooltip()) {
+        marker.setTooltipContent(label);
+    } else {
+        marker.bindTooltip(label, {
+            permanent: true,
+            direction,
+            offset,
+            className: 'snap-marker-external-tooltip',
+        }).openTooltip();
+    }
+}
+
+function snapPointToReferenceRail(latlng, gauge, maxScreenPx = 30, { bypassSnap = false } = {}) {
+    if (bypassSnap || referenceSnapBypassShift) return null;
+    if (!referenceRailVisible || !window.__railProjectConnections) return null;
+    if (!locationSupportsReferenceRail() || !projectLifecyclePolicy().canEdit) return null;
+    const expectedKey = referenceRailSnapKey();
+    if (referenceRailSnapRequest?.key !== expectedKey) {
+        void ensureReferenceRailSnapGeometry();
+        return null;
+    }
     const features = referenceRailSnapRequest?.collection?.features;
     if (!features?.length) return null;
     const pointer = map.latLngToLayerPoint(latlng);
@@ -12002,10 +12048,10 @@ function snapPointToReferenceRail(latlng, gauge, maxScreenPx = 30) {
     );
 }
 
-function snapDrawingToReferenceRail(latlng, maxScreenPx = 30) {
+function snapDrawingToReferenceRail(latlng, maxScreenPx = 30, options = {}) {
     const gauge = extendingTrack?.track?.gauge
         || document.querySelector('input[name="trackGauge"]:checked')?.value;
-    return snapPointToReferenceRail(latlng, gauge, maxScreenPx);
+    return snapPointToReferenceRail(latlng, gauge, maxScreenPx, options);
 }
 
 // ─── Map Events ─────────────────────────────────────────────────────────────
@@ -12036,6 +12082,7 @@ map.on('mousemove', function (e) {
             if (!snapMarker) {
                 snapMarker = L.marker(trackSnap.latlng, { icon: snapIconToUse, interactive: false }).addTo(map);
             } else {
+                clearSnapMarkerTooltip(snapMarker);
                 snapMarker.setLatLng(trackSnap.latlng);
                 snapMarker.setIcon(snapIconToUse);
             }
@@ -12071,7 +12118,7 @@ map.on('mousemove', function (e) {
         if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
         setMapCursor('');
     } else if (currentMode === 'drawLine') {
-        updateDrawingPointerPreview(e.latlng);
+        updateDrawingPointerPreview(e.latlng, { bypassSnap: Boolean(e.originalEvent?.shiftKey) });
     }
 });
 
@@ -12079,8 +12126,9 @@ map.on('mousemove', function (e) {
 // the junction or existing-rail marker when it would snap, and the draft line
 // stretched to it. Driven by the mouse, and on touch screens by the centre
 // target as the map is panned under it.
-function updateDrawingPointerPreview(pointerLatLng) {
+function updateDrawingPointerPreview(pointerLatLng, { bypassSnap = false } = {}) {
     if (currentMode !== 'drawLine') return;
+    lastDrawingPointerLatLng = pointerLatLng;
     if (draftPenLifted) {
         if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
         lastSnappedLatLng = null;
@@ -12090,7 +12138,7 @@ function updateDrawingPointerPreview(pointerLatLng) {
     }
     const e = { latlng: pointerLatLng };
     {
-        const referenceSnap = snapDrawingToReferenceRail(e.latlng);
+        const referenceSnap = snapDrawingToReferenceRail(e.latlng, 30, { bypassSnap });
         // A shared exact node becomes a functional network switch. Only expose
         // tracks whose gauge and full vertical level match this draft.
         const trackSnap = referenceSnap ? null : snapDrawingToCompatibleTrack(e.latlng.lat, e.latlng.lng);
@@ -12104,6 +12152,7 @@ function updateDrawingPointerPreview(pointerLatLng) {
                 snapMarker.setLatLng(lastSnappedLatLng);
                 snapMarker.setIcon(externalRailSnapIcon);
             }
+            syncExternalRailSnapTooltip(snapMarker, referenceSnap, { direction: 'top', offset: [0, -12] });
         } else if (trackSnap) {
             lastReferenceRailSnap = null;
             lastSnappedLatLng = trackSnap.latlng;
@@ -12112,6 +12161,7 @@ function updateDrawingPointerPreview(pointerLatLng) {
             if (!snapMarker) {
                 snapMarker = L.marker(trackSnap.latlng, { icon, interactive: false }).addTo(map);
             } else {
+                clearSnapMarkerTooltip(snapMarker);
                 snapMarker.setLatLng(trackSnap.latlng);
                 snapMarker.setIcon(icon);
             }
@@ -12132,6 +12182,7 @@ map.on('mouseout', function () {
     lastSnappedLatLng = null;
     lastSnappedTrackId = null;
     lastReferenceRailSnap = null;
+    lastDrawingPointerLatLng = null;
     if (currentMode === 'drawLine') {
         updateCurrentLinePreview();
     }
@@ -12178,11 +12229,12 @@ async function ensureReferenceRailSnapGeometry() {
     const locationId = getProjectLocationId();
     const bbox = window.__locationRegistry?.REGISTRY?.[locationId]?.bbox;
     if (!locationSupportsReferenceRail(locationId) || !bbox) return null;
-    if (referenceRailSnapRequest?.location === locationId) {
+    const key = referenceRailSnapKey(locationId);
+    if (referenceRailSnapRequest?.key === key) {
         return referenceRailSnapRequest.promise;
     }
     const query = bbox.map(value => Number(value).toFixed(5)).join(',');
-    const request = { location: locationId, collection: null, promise: null };
+    const request = { key, location: locationId, collection: null, promise: null };
     request.promise = fetch(
         `${REFERENCE_RAIL_GEOMETRY_URL}?bbox=${encodeURIComponent(query)}`
             + `${referenceRailEditingQuery()}&detail=exact`,
@@ -12194,6 +12246,9 @@ async function ensureReferenceRailSnapGeometry() {
         })
         .then(collection => {
             request.collection = collection;
+            if (currentMode === 'drawLine' && !draggingVertex && lastDrawingPointerLatLng) {
+                updateDrawingPointerPreview(lastDrawingPointerLatLng);
+            }
             return collection;
         })
         .catch(error => {
@@ -12461,11 +12516,7 @@ if (openReliefViewerBtn) {
 async function refreshReferenceRailMapLayer() {
     const locationId = getProjectLocationId();
     const supportsConnections = locationSupportsReferenceRail(locationId);
-    if (toggleReferenceConnectionBtn) {
-        toggleReferenceConnectionBtn.disabled = !projectLifecyclePolicy().canEdit || !supportsConnections;
-    }
     if (!supportsConnections) {
-        referenceConnectionMode = false;
         referenceRailSnapRequest = null;
     }
     if (!referenceRailVisible) {
@@ -13939,13 +13990,33 @@ function createDraftVertexMarker(index) {
         draggingVertex = true;
         if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
     });
-    marker.on('drag', () => {
-        const position = marker.getLatLng();
+    marker.on('drag', (e) => {
+        let position = marker.getLatLng();
+        if (index === 0 && !extendingTrack) {
+            const referenceSnap = snapDrawingToReferenceRail(position, 30, {
+                bypassSnap: Boolean(e?.originalEvent?.shiftKey),
+            });
+            if (referenceSnap) {
+                position = L.latLng(referenceSnap.lat, referenceSnap.lng);
+                marker.setLatLng(position);
+                if (!snapMarker) {
+                    snapMarker = L.marker(position, { icon: externalRailSnapIcon, interactive: false }).addTo(map);
+                } else {
+                    snapMarker.setLatLng(position);
+                    snapMarker.setIcon(externalRailSnapIcon);
+                }
+                syncExternalRailSnapTooltip(snapMarker, referenceSnap, { direction: 'top', offset: [0, -12] });
+            } else if (snapMarker) {
+                map.removeLayer(snapMarker);
+                snapMarker = null;
+            }
+        }
         currentLinePoints[index] = [position.lat, position.lng];
         updateCurrentLinePreview();
     });
     marker.on('dragend', () => {
         draggingVertex = false;
+        if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
         if (index === 0 && !extendingTrack) resnapDraftStart();
         recordDraftChange(before, I18N.t('stepMovePoint'));
         renderDraft();
@@ -14010,7 +14081,9 @@ function handleLineClick(e) {
     // Recompute at click time because touch devices may not emit a preceding
     // mousemove. This is also the final same-gauge/same-level gate.
     draftPenLifted = false;
-    const referenceSnap = snapDrawingToReferenceRail(e.latlng);
+    const referenceSnap = snapDrawingToReferenceRail(e.latlng, 30, {
+        bypassSnap: Boolean(e.originalEvent?.shiftKey),
+    });
     const trackSnap = referenceSnap ? null : snapDrawingToCompatibleTrack(e.latlng.lat, e.latlng.lng);
     const latlng = referenceSnap ? L.latLng(referenceSnap.lat, referenceSnap.lng) : trackSnap?.latlng || e.latlng;
     const snappedToTrack = !!trackSnap;
@@ -14190,6 +14263,19 @@ function queueReferenceConnectionIntent(track, endpoint, targetSnap, pointBefore
         pendingRailConnectionIntents,
         intent,
     );
+}
+
+function removeReferenceConnectionIntent(track, endpoint) {
+    if (!track || !window.__railProjectConnections) return false;
+    if (!window.__railProjectConnections.hasPendingIntent(pendingRailConnectionIntents, track.id, endpoint)) {
+        return false;
+    }
+    pendingRailConnectionIntents = window.__railProjectConnections.removePendingIntent(
+        pendingRailConnectionIntents,
+        track.id,
+        endpoint,
+    );
+    return true;
 }
 
 function finishCurrentTrack() {
