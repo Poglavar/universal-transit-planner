@@ -45,6 +45,19 @@ test('a line that names neither stations nor a track of the proposal is left out
     assert.deepEqual(plain(readSavedLines(undefined, 2)), []);
 });
 
+test('a line keeps a valid hex color it was saved with and ignores invalid color values', () => {
+    const saved = [
+        { stationIndices: [0, 1], depotStationIndex: 0, trainCount: 2, color: '#DC2626' },
+        { stationIndices: [1, 2], depotStationIndex: 1, trainCount: 1, color: 'not-a-color' },
+        { trackIndex: 0, color: ' #0891b2 ' },
+    ];
+    assert.deepEqual(plain(readSavedLines(saved, 2)), [
+        { stationIndices: [0, 1], depotStationIndex: 0, trainCount: 2, color: '#dc2626' },
+        { stationIndices: [1, 2], depotStationIndex: 1, trainCount: 1 },
+        { trackIndex: 0, color: '#0891b2' },
+    ]);
+});
+
 test('a line saved without trains is read as none, not as missing', () => {
     assert.deepEqual(plain(readSavedLines([{ stationIndices: [0, 1], depotStationIndex: 0, trainCount: 0 }], 1)), [
         { stationIndices: [0, 1], depotStationIndex: 0, trainCount: 0 },

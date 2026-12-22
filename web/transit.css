@@ -1701,6 +1701,84 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
 }
 .sel-popup-details .sel-label { color: #555; }
 .sel-popup-details .sel-value { font-weight: bold; }
+.sel-popup-details .sel-row-line-color { align-items: center; gap: 8px; margin-bottom: 6px; }
+.line-color-picker {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.line-color-swatch {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    background: var(--swatch-color, #2563eb);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.25);
+    cursor: pointer;
+    flex: none;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.line-color-swatch:hover { transform: scale(1.14); }
+.line-color-swatch.is-active {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 2px #0f172a;
+}
+:root[data-resolved-theme="dark"] .line-color-swatch.is-active {
+    box-shadow: 0 0 0 2px #f8fafc;
+}
+.line-color-custom {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 3px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: conic-gradient(#ef4444, #f59e0b, #10b981, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444);
+    box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.25);
+    cursor: pointer;
+    flex: none;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.line-color-custom:hover { transform: scale(1.14); }
+.line-color-custom.is-active {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 2px #0f172a;
+}
+:root[data-resolved-theme="dark"] .line-color-custom.is-active {
+    box-shadow: 0 0 0 2px #f8fafc;
+}
+.line-color-custom::after {
+    content: '';
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--custom-color, #2563eb);
+    border: 1.5px solid #ffffff;
+    pointer-events: none;
+}
+.line-color-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    cursor: pointer;
+}
+.line-picker-color-row {
+    display: flex;
+    justify-content: center;
+    padding-top: 4px;
+    border-top: 1px solid rgba(148, 163, 184, 0.28);
+}
 .track-electrification-editor {
     margin: 8px 0 4px;
     padding: 9px;

@@ -5926,6 +5926,7 @@ function showNextStationPicker() {
     const finishDisabledAttr = canFinish ? '' : ` disabled title="${escapeHtml(ui('Add at least one station first', 'Dodajte barem jednu stanicu'))}"`;
     buttonsHTML += `<button type="button" class="line-picker-finish${finishPrimaryClass}"${finishDisabledAttr}>${escapeHtml(finishLabel)}</button>`;
     buttonsHTML += `<button type="button" class="line-picker-cancel">${escapeHtml(cancelLabel)}</button>`;
+    buttonsHTML += `<div class="line-picker-color-row">${buildLineColorPickerHTML(line.color)}</div>`;
 
     const popupEl = document.createElement('div');
     popupEl.className = 'line-picker-popup';
@@ -5981,7 +5982,23 @@ function showNextStationPicker() {
             cancelLineBuilding();
             return;
         }
+
+        const swatchBtn = e.target.closest('.line-color-swatch');
+        if (swatchBtn && swatchBtn.dataset.lineColor) {
+            setLineColor(line, swatchBtn.dataset.lineColor, { rerenderSelection: false });
+            syncLineColorPickerUI(popupEl, line.color);
+            return;
+        }
     });
+
+    const colorInput = popupEl.querySelector('.line-color-input');
+    if (colorInput) {
+        colorInput.addEventListener('input', (e) => {
+            e.stopPropagation();
+            setLineColor(line, e.target.value, { rerenderSelection: false });
+            syncLineColorPickerUI(popupEl, line.color);
+        });
+    }
 
     map.getContainer().appendChild(popupEl);
     positionLinePickerElement(popupEl);
@@ -6321,9 +6338,96 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+function normalizeLineColor(value) {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim().toLowerCase();
+    return /^#[0-9a-f]{6}$/.test(trimmed) ? trimmed : null;
+}
+
 function getLineColor(lineNumber) {
     const index = Math.max(0, (lineNumber - 1) % LINE_COLOR_PALETTE.length);
     return LINE_COLOR_PALETTE[index];
+}
+
+function buildLineColorPickerHTML(currentColor) {
+    const active = normalizeLineColor(currentColor) || LINE_COLOR_PALETTE[0];
+    const isPreset = LINE_COLOR_PALETTE.some(hex => hex.toLowerCase() === active);
+    const swatches = LINE_COLOR_PALETTE.map(hex => {
+        const isSelected = hex.toLowerCase() === active;
+        return `<button type="button" class="line-color-swatch${isSelected ? ' is-active' : ''}" data-line-color="${hex}" style="--swatch-color:${hex}" aria-label="${hex}" aria-pressed="${isSelected}" title="${hex}"></button>`;
+    }).join('');
+    const customTitle = ui('Custom line color', 'Vlastita boja linije');
+    return `<div class="line-color-picker" role="group" aria-label="${ui('Line color', 'Boja linije')}">
+        ${swatches}
+        <label class="line-color-custom${isPreset ? '' : ' is-active'}" style="--custom-color:${active}" title="${escapeHtml(customTitle)}">
+            <input type="color" class="line-color-input" value="${active}" aria-label="${escapeHtml(customTitle)}">
+        </label>
+    </div>`;
+}
+
+function setLineColor(line, nextColor, { rerenderSelection = true } = {}) {
+    const normalized = normalizeLineColor(nextColor);
+    if (!line || !normalized) return false;
+    if (normalizeLineColor(line.color) === normalized) return true;
+    line.color = normalized;
+
+    // Update map polyline + selected highlight immediately
+    if (line.layer) {
+        const isSelected = selectedObject?.type === 'line' && selectedObject.ref === line;
+        line.layer.setStyle(isSelected
+            ? { ...getLineStyle(line.gauge, normalized), weight: 8, opacity: 1 }
+            : getLineStyle(line.gauge, normalized));
+    }
+    if (selectedObject?.type === 'line' && selectedObject.ref === line) {
+        highlightLineOnMap(line);
+    }
+    if (lineBuildingState?.line === line) {
+        updateLineBuildingProgressLayer();
+    }
+
+    // Recolor every active train/car on this line immediately without resetting
+    // rotation/stop state when simulation is paused.
+    for (const train of line.trains || []) {
+        if (!train?.marker) continue;
+        train.marker.options.icon = createTrainIcon(line);
+        const shell = train.marker.getElement?.()?.querySelector('.train-marker-shell');
+        if (shell) {
+            shell.style.setProperty('--train-color', normalized);
+        } else {
+            train.marker.setIcon(createTrainIcon(line));
+        }
+    }
+
+    if (line.stationDistanceLayer) {
+        renderCommittedStationDistanceLabels(line);
+    }
+
+    markProjectDirty();
+    updateTracksListUI();
+    if (rerenderSelection && selectedObject?.type === 'line' && selectedObject.ref === line) {
+        renderSelectionSheet();
+    }
+    return true;
+}
+
+function syncLineColorPickerUI(container, color) {
+    if (!container) return;
+    const active = normalizeLineColor(color);
+    if (!active) return;
+    let matchedPreset = false;
+    for (const swatch of container.querySelectorAll('.line-color-swatch')) {
+        const match = normalizeLineColor(swatch.dataset.lineColor) === active;
+        if (match) matchedPreset = true;
+        swatch.classList.toggle('is-active', match);
+        swatch.setAttribute('aria-pressed', String(match));
+    }
+    const customLabel = container.querySelector('.line-color-custom');
+    if (customLabel) {
+        customLabel.style.setProperty('--custom-color', active);
+        customLabel.classList.toggle('is-active', !matchedPreset);
+    }
+    const input = container.querySelector('.line-color-input');
+    if (input && input.value.toLowerCase() !== active) input.value = active;
 }
 
 function getLineStyle(gauge, color) {
@@ -6564,6 +6668,7 @@ function buildCanonicalProjectData() {
             depotStationIndex: stationIndexById.get(line.depotStationId) ?? -1,
             trackIndex: trackIndexById.get(line.trackId),
             trainCount: (line.trains || []).length,
+            ...(normalizeLineColor(line.color) ? { color: normalizeLineColor(line.color) } : {}),
         })),
         stations,
         transferLinks,
@@ -11628,7 +11733,12 @@ function buildSelectionHTML(type, ref) {
             (sum, train) => sum + (train.totalPassengers || 0), 0,
         ) * FARE_EUR;
         const lineLengthKm = getLineLengthKm(line);
+        const activeLineColor = normalizeLineColor(line.color) || getLineColor(line.number || line.id);
+        const colorRowHTML = projectLifecyclePolicy().canEdit
+            ? `<div class="sel-row sel-row-line-color"><span class="sel-label">${ui('Color:', 'Boja:')}</span>${buildLineColorPickerHTML(activeLineColor)}</div>`
+            : '';
         detailsHTML = `
+            ${colorRowHTML}
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeName}</span></div>
             <div class="sel-row"><span class="sel-label">Duljina rute:</span><span class="sel-value">${I18N.formatDecimal(lineLengthKm, 1)} km</span></div>
             <div class="sel-row"><span class="sel-label">Brzina:</span><span class="sel-value">${LINE_SPEED_KMH[lineGauge]} km/h</span></div>
@@ -11967,6 +12077,14 @@ function attachSelectionHandlers(root) {
         const btn = e.target.closest('button');
         if (!btn) return;
 
+        if (btn.classList.contains('line-color-swatch') && btn.dataset.lineColor) {
+            if (selectedObject?.type === 'line' && projectLifecyclePolicy().canEdit) {
+                setLineColor(selectedObject.ref, btn.dataset.lineColor, { rerenderSelection: false });
+                syncLineColorPickerUI(root, selectedObject.ref.color);
+            }
+            return;
+        }
+
         if (btn.dataset.parcelMode) {
             parcelMode = btn.dataset.parcelMode;
             updateStationParcelRows();
@@ -12094,6 +12212,15 @@ function attachSelectionHandlers(root) {
             deselectObject();
         }
     }, listenerOptions);
+
+    const colorInput = root.querySelector('.line-color-input');
+    if (colorInput && selectedObject?.type === 'line') {
+        colorInput.addEventListener('input', (e) => {
+            if (!projectLifecyclePolicy().canEdit) return;
+            setLineColor(selectedObject.ref, e.target.value, { rerenderSelection: false });
+            syncLineColorPickerUI(root, selectedObject.ref.color);
+        }, listenerOptions);
+    }
 
     const titleEl = root.querySelector('.sel-popup-title');
     if (titleEl) {
@@ -18054,7 +18181,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         for (const [index, lineData] of data.lines.entries()) {
             const runtimeLineId = allocateLineId();
             const lineNumber = allocateLineNumber(index + 1);
-            const lineColor = getLineColor(lineNumber);
+            const lineColor = normalizeLineColor(lineData.color) || getLineColor(lineNumber);
             if (lineData.stationIndices?.length >= 2) {
                 const stationIds = lineData.stationIndices
                     .map(si => runtimeStationIds[si])

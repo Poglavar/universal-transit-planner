@@ -18,17 +18,20 @@
     // one the planner starts the line with a single train (trainsToStart).
     function readSavedLine(line, trackCount) {
         const trains = Number.isInteger(line?.trainCount) && line.trainCount >= 0 ? { trainCount: line.trainCount } : {};
+        const rawColor = typeof line?.color === 'string' ? line.color.trim() : '';
+        const color = /^#[0-9a-f]{6}$/i.test(rawColor) ? { color: rawColor.toLowerCase() } : {};
         if (Array.isArray(line?.stationIndices) && line.stationIndices.length >= 2) {
             return {
                 stationIndices: line.stationIndices.filter(i => Number.isInteger(i) && i >= 0),
                 depotStationIndex: Number.isInteger(line?.depotStationIndex) ? line.depotStationIndex : -1,
                 ...trains,
+                ...color,
             };
         }
         // Fallback: legacy line with trackIndex (shouldn't happen in true v6 data)
         const trackIndex = Number.isInteger(line?.trackIndex) ? line.trackIndex : -1;
         if (trackIndex < 0 || trackIndex >= trackCount) return null;
-        return { trackIndex, ...trains };
+        return { trackIndex, ...trains, ...color };
     }
 
     // How many trains a line starts with. A line with trains running keeps as many when they
