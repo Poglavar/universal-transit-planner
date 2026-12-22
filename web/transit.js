@@ -594,10 +594,18 @@ const toggleBtn = document.getElementById('toggleControls');
 const controlsScrim = document.getElementById('controlsScrim');
 const lineControlsDiv = document.getElementById('lineControls');
 const walkTimeOptions = Array.from(document.querySelectorAll('input[name="walkTime"]'));
+const DENSITY_LAYER_API = window.__densityLayer || null;
 const heatmaps = {
-    residents: { input:document.getElementById('togglePopulationHeatmap'), enabled:false, layer:null, request:null, count:0 },
-    jobs: { input:document.getElementById('toggleJobsHeatmap'), enabled:false, layer:null, request:null, count:0 }
+    residents: { input:document.getElementById('togglePopulationHeatmap'), enabled:false, layer:null, layerMode:null, points:[], request:null, count:0 },
+    jobs: { input:document.getElementById('toggleJobsHeatmap'), enabled:false, layer:null, layerMode:null, points:[], request:null, count:0 }
 };
+const densityModeControl = document.getElementById('densityModeControl');
+const densityModeButtons = densityModeControl
+    ? Array.from(densityModeControl.querySelectorAll('[data-density-mode]'))
+    : [];
+let densityDisplayMode = DENSITY_LAYER_API
+    ? DENSITY_LAYER_API.normalizeDensityMode(new URLSearchParams(window.location.search).get('density'))
+    : 'heatmap';
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
 const toggleRailStationsBtn = document.getElementById('toggleRailStations');
 const toggleRailStationsText = document.getElementById('toggleRailStationsText');
@@ -9178,8 +9186,89 @@ function updateHeatmapButtons() {
         label.querySelector('.compact-toggle-label').textContent = field === 'residents' ? ui('Residents', 'Stanovnici') : ui('Jobs', 'Radna mjesta');
         label.title = state.layer ? I18N.t(field === 'residents' ? 'heatmapPopulationStatus' : 'heatmapJobsStatus', { count: state.count.toLocaleString(UI_LOCALE) }) : '';
     }
+    const anyDensityOn = heatmaps.residents.enabled || heatmaps.jobs.enabled;
+    if (densityModeControl) {
+        densityModeControl.hidden = !anyDensityOn;
+        densityModeControl.setAttribute('aria-label', ui('Density display mode', 'Prikaz gustoće'));
+        const labels = {
+            heatmap: ui('Heatmap', 'Toplinska'),
+            bubbles: ui('Bubbles', 'Mjehurići'),
+            hexes: ui('Hexes', 'Šesterokuti'),
+        };
+        for (const btn of densityModeButtons) {
+            const mode = btn.dataset.densityMode;
+            if (labels[mode]) btn.textContent = labels[mode];
+            btn.setAttribute('aria-pressed', String(mode === densityDisplayMode));
+        }
+    }
     const key = document.getElementById('b-heat-mix');
     key.hidden = !(heatmaps.residents.enabled && heatmaps.jobs.enabled);
+}
+
+function redrawOtherHexLayer(changedField) {
+    if (densityDisplayMode !== 'hexes') return;
+    const otherField = changedField === 'residents' ? 'jobs' : 'residents';
+    const other = heatmaps[otherField];
+    if (other?.enabled && other.layer?.redraw) other.layer.redraw();
+}
+
+function renderDensityLayer(field) {
+    const state = heatmaps[field];
+    if (!state.enabled) return;
+    const mode = DENSITY_LAYER_API ? densityDisplayMode : 'heatmap';
+    if (state.layer && state.layerMode !== mode) {
+        map.removeLayer(state.layer);
+        state.layer = null;
+        state.layerMode = null;
+    }
+    if (mode === 'heatmap') {
+        const config = HEATMAP_CONFIG[field];
+        const positions = state.points.map(p => [p.lat, p.lng, p.value]);
+        if (state.layer) {
+            state.layer.setLatLngs(positions);
+        } else {
+            const layer = L.heatLayer(positions, {
+                radius: 18, blur: 22, maxZoom: 17,
+                max: config.max, gradient: config.gradient,
+            });
+            layer.addTo(map);
+            layer._canvas.dataset.density = field;
+            state.layer = layer;
+            state.layerMode = 'heatmap';
+        }
+        return;
+    }
+    if (state.layer) {
+        state.layer.setMode(mode);
+        state.layer.setPoints(state.points);
+    } else {
+        const layer = DENSITY_LAYER_API.createDensityCanvasLayer(L, {
+            field,
+            mode,
+            points: state.points,
+            locale: UI_LOCALE,
+            showHexLabels: () => !(heatmaps.residents.enabled && heatmaps.jobs.enabled),
+        });
+        layer.addTo(map);
+        state.layer = layer;
+        state.layerMode = mode;
+    }
+}
+
+function setDensityDisplayMode(nextMode, { syncUrl = true } = {}) {
+    const normalized = DENSITY_LAYER_API ? DENSITY_LAYER_API.normalizeDensityMode(nextMode) : 'heatmap';
+    if (densityDisplayMode === normalized) return;
+    densityDisplayMode = normalized;
+    for (const [field, state] of Object.entries(heatmaps)) {
+        if (state.enabled && state.points.length) renderDensityLayer(field);
+        else if (state.enabled && state.layer && state.layerMode !== normalized) renderDensityLayer(field);
+    }
+    updateHeatmapButtons();
+    if (syncUrl) syncMapLayersToUrl();
+}
+
+for (const btn of densityModeButtons) {
+    btn.addEventListener('click', () => setDensityDisplayMode(btn.dataset.densityMode));
 }
 
 function clearHeatmapLayer(field, { syncUrl = true } = {}) {
@@ -9189,7 +9278,10 @@ function clearHeatmapLayer(field, { syncUrl = true } = {}) {
     state.request = null;
     if (state.layer) map.removeLayer(state.layer);
     state.layer = null;
+    state.layerMode = null;
+    state.points = [];
     state.count = 0;
+    redrawOtherHexLayer(field);
     updateHeatmapButtons();
     if (syncUrl) syncMapLayersToUrl();
 }
@@ -9208,20 +9300,10 @@ async function loadHeatmap(field) {
         if (!response.ok) throw new Error('HTTP '+response.status);
         const points = await response.json();
         if (state.request !== controller || !state.enabled) return;
-        const config = HEATMAP_CONFIG[field];
-        const positions = points.map(p=>[p.lat,p.lng,p.value]);
-        if (state.layer) {
-            state.layer.setLatLngs(positions);
-        } else {
-            const layer = L.heatLayer(positions, {
-                radius: 18, blur: 22, maxZoom: 17,
-                max: config.max, gradient: config.gradient,
-            });
-            layer.addTo(map);
-            layer._canvas.dataset.density=field;
-            state.layer = layer;
-        }
-        state.count = points.length;
+        state.points = Array.isArray(points) ? points : [];
+        state.count = state.points.length;
+        renderDensityLayer(field);
+        redrawOtherHexLayer(field);
     } catch (error) {
         if (state.request !== controller || controller.signal.aborted) return;
         clearHeatmapLayer(field);
@@ -15985,6 +16067,12 @@ function syncMapLayersToUrl() {
     const url = new URL(window.location.href);
     if (formatted === null) url.searchParams.delete('layers');
     else url.searchParams.set('layers', formatted);
+    const anyDensity = Boolean(heatmaps.residents?.enabled || heatmaps.jobs?.enabled);
+    if (anyDensity && densityDisplayMode && densityDisplayMode !== 'heatmap') {
+        url.searchParams.set('density', densityDisplayMode);
+    } else {
+        url.searchParams.delete('density');
+    }
     if (url.href !== window.location.href) {
         history.replaceState(history.state, '', url);
     }
@@ -16027,6 +16115,9 @@ function getShareProjectUrl() {
             getDefaultMapLayerState(),
         );
         if (layersParam !== null) url.searchParams.set('layers', layersParam);
+    }
+    if ((heatmaps.residents?.enabled || heatmaps.jobs?.enabled) && densityDisplayMode && densityDisplayMode !== 'heatmap') {
+        url.searchParams.set('density', densityDisplayMode);
     }
     return url.toString();
 }

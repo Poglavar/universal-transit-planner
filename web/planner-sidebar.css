@@ -174,10 +174,26 @@ body #controls [hidden]{display:none}
 .parcel-dev-swatch.is-big-1{background:#8b5cf6}
 .parcel-dev-swatch.is-big-23{background:#c4b5fd}
 .parcel-dev-legend-note{font-size:10.5px;color:#64748b}
+:root{
+  --density-residents-1:#dffaf5;--density-residents-2:#a8ece2;--density-residents-3:#64d8cd;--density-residents-4:#22b8c2;--density-residents-5:#0093b0;--density-residents-6:#006f96;--density-residents-7:#00496e;
+  --density-residents-bubble:#00a6be;--density-residents-stroke:#005b7a;
+  --density-jobs-1:#ffe2ec;--density-jobs-2:#ffb8d0;--density-jobs-3:#f784b2;--density-jobs-4:#ea4c97;--density-jobs-5:#d1247d;--density-jobs-6:#a61162;--density-jobs-7:#730743;
+  --density-jobs-bubble:#e23191;--density-jobs-stroke:#8d0e54;
+  --density-hex-stroke:rgba(15,23,42,.15);
+}
+#controls .density-mode-control{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin:4px 0 6px;padding:2px;border-radius:8px;border:1px solid #d7dfea;background:#eef2f7}
+#controls .density-mode-control[hidden]{display:none}
+#controls .density-mode-btn{appearance:none;margin:0;border:0;border-radius:6px;background:transparent;color:#475569;font-size:11.5px;font-weight:600;padding:5px 4px;min-height:28px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .12s ease,color .12s ease}
+#controls .density-mode-btn:hover:not([aria-pressed="true"]){background:rgba(255,255,255,.7);color:#0f172a}
+#controls .density-mode-btn[aria-pressed="true"]{background:#0f172a;color:#fff;box-shadow:0 1px 2px rgba(15,23,42,.18)}
+@media(max-width:768px){#controls .density-mode-btn{min-height:36px;font-size:12px}}
 #b-heat-mix{--heat-color:#534299;display:flex;align-items:center;gap:8px;color:var(--b-gray);font-size:12px;padding:4px 0 5px}
-.leaflet-heatmap-layer[data-density]{mix-blend-mode:multiply;opacity:.76;pointer-events:none}
-.leaflet-heatmap-layer[data-density=residents]{z-index:10}
-.leaflet-heatmap-layer[data-density=jobs]{z-index:11}
+.leaflet-heatmap-layer[data-density],.leaflet-density-canvas[data-density]{mix-blend-mode:multiply;pointer-events:none}
+.leaflet-heatmap-layer[data-density]{opacity:.76}
+.leaflet-density-canvas[data-density][data-density-mode=hexes]{opacity:.78}
+.leaflet-density-canvas[data-density][data-density-mode=bubbles]{opacity:.9}
+.leaflet-heatmap-layer[data-density=residents],.leaflet-density-canvas[data-density=residents]{z-index:10}
+.leaflet-heatmap-layer[data-density=jobs],.leaflet-density-canvas[data-density=jobs]{z-index:11}
 
 /* Network reach, project actions and contextual drawing controls.
    Shared palette and target sizes are declared at :root above. */
