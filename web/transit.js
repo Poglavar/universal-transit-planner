@@ -80,6 +80,7 @@ const apiEndpoint = path => API_BASE_URL ? `${API_BASE_URL}${path}` : null;
 const CATCHMENT_STATS_URL = apiEndpoint('/buildings/catchment-stats');
 const STATION_CATCHMENT_URL = apiEndpoint('/transit/station-catchment');
 const BUILDINGS_HEATMAP_URL = apiEndpoint('/buildings/heatmap');
+const BORDERS_URL = apiEndpoint('/borders');
 const PARCEL_DEVELOPABILITY_TILE_URL = apiEndpoint('/parcels/ownership-developability/{z}/{x}/{y}.png?v=2');
 const PUBLIC_LAND_TILE_URL = apiEndpoint('/parcels/ownership-public-land/{z}/{x}/{y}.png');
 const TERRAIN_PROFILE_URL = apiEndpoint('/terrain/profile');
@@ -322,12 +323,12 @@ const STATION_ORDER_GAP_M = 1;
 const HEATMAP_CONFIG = {
     residents: {
         label: 'stanovnika',
-        gradient: { 0.1: '#4cdec9', 0.3: '#00bfb9', 0.6: '#009eb5', 1.0: '#00648f' },
+        gradient: { 0.1: '#6be5d5', 0.3: '#14c9c3', 0.6: '#00a8be', 1.0: '#007ca8' },
         max: 300,
     },
     jobs: {
         label: 'radnih mjesta',
-        gradient: { 0.1: '#ff92ab', 0.3: '#f25a9a', 0.6: '#e23191', 1.0: '#c10970' },
+        gradient: { 0.1: '#ffa3b9', 0.3: '#f76ca7', 0.6: '#ea3b98', 1.0: '#cf157c' },
         max: 200,
     },
 };
@@ -600,12 +601,17 @@ const heatmaps = {
     jobs: { input:document.getElementById('toggleJobsHeatmap'), enabled:false, layer:null, layerMode:null, points:[], request:null, count:0 }
 };
 const densityModeControl = document.getElementById('densityModeControl');
+const densityModeLegend = document.getElementById('densityModeLegend');
 const densityModeButtons = densityModeControl
     ? Array.from(densityModeControl.querySelectorAll('[data-density-mode]'))
     : [];
 let densityDisplayMode = DENSITY_LAYER_API
     ? DENSITY_LAYER_API.normalizeDensityMode(new URLSearchParams(window.location.search).get('density'))
     : 'heatmap';
+let densityCompositeLayer = null;
+let densityAreasGeoJson = null;
+let densityAreasPromise = null;
+let densityAreasFailed = false;
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
 const toggleRailStationsBtn = document.getElementById('toggleRailStations');
 const toggleRailStationsText = document.getElementById('toggleRailStationsText');
@@ -9173,6 +9179,96 @@ function showDisabledCatchmentStatsPanel() {
     catchmentStatsDiv.classList.remove('hidden');
 }
 
+function formatDensityAreaTooltip(area, { residentsEnabled, jobsEnabled, locale }) {
+    const fmt = n => Math.round(n).toLocaleString(locale);
+    const rows = [`<strong>${escapeHtml(area.name)}</strong>`];
+    if (residentsEnabled) {
+        rows.push(`<div class="tip-row"><span class="tip-res">${ui('Residents', 'Stanovnici')}</span><span>${fmt(area.resSum)} (${fmt(area.resDensity)}/km²)</span></div>`);
+    }
+    if (jobsEnabled) {
+        rows.push(`<div class="tip-row"><span class="tip-job">${ui('Jobs', 'Radna mjesta')}</span><span>${fmt(area.jobSum)} (${fmt(area.jobDensity)}/km²)</span></div>`);
+    }
+    if (residentsEnabled && jobsEnabled && area.total > 0) {
+        const jobPct = Math.round(area.jobShare * 100);
+        rows.push(`<div class="tip-meta">${ui('Mix', 'Omjer')}: ${100 - jobPct}% / ${jobPct}% · ${area.areaKm2.toFixed(2)} km²</div>`);
+    } else {
+        rows.push(`<div class="tip-meta">${area.areaKm2.toFixed(2)} km²</div>`);
+    }
+    return rows.join('');
+}
+
+async function ensureDensityAreasLoaded() {
+    if (densityAreasGeoJson || densityAreasPromise || !BORDERS_URL) return densityAreasPromise;
+    densityAreasFailed = false;
+    densityAreasPromise = (async () => {
+        for (const level of [3, 2]) {
+            const resp = await fetch(`${BORDERS_URL}?level=${level}&simplify=25`);
+            if (!resp.ok) continue;
+            const data = await resp.json();
+            if (Array.isArray(data?.features) && data.features.length > 0) {
+                densityAreasGeoJson = data;
+                return data;
+            }
+        }
+        densityAreasFailed = true;
+        return null;
+    })().catch(() => {
+        densityAreasFailed = true;
+        return null;
+    }).finally(() => {
+        densityAreasPromise = null;
+        if (densityDisplayMode === 'areas') {
+            syncDensityLayers();
+            updateHeatmapButtons();
+        }
+    });
+    return densityAreasPromise;
+}
+
+function updateDensityLegend() {
+    const anyDensityOn = heatmaps.residents.enabled || heatmaps.jobs.enabled;
+    const bothOn = heatmaps.residents.enabled && heatmaps.jobs.enabled;
+    const key = document.getElementById('b-heat-mix');
+    if (key) {
+        key.hidden = !(bothOn && (densityDisplayMode === 'heatmap' || densityDisplayMode === 'hexes'));
+    }
+    if (!densityModeLegend) return;
+    if (!anyDensityOn) {
+        densityModeLegend.hidden = true;
+        return;
+    }
+    const parts = [];
+    if (densityDisplayMode === 'balance' || (densityDisplayMode === 'areas' && bothOn)) {
+        parts.push('<div class="density-balance-bar"></div>');
+        parts.push(`<div class="density-balance-labels"><span>${ui('Residents', 'Stanovnici')}</span><span>${ui('Mixed', 'Mješovito')}</span><span>${ui('Jobs', 'Poslovi')}</span></div>`);
+    } else if (densityDisplayMode === 'bubbles' && bothOn) {
+        parts.push(`<div class="density-legend-note">${ui('Bubble size = residents + jobs · slice = share', 'Veličina = stanovnici + poslovi · isječak = omjer')}</div>`);
+    } else if (densityDisplayMode === 'dots' && DENSITY_LAYER_API) {
+        const unit = DENSITY_LAYER_API.dotUnitForZoom(map.getZoom());
+        parts.push(`<div class="density-legend-note">${ui(`1 dot ≈ ${unit} people / jobs`, `1 točkica ≈ ${unit} stan. / posl.`)}</div>`);
+    } else if (densityDisplayMode === 'areas') {
+        if (densityAreasPromise) {
+            parts.push(`<div class="density-legend-note">${ui('Loading neighborhood boundaries…', 'Učitavanje granica područja…')}</div>`);
+        } else if (densityAreasFailed || !BORDERS_URL) {
+            parts.push(`<div class="density-legend-note">${ui('Area boundaries unavailable for this city.', 'Granice područja nisu dostupne.')}</div>`);
+        } else {
+            parts.push(`<div class="density-legend-note">${ui('Hover an area for totals & density', 'Pređite mišem za ukupne brojeve i gustoću')}</div>`);
+        }
+    } else if (densityDisplayMode === 'contours' && DENSITY_LAYER_API) {
+        const modeKey = bothOn ? 'both' : (heatmaps.jobs.enabled ? 'jobs' : 'residents');
+        const list = (DENSITY_LAYER_API.CONTOUR_THRESHOLDS_PER_KM2[modeKey] || [])
+            .map(v => DENSITY_LAYER_API.formatCompactCount(v, UI_LOCALE))
+            .join(' · ');
+        const subject = bothOn
+            ? ui('residents+jobs/km²', 'stan.+posl./km²')
+            : (heatmaps.jobs.enabled ? ui('jobs/km²', 'posl./km²') : ui('residents/km²', 'stan./km²'));
+        parts.push(`<div class="density-legend-note">${ui('Rings', 'Prstenovi')}: ${list} ${subject}</div>`);
+    }
+    parts.push(`<div class="density-legend-note">${ui('Zoom in (z17+) for per-building counts', 'Približite (z17+) za brojeve po zgradama')}</div>`);
+    densityModeLegend.innerHTML = parts.join('');
+    densityModeLegend.hidden = false;
+}
+
 function updateHeatmapButtons() {
     for (const [field, state] of Object.entries(heatmaps)) {
         const input = state.input;
@@ -9184,7 +9280,7 @@ function updateHeatmapButtons() {
             ? ui('Loading…', 'Učitavanje…')
             : '';
         label.querySelector('.compact-toggle-label').textContent = field === 'residents' ? ui('Residents', 'Stanovnici') : ui('Jobs', 'Radna mjesta');
-        label.title = state.layer ? I18N.t(field === 'residents' ? 'heatmapPopulationStatus' : 'heatmapJobsStatus', { count: state.count.toLocaleString(UI_LOCALE) }) : '';
+        label.title = state.enabled && state.count ? I18N.t(field === 'residents' ? 'heatmapPopulationStatus' : 'heatmapJobsStatus', { count: state.count.toLocaleString(UI_LOCALE) }) : '';
     }
     const anyDensityOn = heatmaps.residents.enabled || heatmaps.jobs.enabled;
     if (densityModeControl) {
@@ -9194,6 +9290,10 @@ function updateHeatmapButtons() {
             heatmap: ui('Heatmap', 'Toplinska'),
             bubbles: ui('Bubbles', 'Mjehurići'),
             hexes: ui('Hexes', 'Šesterokuti'),
+            balance: ui('Balance', 'Omjer'),
+            dots: ui('Dots', 'Točkice'),
+            areas: ui('Areas', 'Područja'),
+            contours: ui('Contours', 'Izolinije'),
         };
         for (const btn of densityModeButtons) {
             const mode = btn.dataset.densityMode;
@@ -9201,57 +9301,66 @@ function updateHeatmapButtons() {
             btn.setAttribute('aria-pressed', String(mode === densityDisplayMode));
         }
     }
-    const key = document.getElementById('b-heat-mix');
-    key.hidden = !(heatmaps.residents.enabled && heatmaps.jobs.enabled);
+    updateDensityLegend();
 }
 
-function redrawOtherHexLayer(changedField) {
-    if (densityDisplayMode !== 'hexes') return;
-    const otherField = changedField === 'residents' ? 'jobs' : 'residents';
-    const other = heatmaps[otherField];
-    if (other?.enabled && other.layer?.redraw) other.layer.redraw();
-}
-
-function renderDensityLayer(field) {
-    const state = heatmaps[field];
-    if (!state.enabled) return;
+function syncDensityLayers() {
     const mode = DENSITY_LAYER_API ? densityDisplayMode : 'heatmap';
-    if (state.layer && state.layerMode !== mode) {
-        map.removeLayer(state.layer);
-        state.layer = null;
-        state.layerMode = null;
+    const anyOn = heatmaps.residents.enabled || heatmaps.jobs.enabled;
+
+    for (const [field, state] of Object.entries(heatmaps)) {
+        if (mode === 'heatmap' && state.enabled && state.points.length) {
+            const config = HEATMAP_CONFIG[field];
+            const positions = state.points.map(p => [p.lat, p.lng, p.value]);
+            if (state.layer && state.layerMode === 'heatmap') {
+                state.layer.setLatLngs(positions);
+            } else {
+                if (state.layer) map.removeLayer(state.layer);
+                const layer = L.heatLayer(positions, {
+                    radius: 18, blur: 22, maxZoom: 17,
+                    max: config.max, gradient: config.gradient,
+                });
+                layer.addTo(map);
+                layer._canvas.dataset.density = field;
+                state.layer = layer;
+                state.layerMode = 'heatmap';
+            }
+        } else if (state.layer) {
+            map.removeLayer(state.layer);
+            state.layer = null;
+            state.layerMode = null;
+        }
     }
-    if (mode === 'heatmap') {
-        const config = HEATMAP_CONFIG[field];
-        const positions = state.points.map(p => [p.lat, p.lng, p.value]);
-        if (state.layer) {
-            state.layer.setLatLngs(positions);
-        } else {
-            const layer = L.heatLayer(positions, {
-                radius: 18, blur: 22, maxZoom: 17,
-                max: config.max, gradient: config.gradient,
-            });
-            layer.addTo(map);
-            layer._canvas.dataset.density = field;
-            state.layer = layer;
-            state.layerMode = 'heatmap';
+
+    if (!DENSITY_LAYER_API || !anyOn) {
+        if (densityCompositeLayer) {
+            map.removeLayer(densityCompositeLayer);
+            densityCompositeLayer = null;
         }
         return;
     }
-    if (state.layer) {
-        state.layer.setMode(mode);
-        state.layer.setPoints(state.points);
-    } else {
-        const layer = DENSITY_LAYER_API.createDensityCanvasLayer(L, {
-            field,
-            mode,
-            points: state.points,
-            locale: UI_LOCALE,
-            showHexLabels: () => !(heatmaps.residents.enabled && heatmaps.jobs.enabled),
+
+    if (mode === 'areas' && !densityAreasGeoJson && !densityAreasFailed) {
+        void ensureDensityAreasLoaded();
+    }
+
+    const nextState = {
+        mode,
+        residentsEnabled: heatmaps.residents.enabled,
+        jobsEnabled: heatmaps.jobs.enabled,
+        residentsPoints: heatmaps.residents.points,
+        jobsPoints: heatmaps.jobs.points,
+        areasGeoJson: densityAreasGeoJson || undefined,
+        locale: UI_LOCALE,
+    };
+    if (!densityCompositeLayer) {
+        densityCompositeLayer = DENSITY_LAYER_API.createDensityCompositeLayer(L, {
+            ...nextState,
+            formatTooltip: formatDensityAreaTooltip,
         });
-        layer.addTo(map);
-        state.layer = layer;
-        state.layerMode = mode;
+        densityCompositeLayer.addTo(map);
+    } else {
+        densityCompositeLayer.setState(nextState);
     }
 }
 
@@ -9259,10 +9368,16 @@ function setDensityDisplayMode(nextMode, { syncUrl = true } = {}) {
     const normalized = DENSITY_LAYER_API ? DENSITY_LAYER_API.normalizeDensityMode(nextMode) : 'heatmap';
     if (densityDisplayMode === normalized) return;
     densityDisplayMode = normalized;
-    for (const [field, state] of Object.entries(heatmaps)) {
-        if (state.enabled && state.points.length) renderDensityLayer(field);
-        else if (state.enabled && state.layer && state.layerMode !== normalized) renderDensityLayer(field);
+    if (normalized === 'balance') {
+        for (const [field, state] of Object.entries(heatmaps)) {
+            if (!state.enabled && state.input && !state.input.disabled) {
+                state.enabled = true;
+                state.input.checked = true;
+                void loadHeatmap(field);
+            }
+        }
     }
+    syncDensityLayers();
     updateHeatmapButtons();
     if (syncUrl) syncMapLayersToUrl();
 }
@@ -9270,6 +9385,9 @@ function setDensityDisplayMode(nextMode, { syncUrl = true } = {}) {
 for (const btn of densityModeButtons) {
     btn.addEventListener('click', () => setDensityDisplayMode(btn.dataset.densityMode));
 }
+map.on('zoomend', () => {
+    if (densityDisplayMode === 'dots') updateDensityLegend();
+});
 
 function clearHeatmapLayer(field, { syncUrl = true } = {}) {
     const state = heatmaps[field];
@@ -9281,7 +9399,7 @@ function clearHeatmapLayer(field, { syncUrl = true } = {}) {
     state.layerMode = null;
     state.points = [];
     state.count = 0;
-    redrawOtherHexLayer(field);
+    syncDensityLayers();
     updateHeatmapButtons();
     if (syncUrl) syncMapLayersToUrl();
 }
@@ -9302,8 +9420,7 @@ async function loadHeatmap(field) {
         if (state.request !== controller || !state.enabled) return;
         state.points = Array.isArray(points) ? points : [];
         state.count = state.points.length;
-        renderDensityLayer(field);
-        redrawOtherHexLayer(field);
+        syncDensityLayers();
     } catch (error) {
         if (state.request !== controller || controller.signal.aborted) return;
         clearHeatmapLayer(field);
