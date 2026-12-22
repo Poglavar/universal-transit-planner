@@ -1031,11 +1031,12 @@
         unranked: { key: null, dir: 'desc' },
     };
 
-    function secondaryThTag(tab, label, key) {
-        if (!key) return `<th>${label}</th>`;
+    function secondaryThTag(tab, label, key, groupClass = '') {
+        if (!key) return `<th${groupClass ? ` class="${groupClass}"` : ''}>${label}</th>`;
         const state = secondaryTabSort[tab];
         const cls = state.key === key ? `sortable sort-${state.dir}` : 'sortable';
-        return `<th class="${cls}" data-sort-key="${key}">${label}</th>`;
+        const fullClass = groupClass ? `${cls} ${groupClass}` : cls;
+        return `<th class="${fullClass}" data-sort-key="${key}">${label}</th>`;
     }
 
     function applySecondaryTabSort(tab, projects) {
@@ -1090,22 +1091,22 @@
         }
         applySecondaryTabSort('existing', existingProjects);
         let html = `<div class="table-scroll" role="region" aria-label="Postojeće pruge" tabindex="0"><table>
-            <thead><tr>
-                <th>Mreža</th>${secondaryThTag('existing', 'Pruga', 'author_name')}<th>Oznaka</th><th>Lokacija</th>
-                ${secondaryThTag('existing', 'Duljina', 'total_length_km')}${secondaryThTag('existing', ui('Default cost', 'Zadana cijena'), 'total_cost_eur')}
-                ${secondaryThTag('existing', 'Dodano', 'created_at')}<th>Podaci</th>
+            <thead><tr class="col-headers">
+                <th class="col-group-project">Mreža</th>${secondaryThTag('existing', 'Pruga', 'author_name', 'col-group-project')}<th class="col-group-project">Oznaka</th><th class="col-group-project">Lokacija</th>
+                ${secondaryThTag('existing', 'Duljina', 'total_length_km', 'col-group-network col-group-start')}${secondaryThTag('existing', ui('Default cost', 'Zadana cijena'), 'total_cost_eur', 'col-group-network')}
+                ${secondaryThTag('existing', 'Dodano', 'created_at', 'col-group-meta col-group-start')}<th class="col-group-meta">Podaci</th>
             </tr></thead><tbody>`;
         existingProjects.forEach((project) => {
             const refs = Array.isArray(project.refs) ? project.refs : [];
             html += `<tr class="project-row" data-project-id="${project.id}">
-                <td class="network-thumb" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
-                <td class="author-cell">${projectNameMarkup(project)}</td>
-                <td class="existing-ref">${escapeHtml(refs.join(', '))}</td>
-                <td>${escapeHtml(project.location || '')}</td>
-                <td>${i18n.formatDecimal(project.total_length_km, 1)} km</td>
-                <td>${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
-                <td class="created-cell">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
-                <td>${exportButtonMarkup(project)}</td>
+                <td class="network-thumb col-group-project" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
+                <td class="author-cell col-group-project">${projectNameMarkup(project)}</td>
+                <td class="existing-ref col-group-project">${escapeHtml(refs.join(', '))}</td>
+                <td class="col-group-project">${escapeHtml(project.location || '')}</td>
+                <td class="col-group-network col-group-start">${i18n.formatDecimal(project.total_length_km, 1)} km</td>
+                <td class="col-group-network">${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
+                <td class="created-cell col-group-meta col-group-start">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
+                <td class="col-group-meta">${exportButtonMarkup(project)}</td>
             </tr>`;
         });
         html += '</tbody></table></div>';
@@ -1140,26 +1141,26 @@
         }
         applySecondaryTabSort('unranked', unrankedProjects);
         let html = `<div class="table-scroll" role="region" aria-label="Nerangirani projekti" tabindex="0"><table>
-            <thead><tr>
-                <th>Mreža</th>${secondaryThTag('unranked', 'Autor', 'author_name')}
-                ${secondaryThTag('unranked', 'Duljina', 'total_length_km')}${secondaryThTag('unranked', ui('Default cost', 'Zadana cijena'), 'total_cost_eur')}
-                ${secondaryThTag('unranked', 'Stanica', 'station_count')}<th>Status</th>
-                ${secondaryThTag('unranked', 'Dodano', 'created_at')}<th>Radnje</th>
+            <thead><tr class="col-headers">
+                <th class="col-group-project">Mreža</th>${secondaryThTag('unranked', 'Autor', 'author_name', 'col-group-project')}
+                ${secondaryThTag('unranked', 'Duljina', 'total_length_km', 'col-group-network col-group-start')}${secondaryThTag('unranked', ui('Default cost', 'Zadana cijena'), 'total_cost_eur', 'col-group-network')}
+                ${secondaryThTag('unranked', 'Stanica', 'station_count', 'col-group-network')}<th class="col-group-meta col-group-start">Status</th>
+                ${secondaryThTag('unranked', 'Dodano', 'created_at', 'col-group-meta')}<th class="col-group-meta">Radnje</th>
             </tr></thead><tbody>`;
         unrankedProjects.forEach((project) => {
             const isRanking = rankingIds.has(project.id);
             html += `<tr class="project-row" data-project-id="${project.id}">
-                <td class="network-thumb" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
-                <td class="author-cell">${projectNameMarkup(project)}</td>
-                <td>${i18n.formatDecimal(project.total_length_km, 1)} km</td>
-                <td>${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
-                <td>${project.station_count}</td>
-                <td class="unranked-status">${isRanking
+                <td class="network-thumb col-group-project" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
+                <td class="author-cell col-group-project">${projectNameMarkup(project)}</td>
+                <td class="col-group-network col-group-start">${i18n.formatDecimal(project.total_length_km, 1)} km</td>
+                <td class="col-group-network">${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
+                <td class="col-group-network">${project.station_count}</td>
+                <td class="unranked-status col-group-meta col-group-start">${isRanking
                     ? '<span class="unranked-status-pending">Računam…</span>'
                     : `<span class="unranked-reason">${project.metrics_status === 'ready'
                         ? 'Bez podataka o dosegu' : 'Čeka izračun'}</span>`}</td>
-                <td class="created-cell">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
-                <td><div class="row-actions">${exportButtonMarkup(project)}
+                <td class="created-cell col-group-meta">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
+                <td class="col-group-meta"><div class="row-actions">${exportButtonMarkup(project)}
                     <button class="rank-btn" type="button" data-rank-id="${project.id}" ${isRanking ? 'disabled' : ''}>Rangiraj</button>
                 </div></td>
             </tr>`;
@@ -1243,45 +1244,60 @@
 
         sortProjects(currentProjects, currentSortKey, currentSortDir);
 
-        function thTag(label, sortKey) {
-            if (!sortKey) return `<th>${label}</th>`;
+        function thTag(label, sortKey, groupClass = '') {
+            if (!sortKey) return `<th${groupClass ? ` class="${groupClass}"` : ''}>${label}</th>`;
             const cls = currentSortKey === sortKey
                 ? `sortable sort-${currentSortDir}`
                 : 'sortable';
-            return `<th class="${cls}" data-sort-key="${sortKey}">${label}</th>`;
+            const fullClass = groupClass ? `${cls} ${groupClass}` : cls;
+            return `<th class="${fullClass}" data-sort-key="${sortKey}">${label}</th>`;
         }
 
-        const parcelHeaderMarkup = parcelsEnabled
-            ? `${thTag(parcelMode === 'area' ? ui('Area', 'Površina') : ui('Parcels', 'Parcele'), 'parcels_all')}`
-                + `${thTag(ui('Owners', 'Suvlasnika'), 'parcels_owners')}`
-                + `${thTag(ui('≤5 owners', '≤5 suvl.'), 'parcels_up_to_five')}`
-                + `${thTag(ui('≤3 owners', '≤3 suvl.'), 'parcels_up_to_three')}`
-                + `${thTag(ui('1 owner', '1 vlasnik'), 'parcels_sole')}`
-                + `${thTag(ui('Individuals', 'Fizičke'), 'parcels_individuals')}`
-                + `${thTag(ui('Companies', 'Tvrtke'), 'parcels_companies')}`
-                + `${thTag(ui('Public', 'Javno'), 'parcels_public')}`
+        const parcelBannerMarkup = parcelsEnabled
+            ? `<th colspan="8" scope="colgroup" class="col-group-parcels col-group-start">${ui('Parcels & ownership', 'Parcele i vlasništvo')}</th>`
             : '';
 
-        function parcelCellMarkup(parcels, key) {
+        const parcelHeaderMarkup = parcelsEnabled
+            ? `${thTag(parcelMode === 'area' ? ui('Area', 'Površina') : ui('Parcels', 'Parcele'), 'parcels_all', 'col-group-parcels col-group-start')}`
+                + `${thTag(ui('Owners', 'Suvlasnika'), 'parcels_owners', 'col-group-parcels')}`
+                + `${thTag(ui('≤5 owners', '≤5 suvl.'), 'parcels_up_to_five', 'col-group-parcels')}`
+                + `${thTag(ui('≤3 owners', '≤3 suvl.'), 'parcels_up_to_three', 'col-group-parcels')}`
+                + `${thTag(ui('1 owner', '1 vlasnik'), 'parcels_sole', 'col-group-parcels')}`
+                + `${thTag(ui('Individuals', 'Fizičke'), 'parcels_individuals', 'col-group-parcels')}`
+                + `${thTag(ui('Companies', 'Tvrtke'), 'parcels_companies', 'col-group-parcels')}`
+                + `${thTag(ui('Public', 'Javno'), 'parcels_public', 'col-group-parcels')}`
+            : '';
+
+        function parcelCellMarkup(parcels, key, isGroupStart = false) {
+            const cls = isGroupStart ? 'parcel-cell col-group-parcels col-group-start' : 'parcel-cell col-group-parcels';
             const val = parcelMetricValue(parcels, key, parcelMode);
-            if (val == null) return '<td class="parcel-cell">&mdash;</td>';
+            if (val == null) return `<td class="${cls}">&mdash;</td>`;
             if (key === 'parcels_owners') {
                 const prefix = parcels?.estimated ? '≈ ' : '';
-                return `<td class="parcel-cell">${prefix}${formatNumber(val)}</td>`;
+                return `<td class="${cls}">${prefix}${formatNumber(val)}</td>`;
             }
             if (parcelMode === 'area') {
-                return `<td class="parcel-cell" title="${escapeAttribute(`${formatNumber(val)} m²`)}">${escapeHtml(formatParcelArea(val, UI_LOCALE))}</td>`;
+                return `<td class="${cls}" title="${escapeAttribute(`${formatNumber(val)} m²`)}">${escapeHtml(formatParcelArea(val, UI_LOCALE))}</td>`;
             }
-            return `<td class="parcel-cell">${formatNumber(val)}</td>`;
+            return `<td class="${cls}">${formatNumber(val)}</td>`;
         }
 
         let html = `<div class="table-scroll" role="region" aria-label="Ljestvica projekata" tabindex="0"><table>
-            <thead><tr>
-                ${thTag('#', null)}<th>Mreža</th>${thTag('Autor', 'author_name')}${thTag('Duljina', 'total_length_km')}${thTag('Cijena', 'total_cost_eur')}
-                ${thTag('Stanica', 'station_count')}${thTag('Broj veza', 'transfer_link_count')}${thTag('Stan.', 'total_population')}${thTag('Radna mj.', 'total_jobs')}
-                ${thTag('EUR/stan.', 'cost_per_person')}${thTag('EUR/r.mj.', 'cost_per_job')}${parcelHeaderMarkup}${thTag('Popularnost', 'vote_score')}
-                ${thTag('Dodano', 'created_at')}<th>Podaci</th>
-            </tr></thead><tbody>`;
+            <thead>
+                <tr class="col-group-banner">
+                    <th colspan="3" scope="colgroup" class="col-group-project">${ui('Project', 'Projekt')}</th>
+                    <th colspan="4" scope="colgroup" class="col-group-network col-group-start">${ui('Network & cost', 'Mreža i cijena')}</th>
+                    <th colspan="4" scope="colgroup" class="col-group-impact col-group-start">${ui('Catchment & value', 'Doseg i isplativost')}</th>
+                    ${parcelBannerMarkup}
+                    <th colspan="3" scope="colgroup" class="col-group-meta col-group-start">${ui('Community', 'Zajednica')}</th>
+                </tr>
+                <tr class="col-headers">
+                    ${thTag('#', null, 'col-group-project')}<th class="col-group-project">Mreža</th>${thTag('Autor', 'author_name', 'col-group-project')}${thTag('Duljina', 'total_length_km', 'col-group-network col-group-start')}${thTag('Cijena', 'total_cost_eur', 'col-group-network')}
+                    ${thTag('Stanica', 'station_count', 'col-group-network')}${thTag('Broj veza', 'transfer_link_count', 'col-group-network')}${thTag('Stan.', 'total_population', 'col-group-impact col-group-start')}${thTag('Radna mj.', 'total_jobs', 'col-group-impact')}
+                    ${thTag('EUR/stan.', 'cost_per_person', 'col-group-impact')}${thTag('EUR/r.mj.', 'cost_per_job', 'col-group-impact')}${parcelHeaderMarkup}${thTag('Popularnost', 'vote_score', 'col-group-meta col-group-start')}
+                    ${thTag('Dodano', 'created_at', 'col-group-meta')}<th class="col-group-meta">Podaci</th>
+                </tr>
+            </thead><tbody>`;
 
         currentProjects.forEach((project, index) => {
             const rank = index + 1;
@@ -1290,25 +1306,25 @@
             const parcelCellsMarkup = parcelsEnabled
                 ? ['parcels_all', 'parcels_owners', 'parcels_up_to_five', 'parcels_up_to_three',
                     'parcels_sole', 'parcels_individuals', 'parcels_companies', 'parcels_public']
-                    .map(key => parcelCellMarkup(project.parcels, key))
+                    .map((key, idx) => parcelCellMarkup(project.parcels, key, idx === 0))
                     .join('')
                 : '';
             html += `<tr class="project-row" data-project-id="${project.id}">
-                <td class="rank">${getRankMarkup(rank)}</td>
-                <td class="network-thumb" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
-                <td class="author-cell">${projectNameMarkup(project)}
+                <td class="rank col-group-project">${getRankMarkup(rank)}</td>
+                <td class="network-thumb col-group-project" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
+                <td class="author-cell col-group-project">${projectNameMarkup(project)}
                     <span class="mobile-score">${formatCurrencyMetric(project.cost_per_person)}${ui('/person', '/stan.')} · ${formatCost(project.total_cost_eur)} €</span>
                 </td>
-                <td>${i18n.formatDecimal(project.total_length_km, 1)} km</td>
-                <td>${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
-                <td>${project.station_count}</td>
-                <td>${Number(project.transfer_link_count) || 0}</td>
-                <td>${formatMetric(project.total_population)}</td>
-                <td>${formatMetric(project.total_jobs)}</td>
-                <td>${formatCurrencyMetric(project.cost_per_person)}</td>
-                <td>${formatCurrencyMetric(project.cost_per_job)}</td>
+                <td class="col-group-network col-group-start">${i18n.formatDecimal(project.total_length_km, 1)} km</td>
+                <td class="col-group-network">${formatCost(project.total_cost_eur)} &euro; ${objectsButtonMarkup(project.id)}</td>
+                <td class="col-group-network">${project.station_count}</td>
+                <td class="col-group-network">${Number(project.transfer_link_count) || 0}</td>
+                <td class="col-group-impact col-group-start">${formatMetric(project.total_population)}</td>
+                <td class="col-group-impact">${formatMetric(project.total_jobs)}</td>
+                <td class="col-group-impact">${formatCurrencyMetric(project.cost_per_person)}</td>
+                <td class="col-group-impact">${formatCurrencyMetric(project.cost_per_job)}</td>
                 ${parcelCellsMarkup}
-                <td class="popularity-cell">
+                <td class="popularity-cell col-group-meta col-group-start">
                     <div class="vote-controls">
                         <button
                             type="button"
@@ -1329,8 +1345,8 @@
                         >&#9660;</button>
                     </div>
                 </td>
-                <td class="created-cell">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
-                <td>${exportButtonMarkup(project)}</td>
+                <td class="created-cell col-group-meta">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
+                <td class="col-group-meta">${exportButtonMarkup(project)}</td>
             </tr>`;
         });
 
