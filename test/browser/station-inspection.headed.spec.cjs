@@ -235,7 +235,7 @@ test('shared prices reopen without changing the saved project or local prices', 
 
 test.describe('phone controls', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-  test('phone controls have touch targets and explain disabled tools on tap', async ({ page }) => {
+  test('phone controls have touch targets and toggle Edit mode without an edit bar', async ({ page }) => {
     await openPlanner(page);
     const menu = page.locator('#toggleControls');
     if (await menu.getAttribute('aria-expanded') === 'true') await menu.click();
@@ -243,16 +243,12 @@ test.describe('phone controls', () => {
       const box = await page.locator(selector).boundingBox();
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
-    if (await page.locator('#mapActionPanel').isHidden()) {
-      await page.locator('#toggleMapActions').tap();
-    }
-    const station = page.locator('#toggleStationPlacement');
-    await expect(station).toBeDisabled();
-    const box = await station.boundingBox();
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(page.locator('.toast').last()).toContainText('Nacrtajte prvo trasu.');
+    await expect(page.locator('#mapActionPanel')).toHaveCount(0);
+    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
     await openSaved(page, '');
+    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'false');
     await page.locator('#toggleMapActions').tap();
+    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
     if (await menu.getAttribute('aria-expanded') === 'false') await menu.tap();
     await expect(page.locator('.sidebar-tab').first()).toBeVisible();
     await page.locator('.sidebar-tab').first().scrollIntoViewIfNeeded();

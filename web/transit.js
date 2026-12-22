@@ -14348,6 +14348,18 @@ function syncDraftFinishMarker() {
     container.className = 'draft-finish-anchor';
     const row = document.createElement('div');
     row.className = 'draft-node-actions';
+    // Flip [✓][×] to the left of the node when placing it on the right would
+    // clip behind the open sidebar or the right viewport edge.
+    const mapRect = map.getContainer().getBoundingClientRect();
+    const controlsEl = document.getElementById('controls');
+    const controlsRect = (sidebarOpen && controlsEl && !controlsEl.classList.contains('collapsed') && !mobileSidebarMedia.matches)
+        ? controlsEl.getBoundingClientRect()
+        : null;
+    const visibleRight = controlsRect ? controlsRect.left : mapRect.right;
+    const lastPt = map.latLngToContainerPoint(last);
+    if (mapRect.left + lastPt.x + 105 > visibleRight) {
+        row.classList.add('is-left');
+    }
 
     if (currentLinePoints.length >= 2) {
         const finishBtn = document.createElement('button');

@@ -2234,6 +2234,10 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     align-items: center;
     gap: 6px;
 }
+.draft-node-actions.is-left {
+    left: auto;
+    right: 20px;
+}
 .draft-finish-btn,
 .draft-cancel-node-btn {
     display: inline-flex;

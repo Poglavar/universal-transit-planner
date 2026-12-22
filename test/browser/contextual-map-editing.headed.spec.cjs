@@ -301,4 +301,202 @@ test.describe('contextual map-click editing', () => {
     await expect(page.locator('#walkMinutes')).toBeEnabled();
     await expect(page.locator('#group-doseg')).not.toHaveClass(/is-recalculating/);
   });
+
+  test('1435 mm track drawing, canceling node 1, extending from end node, and branching onto an existing track', async ({ page }) => {
+    // Cancel draft immediately after placing node 1 via × -> returns cleanly to explore with 0 tracks.
+    await clickMap(page, 0.35, 0.55);
+    await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').click();
+    expect(await page.evaluate(() => ({ mode: currentMode, pts: currentLinePoints.length, gauge: draftGauge() }))).toEqual({
+      mode: 'drawLine', pts: 1, gauge: 'g1435',
+    });
+    await page.locator('.draft-cancel-node-btn').click();
+    await expect.poll(() => page.evaluate(() => ({ mode: currentMode, tracks: project.tracks.length }))).toEqual({
+      mode: 'explore', tracks: 0,
+    });
+
+    // Draw a 1435 mm track and finish via Enter key.
+    await clickMap(page, 0.30, 0.50);
+    await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').click();
+    await clickMap(page, 0.50, 0.50);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => ({
+      mode: currentMode,
+      tracks: project.tracks.map(t => ({ gauge: t.gauge, nodes: t.latlngs.length })),
+    }))).toEqual({
+      mode: 'explore',
+      tracks: [{ gauge: 'g1435', nodes: 2 }],
+    });
+
+    // Extend the track from its end node via node popup "+" (inherits 1435 mm without gauge popup).
+    const end = await nodeSpot(page, 0, 1);
+    await page.mouse.click(end.x, end.y);
+    await page.locator('.map-ctx-btn[data-ctx-action="extend-track"]').click();
+    expect(await page.evaluate(() => ({ mode: currentMode, extending: Boolean(extendingTrack), gauge: draftGauge() }))).toEqual({
+      mode: 'drawLine', extending: true, gauge: 'g1435',
+    });
+    await clickMap(page, 0.68, 0.50);
+    await page.locator('.draft-finish-btn').click();
+    await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(3);
+
+    // Branch a second 1435 mm track and snap-join its end onto the middle node
+    // of the first track -> splits track 1 at the junction + adds branch = 3 tracks.
+    await clickMap(page, 0.50, 0.30);
+    await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').click();
+    const joinTarget = await nodeSpot(page, 0, 1);
+    await page.mouse.move(joinTarget.x, joinTarget.y);
+    await page.mouse.click(joinTarget.x, joinTarget.y);
+    await expect.poll(() => page.evaluate(() => ({
+      mode: currentMode,
+      tracks: project.tracks.length,
+    }))).toEqual({ mode: 'explore', tracks: 3 });
+  });
+
+  test('floating Undo reverts drags, node insertions, and new tracks, then hides when history is empty', async ({ page }) => {
+    await expect(page.locator('#undoMapAction')).toBeHidden();
+    await drawRoute(page, [[0.30, 0.50], [0.62, 0.50]]);
+    // Drawing a track pushes an undoable step onto the edit stack.
+    await expect(page.locator('#undoMapAction')).toBeVisible();
+
+    // Insert a middle node via track context menu.
+    await clickRoute(page, 0, 0.5);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-node"]').click();
+    await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(3);
+
+    // Drag the new middle node -> Undo reverts drag, then insertion, then new track, then hides.
+    const beforeDrag = await page.evaluate(() => [...project.tracks[0].latlngs[1]]);
+    const mid = await nodeSpot(page, 0, 1);
+    await drag(page, mid, { x: mid.x, y: mid.y - 45 });
+    await expect.poll(async () => {
+      const p = await page.evaluate(() => project.tracks[0].latlngs[1]);
+      return Math.hypot(p[0] - beforeDrag[0], p[1] - beforeDrag[1]);
+    }).toBeGreaterThan(0.0002);
+
+    await page.locator('#undoMapAction').click();
+    await expect.poll(async () => {
+      const p = await page.evaluate(() => project.tracks[0].latlngs[1]);
+      return Math.hypot(p[0] - beforeDrag[0], p[1] - beforeDrag[1]);
+    }).toBeLessThan(0.00005);
+
+    await page.locator('#undoMapAction').click();
+    await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(2);
+
+    await page.locator('#undoMapAction').click();
+    await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(0);
+    await expect(page.locator('#undoMapAction')).toBeHidden();
+  });
+
+  test('full route (Linija) lifecycle: place stations & depot, build line, add train, cover clock on station dialog, remove station & track', async ({ page }) => {
+    await drawRoute(page, [[0.26, 0.50], [0.44, 0.50], [0.62, 0.50]], { gauge: 'g1000' });
+
+    // Place a depot at the left end node and two normal stations along the track.
+    const leftEnd = await nodeSpot(page, 0, 0);
+    await page.mouse.click(leftEnd.x, leftEnd.y);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-depot"]').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
+
+    await clickRoute(page, 0, 0.35);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(2);
+
+    await clickRoute(page, 0, 0.78);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(3);
+
+    // Clicking a station opens #selectionSheet and hides .sim-panel cleanly (no peeking clock).
+    const st1 = await stationSpot(page, 1);
+    await page.mouse.click(st1.x, st1.y);
+    await expect(sheet(page)).toBeVisible();
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.sim-panel')).display)).toBe('none');
+
+    // Closing the station dialog restores .sim-panel and uncovers the depot at the left end.
+    await sheet(page).locator('.popup-close').click();
+    await expect(sheet(page)).toBeHidden();
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.sim-panel')).display)).not.toBe('none');
+
+    // Click the depot to open Remiza 1 dialog and click "Dodaj liniju".
+    const depot = await stationSpot(page, 0);
+    await page.mouse.click(depot.x, depot.y);
+    const newLineBtn = sheet(page).locator('.sel-popup-btn-add-line');
+    await expect(newLineBtn).toBeVisible();
+    await newLineBtn.click();
+
+    // Add both reachable stations via the line-builder picker, then finish the line.
+    await expect(page.locator('.line-picker-btn').first()).toBeVisible();
+    await page.locator('.line-picker-btn').first().click();
+    await expect(page.locator('.line-picker-confirm-btn')).toBeVisible();
+    await page.locator('.line-picker-confirm-btn').click();
+
+    await expect(page.locator('.line-picker-btn').first()).toBeVisible();
+    await page.locator('.line-picker-btn').first().click();
+    await expect(page.locator('.line-picker-confirm-btn')).toBeVisible();
+    await page.locator('.line-picker-confirm-btn').click();
+
+    await expect(page.locator('.line-picker-finish')).toBeVisible();
+    await page.locator('.line-picker-finish').click();
+
+    await expect.poll(async () => (await plannerState(page)).lines.length).toBe(1);
+    expect(await page.evaluate(() => project.lines[0].stationIds.length)).toBe(3);
+
+    // Switch sidebar to Linije tab, open L1 dialog, and add a second train via "+ Vlak".
+    await page.locator('.sidebar-tab[data-tab="lines"]').click();
+    await expect(page.locator('#routesListContent .line-item')).toHaveCount(1);
+    await page.locator('#routesListContent .line-item').first().click();
+    await expect(sheet(page).locator('.line-popup-add-train')).toBeVisible();
+    const trainsBefore = await page.evaluate(() => project.lines[0].trains?.length || 0);
+    await sheet(page).locator('.line-popup-add-train').click();
+    await expect.poll(() => page.evaluate(() => project.lines[0].trains?.length || 0)).toBe(trainsBefore + 1);
+
+    // Delete L1 via its dialog's Ukloni button + confirmation modal.
+    await sheet(page).locator('.sel-popup-btn-delete').click();
+    await expect(page.locator('#confirmModalOk')).toBeVisible();
+    await page.locator('#confirmModalOk').click();
+    await expect.poll(async () => (await plannerState(page)).lines.length).toBe(0);
+
+    // Remove a normal station via its dialog's Ukloni button + confirmation modal.
+    const st1After = await stationSpot(page, 1);
+    await page.mouse.click(st1After.x, st1After.y);
+    await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
+    await sheet(page).locator('.sel-popup-btn-delete').click();
+    await expect(page.locator('#confirmModalOk')).toBeVisible();
+    await page.locator('#confirmModalOk').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(2);
+
+    // Remove the track via its dialog's Ukloni button + confirmation modal.
+    await clickRoute(page, 0, 0.35);
+    await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
+    await sheet(page).locator('.sel-popup-btn-delete').click();
+    await expect(page.locator('#confirmModalOk')).toBeVisible();
+    await page.locator('#confirmModalOk').click();
+    await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(0);
+  });
+});
+
+test.describe('touch-only draw pill', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('shows minimal bottom-center Add point pill only while drawing on touch screens', async ({ page }) => {
+    await openPlanner(page);
+    const menu = page.locator('#toggleControls');
+    if (await menu.getAttribute('aria-expanded') === 'true') await menu.click();
+
+    await expect(page.locator('#touchDrawPill')).toBeHidden();
+    await expect(page.locator('#mapCenterTarget')).toBeHidden();
+
+    // Tap empty map -> choose 1435 mm -> touch draw pill and center target appear.
+    await clickMap(page, 0.5, 0.5);
+    await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').tap();
+
+    await expect(page.locator('#touchDrawPill')).toBeVisible();
+    await expect(page.locator('#mapCenterTarget')).toBeVisible();
+
+    // Pan slightly and tap the touch pill to add point 2, then finish.
+    await page.evaluate(() => map.panBy([90, -40], { animate: false }));
+    await page.locator('#touchDrawAddPoint').tap();
+    expect(await page.evaluate(() => currentLinePoints.length)).toBe(2);
+    await page.locator('.draft-finish-btn').tap();
+
+    await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(1);
+    await expect(page.locator('#touchDrawPill')).toBeHidden();
+    await expect(page.locator('#mapCenterTarget')).toBeHidden();
+  });
 });

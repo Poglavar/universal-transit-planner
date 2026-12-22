@@ -72,11 +72,9 @@ test('auto-snaps 1435 mm drawing to a visible existing railway with a line label
   const railFy = 0.35;
   await installMockReferenceRail(page, { railFy });
 
-  await startRoute(page, 'g1435');
+  // Place first point away from the reference rail via bare-map gauge choice.
+  await startRoute(page, 'g1435', [0.35, 0.6]);
   await waitForSnapGeometryLoaded(page);
-
-  // Place first point away from the reference rail.
-  await clickMap(page, 0.35, 0.6);
 
   // Hover near the mocked M202 line: purple marker + line label appear automatically.
   const nearRail = await mapSpot(page, 0.5, railFy + 0.01);

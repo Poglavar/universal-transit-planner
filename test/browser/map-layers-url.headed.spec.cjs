@@ -96,4 +96,22 @@ test.describe('map layers URL synchronization', () => {
     await expect.poll(() => new URL(page.url()).searchParams.get('layers')).toBe('developability,rail,numbers');
     await expect.poll(() => tileUrls.length).toBeGreaterThan(0);
   });
+
+  test('toggling Javno zemljište updates URL and requests public-land tiles', async ({ page }) => {
+    const tileUrls = [];
+    const tinyPng = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    );
+    await openPlanner(page);
+    await page.route('**/api/parcels/ownership-public-land/**', route => {
+      tileUrls.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'image/png', body: tinyPng });
+    });
+
+    await page.locator('#controls summary').filter({ hasText: 'Slojevi karte' }).click();
+    await page.locator('label[for="togglePublicLand"]').click();
+    await expect.poll(() => new URL(page.url()).searchParams.get('layers')).toBe('public,rail,numbers');
+    await expect.poll(() => tileUrls.length).toBeGreaterThan(0);
+  });
 });
