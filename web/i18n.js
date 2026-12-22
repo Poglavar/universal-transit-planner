@@ -750,8 +750,9 @@
         Click a row to open the project on the map. Download ZIP exports tracks and stations as 3D GeoJSON,
         with service lines and connections as JSON.
         When resident or job estimates change, the leaderboard updates in the background.
-        The previous results stay visible until the calculation finishes. Rankings use each project's saved
-        walking time. Catchment on the map uses the selected walking time. Both views count overlaps only once.`;
+        The previous results stay visible until the calculation finishes. By default, every ranked project is
+        calculated for a 10-minute walk; use the slider to recalculate the whole leaderboard for another walking
+        time. Catchment on the map uses the selected walking time. Both views count overlaps only once.`;
 
     function normalizeLanguage(value) {
         const language = String(value || '').trim().toLowerCase().split('-')[0];

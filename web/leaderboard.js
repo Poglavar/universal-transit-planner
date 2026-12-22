@@ -14,12 +14,16 @@
     // Timestamp formatting/comparison lives in leaderboard-format.js so it is
     // unit-testable without a browser (see leaderboard-format.test.mjs).
     const {
+        DEFAULT_WALK_MINUTES,
+        applyWalkOverrides,
         displayProjectName,
+        formatWalkEstimate,
         leaderboardTabQueryValue,
         findProjectById,
         formatCreatedAt,
         normalizeLeaderboardTab,
         timestampValue,
+        walkProgressPercent,
     } = window.__leaderboardFormat;
     const i18n = window.__transitI18n;
     const UI_LOCALE = i18n?.locale || 'en';
@@ -31,6 +35,15 @@
     const myPrices = document.getElementById('myPrices');
     const priceMode = document.getElementById('priceMode');
     const calculatedAt = document.getElementById('boardCalculatedAt');
+    const walkTimeBar = document.getElementById('walkTimeBar');
+    const walkTimeLabel = document.getElementById('walkTimeLabel');
+    const walkTimeSlider = document.getElementById('walkTimeSlider');
+    const walkTimeValue = document.getElementById('walkTimeValue');
+    const recalcWalkBtn = document.getElementById('recalcWalkBtn');
+    const resetWalkBtn = document.getElementById('resetWalkBtn');
+    const walkProgressWrap = document.getElementById('walkProgressWrap');
+    const walkProgress = document.getElementById('walkProgress');
+    const walkProgressText = document.getElementById('walkProgressText');
     function showCalculationTime(value) {
         const at = timestampValue(value);
         calculatedAt.hidden = at === null;
@@ -103,6 +116,230 @@
     let listRevision = 0;
     let serverProjects = [];
     let currentProjects = [];
+
+    // Canonical leaderboard walk time is 10 min. Moving the slider queries a
+    // fast server estimate; recalculation only runs when the user clicks the
+    // Recalculate button.
+    const walkTimeEnabled = APP_CONFIG.capabilities?.routing !== false
+        && Boolean(walkTimeBar && walkTimeSlider && walkTimeValue && recalcWalkBtn);
+    let appliedWalkMinutes = DEFAULT_WALK_MINUTES;
+    let selectedWalkMinutes = DEFAULT_WALK_MINUTES;
+    let activeWalkRows = null;
+    let activeWalkCalculatedAt = null;
+    let walkEstimateToken = 0;
+    let walkEstimateTimer = null;
+    let walkPollTimer = null;
+    let walkRecalcInFlight = false;
+
+    if (walkTimeEnabled) {
+        walkTimeLabel.textContent = ui('Walk time:', 'Vrijeme hodanja:');
+        resetWalkBtn.textContent = ui(`Reset to ${DEFAULT_WALK_MINUTES} min`, `Vrati na ${DEFAULT_WALK_MINUTES} min`);
+    }
+
+    function cancelWalkTimers() {
+        if (walkEstimateTimer) {
+            clearTimeout(walkEstimateTimer);
+            walkEstimateTimer = null;
+        }
+        if (walkPollTimer) {
+            clearTimeout(walkPollTimer);
+            walkPollTimer = null;
+        }
+    }
+
+    function syncWalkControls() {
+        if (!walkTimeEnabled) return;
+        const showBar = activeTab === 'ranked';
+        walkTimeBar.hidden = !showBar;
+        if (!showBar) return;
+        walkTimeSlider.value = String(selectedWalkMinutes);
+        walkTimeValue.textContent = `${selectedWalkMinutes} min`;
+        walkTimeSlider.disabled = walkRecalcInFlight;
+        resetWalkBtn.hidden = walkRecalcInFlight || appliedWalkMinutes === DEFAULT_WALK_MINUTES;
+        resetWalkBtn.disabled = walkRecalcInFlight;
+        if (walkRecalcInFlight) {
+            recalcWalkBtn.hidden = true;
+            walkProgressWrap.hidden = false;
+        } else {
+            walkProgressWrap.hidden = true;
+            if (selectedWalkMinutes === appliedWalkMinutes) {
+                recalcWalkBtn.hidden = true;
+            }
+        }
+    }
+
+    function updateWalkProgress(status) {
+        if (!walkTimeEnabled) return;
+        const pct = walkProgressPercent(status);
+        walkProgress.value = pct;
+        const eta = formatWalkEstimate(status.remaining_seconds, UI_LOCALE);
+        walkProgressText.textContent = ui(
+            `Recalculating ${status.walk_minutes} min… ${pct}% (${eta})`,
+            `Preračunavam ${status.walk_minutes} min… ${pct}% (${eta})`,
+        );
+    }
+
+    function requestWalkEstimate(minutes) {
+        if (!walkTimeEnabled || walkRecalcInFlight || activeTab !== 'ranked') return;
+        const token = ++walkEstimateToken;
+        if (walkEstimateTimer) clearTimeout(walkEstimateTimer);
+
+        if (minutes === appliedWalkMinutes) {
+            recalcWalkBtn.hidden = true;
+            return;
+        }
+        if (minutes === DEFAULT_WALK_MINUTES) {
+            const label = formatWalkEstimate(0, UI_LOCALE);
+            recalcWalkBtn.textContent = `${ui('Recalculate', 'Preračunaj')} (${label})`;
+            recalcWalkBtn.disabled = false;
+            recalcWalkBtn.hidden = false;
+            return;
+        }
+
+        recalcWalkBtn.textContent = `${ui('Recalculate', 'Preračunaj')} (…)`;
+        recalcWalkBtn.disabled = true;
+        recalcWalkBtn.hidden = false;
+
+        walkEstimateTimer = setTimeout(async () => {
+            walkEstimateTimer = null;
+            try {
+                const status = await leaderboardDataApi.fetchWalkStatus(minutes);
+                if (token !== walkEstimateToken || walkRecalcInFlight || activeTab !== 'ranked') return;
+                const seconds = status.status === 'ready'
+                    ? 0
+                    : (status.status === 'running' ? status.remaining_seconds : status.estimated_seconds);
+                const eta = formatWalkEstimate(seconds, UI_LOCALE);
+                recalcWalkBtn.textContent = `${ui('Recalculate', 'Preračunaj')} (${eta})`;
+                recalcWalkBtn.disabled = false;
+                recalcWalkBtn.hidden = false;
+            } catch {
+                if (token !== walkEstimateToken || walkRecalcInFlight || activeTab !== 'ranked') return;
+                recalcWalkBtn.textContent = ui('Recalculate', 'Preračunaj');
+                recalcWalkBtn.disabled = false;
+                recalcWalkBtn.hidden = false;
+            }
+        }, 150);
+    }
+
+    async function applyDefaultWalkTime() {
+        cancelWalkTimers();
+        ++walkEstimateToken;
+        walkRecalcInFlight = false;
+        appliedWalkMinutes = DEFAULT_WALK_MINUTES;
+        selectedWalkMinutes = DEFAULT_WALK_MINUTES;
+        activeWalkRows = null;
+        activeWalkCalculatedAt = null;
+        syncWalkControls();
+        showFeedback('');
+        await rebuildCurrentProjects();
+    }
+
+    async function finishWalkRecalculation(minutes, data) {
+        cancelWalkTimers();
+        walkRecalcInFlight = false;
+        const rows = minutes === DEFAULT_WALK_MINUTES ? null : (Array.isArray(data?.rows) ? data.rows : null);
+        if (minutes !== DEFAULT_WALK_MINUTES) {
+            try {
+                applyWalkOverrides(serverProjects, rows);
+            } catch {
+                // Never mix catchments when the ranked list changed mid-run.
+                appliedWalkMinutes = DEFAULT_WALK_MINUTES;
+                activeWalkRows = null;
+                activeWalkCalculatedAt = null;
+                syncWalkControls();
+                requestWalkEstimate(selectedWalkMinutes);
+                showFeedback(ui(
+                    'The ranked list changed during recalculation. Showing the 10-minute default — click Recalculate to try again.',
+                    'Popis projekata se promijenio tijekom preračuna. Prikazano je zadanih 10 min — kliknite Preračunaj ponovno.',
+                ), true);
+                await rebuildCurrentProjects();
+                return;
+            }
+        }
+        appliedWalkMinutes = minutes;
+        selectedWalkMinutes = minutes;
+        activeWalkRows = rows;
+        activeWalkCalculatedAt = minutes === DEFAULT_WALK_MINUTES ? null : (data?.calculated_at || null);
+        syncWalkControls();
+        showFeedback(ui(
+            `Leaderboard recalculated for a ${minutes}-minute walk.`,
+            `Ljestvica je preračunata za ${minutes} min hodanja.`,
+        ));
+        await rebuildCurrentProjects();
+    }
+
+    async function startWalkRecalculation() {
+        if (!walkTimeEnabled || walkRecalcInFlight || activeTab !== 'ranked') return;
+        const targetWalk = selectedWalkMinutes;
+        if (targetWalk === appliedWalkMinutes) return;
+        if (targetWalk === DEFAULT_WALK_MINUTES) {
+            await applyDefaultWalkTime();
+            return;
+        }
+
+        cancelWalkTimers();
+        ++walkEstimateToken;
+        walkRecalcInFlight = true;
+        showFeedback('');
+        walkProgress.value = 0;
+        walkProgressText.textContent = ui(
+            `Starting ${targetWalk} min recalculation…`,
+            `Pokrećem preračun za ${targetWalk} min…`,
+        );
+        syncWalkControls();
+
+        try {
+            const { data } = await leaderboardDataApi.startWalkRecalculation(targetWalk);
+            if (activeTab !== 'ranked') {
+                walkRecalcInFlight = false;
+                return;
+            }
+            if (data.status === 'ready') {
+                await finishWalkRecalculation(targetWalk, data);
+                return;
+            }
+            updateWalkProgress(data);
+            const poll = async () => {
+                if (!walkRecalcInFlight || activeTab !== 'ranked') return;
+                try {
+                    const status = await leaderboardDataApi.fetchWalkStatus(targetWalk);
+                    if (!walkRecalcInFlight || activeTab !== 'ranked') return;
+                    if (status.status === 'ready') {
+                        await finishWalkRecalculation(targetWalk, status);
+                        return;
+                    }
+                    if (status.status === 'failed') {
+                        throw new Error(status.error || ui('Recalculation failed.', 'Preračun nije uspio.'));
+                    }
+                    updateWalkProgress(status);
+                    walkPollTimer = setTimeout(poll, 1500);
+                } catch (error) {
+                    cancelWalkTimers();
+                    walkRecalcInFlight = false;
+                    syncWalkControls();
+                    requestWalkEstimate(selectedWalkMinutes);
+                    showFeedback(error.message || ui('Recalculation failed.', 'Preračun nije uspio.'), true);
+                }
+            };
+            walkPollTimer = setTimeout(poll, 1500);
+        } catch (error) {
+            cancelWalkTimers();
+            walkRecalcInFlight = false;
+            syncWalkControls();
+            requestWalkEstimate(selectedWalkMinutes);
+            showFeedback(error.message || ui('Recalculation failed.', 'Preračun nije uspio.'), true);
+        }
+    }
+
+    if (walkTimeEnabled) {
+        walkTimeSlider.addEventListener('input', () => {
+            selectedWalkMinutes = Number(walkTimeSlider.value) || DEFAULT_WALK_MINUTES;
+            walkTimeValue.textContent = `${selectedWalkMinutes} min`;
+            requestWalkEstimate(selectedWalkMinutes);
+        });
+        recalcWalkBtn.addEventListener('click', () => { void startWalkRecalculation(); });
+        resetWalkBtn.addEventListener('click', () => { void applyDefaultWalkTime(); });
+    }
 
     // Ranked / Unranked / Postojeće tabs. Membership is not exclusive: a saved
     // reference railway can also be unranked because it has no ridership data.
@@ -618,7 +855,7 @@
     async function rebuildCurrentProjects() {
         const revision = ++priceRevision;
         if (activeTab !== 'ranked') return;
-        const projects = serverProjects;
+        const projects = applyWalkOverrides(serverProjects, activeWalkRows);
         let next;
         try {
             if (mine) {
@@ -629,7 +866,7 @@
             } else {
                 next = projects.map(cloneProject);
             }
-            showFeedback('');
+            if (!walkRecalcInFlight && appliedWalkMinutes === DEFAULT_WALK_MINUTES) showFeedback('');
         } catch (error) {
             if (revision !== priceRevision || activeTab !== 'ranked') return;
             // Do not mix public and repriced rows, even if only one bill failed.
@@ -639,7 +876,7 @@
         }
         contentDiv.removeAttribute('aria-busy');
         currentProjects = next;
-        showCalculationTime(projects[0]?.leaderboard_calculated_at);
+        showCalculationTime(activeWalkCalculatedAt || serverProjects[0]?.leaderboard_calculated_at);
         renderLeaderboard();
     }
 
@@ -714,9 +951,14 @@
         }
         ++listRevision;
         ++priceRevision;
+        if (activeTab !== 'ranked') {
+            cancelWalkTimers();
+            walkRecalcInFlight = false;
+        }
         contentDiv.removeAttribute('aria-busy');
         showFeedback('');
         syncTabLinks();
+        syncWalkControls();
         calculatedAt.hidden = true;
         if (activeTab === 'unranked') loadUnranked();
         else if (activeTab === 'existing') loadExisting();
@@ -1259,6 +1501,13 @@
             // the stored ranking has not changed since the last visible visit.
             const summary = JSON.stringify(payload);
             if (preserveContent && summary === previousSummary && serverProjects.length) return;
+            if (summary !== previousSummary && appliedWalkMinutes !== DEFAULT_WALK_MINUTES) {
+                appliedWalkMinutes = DEFAULT_WALK_MINUTES;
+                selectedWalkMinutes = DEFAULT_WALK_MINUTES;
+                activeWalkRows = null;
+                activeWalkCalculatedAt = null;
+                syncWalkControls();
+            }
             previousSummary = summary;
             serverProjects = payload.map(applyCachedProjectDetail);
             updateTabCount('ranked', serverProjects.length);
@@ -1321,7 +1570,7 @@
     // The map keeps its iframe mounted between visits. Never poll a closed
     // dialog or a hidden page. A long-lived visible board also picks up changes.
     function refreshVisibleBoard() {
-        if (document.hidden || activeTab !== 'ranked' || pendingVotes.size) return;
+        if (document.hidden || activeTab !== 'ranked' || pendingVotes.size || walkRecalcInFlight) return;
         if (host && !window.frameElement?.closest('dialog')?.open) return;
         loadLeaderboard({ preserveContent: true });
     }

@@ -699,7 +699,7 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-2">
+    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261222-1">
 </head>
 
 <body data-page="leaderboard">
@@ -732,7 +732,8 @@
         Klikom na redak otvarate projekt na karti.
         Preuzmi ZIP izvozi trase i stanice kao 3D GeoJSON te linije i veze kao JSON.
         Kad se promijene procjene broja stanovnika ili radnih mjesta, ljestvica se ažurira u pozadini.
-        Do završetka izračuna prikazuju se prethodni rezultati. Za svaki se projekt koristi spremljeno vrijeme hodanja.
+        Do završetka izračuna prikazuju se prethodni rezultati. Ljestvica se zadano računa za 10 min hodanja za sve
+        projekte; klizačem možete preračunati cijelu ljestvicu za drugo vrijeme hodanja.
         Doseg na karti koristi odabrano vrijeme hodanja. Preklapanja se u oba prikaza broje samo jednom.
         </div>
     </details>
@@ -786,6 +787,26 @@
             aria-selected="false">Postojeće <span class="lb-tab-count">…</span></a>
     </div>
 
+    <div id="walkTimeBar" class="walk-time-bar" hidden>
+        <label class="walk-time-label" for="walkTimeSlider" id="walkTimeLabel"></label>
+        <div class="walk-time-slider-wrap">
+            <input id="walkTimeSlider" type="range" min="5" max="20" step="1" value="10" list="walkTimeTicks">
+            <datalist id="walkTimeTicks">
+                <option value="5"></option>
+                <option value="10"></option>
+                <option value="15"></option>
+                <option value="20"></option>
+            </datalist>
+            <output id="walkTimeValue" class="walk-time-value" for="walkTimeSlider">10 min</output>
+        </div>
+        <button id="recalcWalkBtn" class="walk-recalc-btn" type="button" hidden></button>
+        <button id="resetWalkBtn" class="walk-reset-btn" type="button" hidden></button>
+        <div id="walkProgressWrap" class="walk-progress-wrap" hidden aria-live="polite">
+            <progress id="walkProgress" max="100" value="0"></progress>
+            <span id="walkProgressText" class="walk-progress-text"></span>
+        </div>
+    </div>
+
     <div id="content">
         <div class="loading" data-i18n="loading">Ucitavam...</div>
     </div>
@@ -804,11 +825,11 @@
     <script src="runtime-config.js?v=20261221-1"></script>
     <script>window.__transitI18n.boot();</script>
     <script src="city-branding.js"></script>
-    <script src="leaderboard-api.js?v=20261221-5"></script>
-    <script src="leaderboard-format.js?v=20260803-1"></script>
+    <script src="leaderboard-api.js?v=20261222-1"></script>
+    <script src="leaderboard-format.js?v=20261222-1"></script>
     <script src="project-export.js?v=20261219-1"></script>
     <script src="network-thumbnail.js?v=20261219-1"></script>
-    <script src="leaderboard.js?v=20261221-5"></script>
+    <script src="leaderboard.js?v=20261222-1"></script>
 </body>
 
 </html>

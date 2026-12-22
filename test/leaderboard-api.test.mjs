@@ -199,6 +199,34 @@ test('detached rows are ignored and a failed visible preview can be retried', as
     assert.equal(rendered, 1);
 });
 
+test('walk-time endpoints fetch estimates and trigger recalculation with error status preserved', async () => {
+    const calls = [];
+    const api = createClient({
+        apiBaseUrl: '/api',
+        fetchImpl: async (url, init) => {
+            calls.push([url, init]);
+            if (init?.method === 'POST') {
+                const body = JSON.parse(init.body);
+                if (body.walk_minutes === 20) {
+                    return new Response(JSON.stringify({ error: 'Busy', active_walk_minutes: 15 }), { status: 409 });
+                }
+                return new Response(JSON.stringify({ walk_minutes: 15, status: 'running', remaining_seconds: 120 }), { status: 202 });
+            }
+            return json({ walk_minutes: 15, status: 'idle', estimated_seconds: 180 });
+        },
+    });
+
+    const est = await api.fetchWalkStatus(15);
+    assert.equal(est.estimated_seconds, 180);
+    assert.equal(calls[0][0], '/api/transit/leaderboard-walk?walk_minutes=15');
+
+    const started = await api.startWalkRecalculation(15);
+    assert.equal(started.httpStatus, 202);
+    assert.equal(started.data.status, 'running');
+
+    await assert.rejects(api.startWalkRecalculation(20), err => err.status === 409 && err.message === 'Busy');
+});
+
 test('without IntersectionObserver, previews still wait for an explicit user action', async () => {
     let loads = 0;
     const cell = { isConnected: true };

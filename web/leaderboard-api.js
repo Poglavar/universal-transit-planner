@@ -67,8 +67,37 @@
             return bills;
         }
 
+        async function fetchWalkStatus(walkMinutes) {
+            const response = await request(
+                base + '/transit/leaderboard-walk?walk_minutes=' + encodeURIComponent(String(walkMinutes)),
+                { cache: 'no-store' },
+            );
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || ('Walk-time estimate failed (' + response.status + ').'));
+            return payload;
+        }
+
+        async function startWalkRecalculation(walkMinutes) {
+            const response = await request(base + '/transit/leaderboard-walk', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ walk_minutes: Number(walkMinutes) }),
+                cache: 'no-store',
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const error = new Error(payload.error || ('Walk-time recalculation failed (' + response.status + ').'));
+                error.status = response.status;
+                error.payload = payload;
+                throw error;
+            }
+            return { httpStatus: response.status, data: payload };
+        }
+
         return Object.freeze({
             fetchQuantities,
+            fetchWalkStatus,
+            startWalkRecalculation,
             fetchLeaderboard(sort) {
                 const selectedSort = encodeURIComponent(String(sort || 'cost_per_person'));
                 return readPages('leaderboard?sort=' + selectedSort + '&view=summary');

@@ -10,6 +10,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
+    const DEFAULT_WALK_MINUTES = 10;
     const SHORT_MONTHS_HR = [
         'sij', 'velj', 'ožu', 'tra', 'svi', 'lip', 'srp', 'kol', 'ruj', 'lis', 'stu', 'pro',
     ];
@@ -80,15 +81,63 @@
         return cleaned || original;
     }
 
+    function formatWalkEstimate(seconds, locale = 'en') {
+        const isCroatian = String(locale).toLowerCase().startsWith('hr');
+        const value = Number(seconds);
+        if (!Number.isFinite(value) || value <= 0) return isCroatian ? 'odmah' : 'instant';
+        if (value < 60) return `~${Math.ceil(value)} s`;
+        return `~${Math.max(1, Math.round(value / 60))} min`;
+    }
+
+    function walkProgressPercent(status) {
+        if (!status || typeof status !== 'object') return 0;
+        const totalStations = Math.max(0, Number(status.total_missing_stations) || 0);
+        const totalProjects = Math.max(0, Number(status.total_projects) || 0);
+        const totalUnits = totalStations + totalProjects;
+        if (totalUnits <= 0) return 0;
+        const doneStations = Math.min(totalStations, Math.max(0, Number(status.completed_stations) || 0));
+        const doneProjects = Math.min(totalProjects, Math.max(0, Number(status.completed_projects) || 0));
+        return Math.max(0, Math.min(100, Math.round(((doneStations + doneProjects) / totalUnits) * 100)));
+    }
+
+    function applyWalkOverrides(projects, walkRows) {
+        if (!Array.isArray(projects)) return [];
+        if (!Array.isArray(walkRows)) return projects.map(project => ({ ...project }));
+        const byId = new Map(walkRows.map(row => [Number(row.id), row]));
+        // Refuse partial snapshots so the table never mixes two different
+        // walking catchments in the same ranking.
+        if (projects.some(project => !byId.has(Number(project.id)))) {
+            throw new Error('Incomplete walk-time snapshot');
+        }
+        return projects.map(project => {
+            const override = byId.get(Number(project.id));
+            const totalPopulation = Number(override.total_population) || 0;
+            const totalJobs = Number(override.total_jobs) || 0;
+            return {
+                ...project,
+                total_population: totalPopulation,
+                total_jobs: totalJobs,
+                cost_per_person: totalPopulation > 0 && override.cost_per_person != null
+                    ? Number(override.cost_per_person) : null,
+                cost_per_job: totalJobs > 0 && override.cost_per_job != null
+                    ? Number(override.cost_per_job) : null,
+            };
+        });
+    }
+
     return {
+        DEFAULT_WALK_MINUTES,
         LEADERBOARD_TAB_QUERY,
         SHORT_MONTHS_EN,
         SHORT_MONTHS_HR,
+        applyWalkOverrides,
         displayProjectName,
+        formatWalkEstimate,
         leaderboardTabQueryValue,
         formatCreatedAt,
         normalizeLeaderboardTab,
         timestampValue,
         findProjectById,
+        walkProgressPercent,
     };
 }));
