@@ -339,20 +339,26 @@
     if(neat!==label.textContent) label.textContent=neat;
     label.hidden=!neat;
   }
-  window.setTramTrackVisibility = async value => {
+  window.setTramTrackVisibility = async (value, { syncUrl = true } = {}) => {
     if (!CAPABILITIES.referenceTransit) return;
     tram.checked = value;
     sync();
+    if (syncUrl && typeof window.syncMapLayersToUrl === 'function') window.syncMapLayersToUrl();
     try {
       const sim = await waitForTramSimApi();
       if (tram.checked === value) sim.setTrackVisibility(value);
     } catch {
       tram.checked = false;
       sync();
+      if (syncUrl && typeof window.syncMapLayersToUrl === 'function') window.syncMapLayersToUrl();
       setStatusMessage(ui('Tram tracks unavailable.', 'Tramvajske pruge nisu dostupne.'), true);
     }
   };
   tram.onchange=()=>window.setTramTrackVisibility(tram.checked);
+  if (window.__initialMapLayersFromUrl?.tram && CAPABILITIES.referenceTransit) {
+    void window.setTramTrackVisibility(true, { syncUrl: false });
+  }
+  window.__mapLayersHydrated = true;
   root.addEventListener('change',()=>queueMicrotask(sync));
   const observer = new MutationObserver(sync);
   for(const node of [list, id('simSpeedLabel'), grid,label, id('toggleReferenceRailProjectsText'),id('toggleTramStopsText'),id('toggleRailStationsText'),id('toggleTerrainMapText'),heat,id('loading')]){

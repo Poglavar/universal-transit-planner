@@ -523,8 +523,15 @@ let railStationsResolvedData = null;
 // net effect was that every existing railway disappeared from the map and the
 // 3D world on every page load. Existing lines are context you almost always
 // want; an explicit decision to hide them is remembered below.
+const INITIAL_MAP_LAYERS_FROM_URL = window.__mapLayersUrl
+    ? window.__mapLayersUrl.parseMapLayersParam(new URLSearchParams(window.location.search).get('layers'))
+    : null;
+window.__initialMapLayersFromUrl = INITIAL_MAP_LAYERS_FROM_URL;
+window.__mapLayersHydrated = false;
+
 const REFERENCE_RAIL_VISIBLE_KEY = 'voznjaReferenceRailVisible';
 let referenceRailVisible = (() => {
+    if (INITIAL_MAP_LAYERS_FROM_URL) return Boolean(INITIAL_MAP_LAYERS_FROM_URL.rail);
     try {
         const saved = window.localStorage.getItem(REFERENCE_RAIL_VISIBLE_KEY);
         return saved === null ? true : saved === '1';
@@ -9189,7 +9196,7 @@ function updateHeatmapButtons() {
     key.hidden = !(heatmaps.residents.enabled && heatmaps.jobs.enabled);
 }
 
-function clearHeatmapLayer(field) {
+function clearHeatmapLayer(field, { syncUrl = true } = {}) {
     const state = heatmaps[field];
     state.enabled = false;
     state.request?.abort();
@@ -9198,6 +9205,7 @@ function clearHeatmapLayer(field) {
     state.layer = null;
     state.count = 0;
     updateHeatmapButtons();
+    if (syncUrl) syncMapLayersToUrl();
 }
 
 async function loadHeatmap(field) {
@@ -9245,6 +9253,7 @@ function toggleHeatmap(field) {
     const state = heatmaps[field];
     if (!state.input.checked) return clearHeatmapLayer(field);
     state.enabled = true;
+    syncMapLayersToUrl();
     return loadHeatmap(field);
 }
 
@@ -9339,7 +9348,7 @@ function syncTerrainMapSource() {
     if (terrainMapVisible) terrainMapLayer.redraw();
 }
 
-function setTerrainMapVisible(visible) {
+function setTerrainMapVisible(visible, { syncUrl = true } = {}) {
     const layer = visible ? ensureTerrainMapLayer() : terrainMapLayer;
     terrainMapVisible = Boolean(visible && layer);
     terrainMapTileErrorShown = false;
@@ -9358,6 +9367,7 @@ function setTerrainMapVisible(visible) {
         }
     }
     updateTerrainMapButton();
+    if (syncUrl) syncMapLayersToUrl();
 }
 
 function clearRailStationsLayer() {
@@ -9501,6 +9511,7 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
         await refreshReferenceRailMapLayer();
         updateReferenceRailProjectsButton();
         syncMapActionButtons();
+        syncMapLayersToUrl();
         setStatusMessage('Ostale pruge su skrivene na karti i u 3D prikazu.');
         return;
     }
@@ -9509,6 +9520,7 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
     referenceRailVisible = true;
     rememberReferenceRailVisible(true);
     updateReferenceRailProjectsButton();
+    syncMapLayersToUrl();
     try {
         const count = await refreshReferenceRailMapLayer();
         if (count === null) {
@@ -9530,6 +9542,7 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
         referenceRailLoading = false;
         updateReferenceRailProjectsButton();
         syncMapActionButtons();
+        syncMapLayersToUrl();
     }
 }
 
@@ -10100,6 +10113,7 @@ if (toggleStationDistancesInput) {
         if (currentMode !== 'drawLine') {
             syncAllCommittedStationDistanceLabels();
         }
+        syncMapLayersToUrl();
     };
 }
 if (toggleDemandLabelsInput) {
@@ -10111,7 +10125,16 @@ if (toggleDemandLabelsInput) {
     }
     toggleDemandLabelsInput.onchange = () => {
         if (!toggleDemandLabelsInput.checked) clearDemandLabels();
+        syncMapLayersToUrl();
     };
+}
+if (INITIAL_MAP_LAYERS_FROM_URL) {
+    if (toggleStationDistancesInput) {
+        toggleStationDistancesInput.checked = Boolean(INITIAL_MAP_LAYERS_FROM_URL.distances);
+    }
+    if (toggleDemandLabelsInput) {
+        toggleDemandLabelsInput.checked = Boolean(INITIAL_MAP_LAYERS_FROM_URL.numbers);
+    }
 }
 updateHeatmapButtons();
 updateRailStationsButton();
@@ -15797,7 +15820,50 @@ async function runShareImageAction(button, pendingText, successMessage, captureF
 //   world (default, kept for explicitness); the rest are photo-world toggles
 //   (nocarve/nowalls/notunnel/rwq/elev) and the model-world
 //   DGU terrain flags (terrain/elevation).
-const WORLD_URL_PARAMS = ['photo', 'model', 'rw', 'real', 'photoreal', 'rwq', 'elev', 'nocarve', 'nowalls', 'notunnel', 'terrain', 'elevation', 'time', 'lang'];
+const WORLD_URL_PARAMS = ['photo', 'model', 'rw', 'real', 'photoreal', 'rwq', 'elev', 'nocarve', 'nowalls', 'notunnel', 'terrain', 'elevation', 'time', 'lang', 'layers'];
+
+function getDefaultMapLayerState() {
+    return {
+        residents: false,
+        jobs: false,
+        tram: false,
+        rail: Boolean(APP_CONFIG.capabilities?.referenceRail !== false),
+        relief: false,
+        distances: false,
+        numbers: Boolean(locationHasPassengerDemand()),
+    };
+}
+
+function getCurrentMapLayerState() {
+    const tramInput = document.getElementById('toggleTramTracks');
+    return {
+        residents: Boolean(heatmaps.residents?.enabled),
+        jobs: Boolean(heatmaps.jobs?.enabled),
+        tram: Boolean(tramInput?.checked),
+        rail: Boolean(referenceRailVisible),
+        relief: Boolean(terrainMapVisible),
+        distances: Boolean(toggleStationDistancesInput?.checked),
+        numbers: Boolean(toggleDemandLabelsInput?.checked && locationHasPassengerDemand()),
+    };
+}
+
+function syncMapLayersToUrl() {
+    if (!window.__mapLayersUrl || !window.__mapLayersHydrated) return;
+    const formatted = window.__mapLayersUrl.formatMapLayersParam(
+        getCurrentMapLayerState(),
+        getDefaultMapLayerState(),
+    );
+    const url = new URL(window.location.href);
+    if (formatted === null) url.searchParams.delete('layers');
+    else url.searchParams.set('layers', formatted);
+    if (url.href !== window.location.href) {
+        history.replaceState(history.state, '', url);
+    }
+    if (sharePopup && !sharePopup.classList.contains('hidden')) {
+        shareLinkInput.value = getShareProjectUrl();
+    }
+}
+window.syncMapLayersToUrl = syncMapLayersToUrl;
 
 function preserveWorldParams(urlString) {
     const live = new URLSearchParams(window.location.search);
@@ -15826,6 +15892,13 @@ function getShareProjectUrl() {
     const url = new URL(`${window.location.origin}${plannerPath}`);
     url.searchParams.set('project', savedProjectId);
     url.searchParams.set('lang', UI_LANGUAGE);
+    if (window.__mapLayersUrl) {
+        const layersParam = window.__mapLayersUrl.formatMapLayersParam(
+            getCurrentMapLayerState(),
+            getDefaultMapLayerState(),
+        );
+        if (layersParam !== null) url.searchParams.set('layers', layersParam);
+    }
     return url.toString();
 }
 
@@ -16982,6 +17055,18 @@ const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === '
     // Non-planner world links are ignored by this host before planner boot.
     if (!explorerRedirectRequested && station3DLinkMode !== 'scenario') {
         refreshReferenceRailMapLayer();
+    }
+    if (INITIAL_MAP_LAYERS_FROM_URL) {
+        for (const field of ['residents', 'jobs']) {
+            if (INITIAL_MAP_LAYERS_FROM_URL[field] && heatmaps[field]?.input) {
+                heatmaps[field].input.checked = true;
+                heatmaps[field].enabled = true;
+                void loadHeatmap(field);
+            }
+        }
+        if (INITIAL_MAP_LAYERS_FROM_URL.relief && TERRAIN_MAP_API && APP_CONFIG.capabilities?.terrainTiles !== false) {
+            setTerrainMapVisible(true, { syncUrl: false });
+        }
     }
     refreshChainageButton();
     if (urlParams.has('loc')) {
