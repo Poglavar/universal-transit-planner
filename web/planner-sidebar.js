@@ -332,6 +332,7 @@
       on('togglePopulationHeatmap') && ui('Residents','Stanovnici'),
       on('toggleJobsHeatmap') && ui('Jobs','Radna mjesta'),
       id('toggleParcelDevelopability')?.checked && ui('Developability','Razvojnost'),
+      id('togglePublicLand')?.checked && ui('Public land','Javno zemljište'),
       trackState,
       on('toggleTerrainMap') && ui('Terrain','Reljef'),
       on('toggleStationDistances') && ui('Spacing','Razmaci'),

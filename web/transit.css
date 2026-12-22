@@ -1238,18 +1238,21 @@ body.is-exporting #saveModal {
 /* ─── Sim Panel (floating top-left clock + speed controls) ─────────── */
 .sim-panel {
     position: fixed;
-    top: 10px;
-    left: 10px;
+    top: 12px;
+    left: 12px;
     z-index: 1100;
     width: 136px;
     background: rgba(15, 23, 42, 0.45);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    border-radius: 10px;
+    border-radius: 16px;
     overflow: hidden;
     user-select: none;
     box-shadow: 0 2px 12px rgba(0,0,0,0.15);
 }
+/* Upper-left selection panels (station, route, line, train, point catchment)
+   anchor to the same top-left corner and cover the simulation clock cleanly. */
+body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
 .sim-panel .sky-strip {
     position: relative;
     height: 36px;
@@ -2867,8 +2870,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .sim-panel {
         width: 154px;
         min-width: 0;
-        left: calc(10px + env(safe-area-inset-left, 0px));
-        top: calc(var(--visual-viewport-top) + 10px + env(safe-area-inset-top, 0px));
+        left: calc(12px + env(safe-area-inset-left, 0px));
+        top: calc(var(--visual-viewport-top) + 12px + env(safe-area-inset-top, 0px));
         position: fixed;
     }
     .sim-panel .sky-strip {

@@ -54,6 +54,10 @@ const PARCEL_DEVELOPABILITY_PANE = 'parcel-developability-pane';
 const parcelDevelopabilityPane = map.createPane(PARCEL_DEVELOPABILITY_PANE);
 parcelDevelopabilityPane.style.zIndex = '360';
 parcelDevelopabilityPane.style.pointerEvents = 'none';
+const PUBLIC_LAND_PANE = 'public-land-pane';
+const publicLandPane = map.createPane(PUBLIC_LAND_PANE);
+publicLandPane.style.zIndex = '365';
+publicLandPane.style.pointerEvents = 'none';
 const TRACK_LEVEL_PANE = 'track-level-pane';
 const trackLevelPane = map.createPane(TRACK_LEVEL_PANE);
 trackLevelPane.style.zIndex = '455';
@@ -77,6 +81,7 @@ const CATCHMENT_STATS_URL = apiEndpoint('/buildings/catchment-stats');
 const STATION_CATCHMENT_URL = apiEndpoint('/transit/station-catchment');
 const BUILDINGS_HEATMAP_URL = apiEndpoint('/buildings/heatmap');
 const PARCEL_DEVELOPABILITY_TILE_URL = apiEndpoint('/parcels/ownership-developability/{z}/{x}/{y}.png?v=2');
+const PUBLIC_LAND_TILE_URL = apiEndpoint('/parcels/ownership-public-land/{z}/{x}/{y}.png');
 const TERRAIN_PROFILE_URL = apiEndpoint('/terrain/profile');
 const TERRAIN_MAP_API = window.TerrainMapLayer;
 // Was a static file in website/. The API returns the same shape
@@ -563,6 +568,9 @@ let terrainMapTileErrorShown = false;
 let parcelDevelopabilityLayer = null;
 let parcelDevelopabilityVisible = false;
 let parcelDevelopabilityErrorShown = false;
+let publicLandLayer = null;
+let publicLandVisible = false;
+let publicLandErrorShown = false;
 let terrainElevationAbortController = null;
 let projectSummaryRequestToken = 0;
 let selectedObject = null; // { type: 'station'|'line'|'train', id, ref }
@@ -606,6 +614,8 @@ const terrainMapLegend = document.getElementById('terrainMapLegend');
 const toggleParcelDevelopabilityInput = document.getElementById('toggleParcelDevelopability');
 const toggleParcelDevelopabilityText = document.getElementById('toggleParcelDevelopabilityText');
 const parcelDevelopabilityLegend = document.getElementById('parcelDevelopabilityLegend');
+const togglePublicLandInput = document.getElementById('togglePublicLand');
+const togglePublicLandText = document.getElementById('togglePublicLandText');
 const toggleStationDistancesInput = document.getElementById('toggleStationDistances');
 const toggleDemandLabelsInput = document.getElementById('toggleDemandLabels');
 const openInfoModalBtn = document.getElementById('openInfoModal');
@@ -9446,6 +9456,48 @@ function setParcelDevelopabilityVisible(visible, { syncUrl = true } = {}) {
     if (syncUrl) syncMapLayersToUrl();
 }
 
+function updatePublicLandButton() {
+    if (!togglePublicLandInput) return;
+    const available = Boolean(API_BASE_URL && CAPABILITIES.stationParcels);
+    togglePublicLandInput.checked = publicLandVisible;
+    togglePublicLandInput.disabled = !available;
+    if (togglePublicLandText) {
+        togglePublicLandText.textContent = ui('Public land', 'Javno zemljište');
+    }
+}
+
+function ensurePublicLandLayer() {
+    if (!API_BASE_URL || !CAPABILITIES.stationParcels) return null;
+    if (!publicLandLayer) {
+        publicLandLayer = L.tileLayer(PUBLIC_LAND_TILE_URL, {
+            pane: PUBLIC_LAND_PANE,
+            minZoom: 10,
+            maxNativeZoom: 18,
+            maxZoom: 19,
+            crossOrigin: true,
+        });
+        publicLandLayer.on('tileerror', () => {
+            if (publicLandErrorShown || !publicLandVisible) return;
+            publicLandErrorShown = true;
+            setStatusMessage(ui('Unable to load public land tiles.', 'Učitavanje sloja javnog zemljišta nije uspjelo.'), true);
+        });
+    }
+    return publicLandLayer;
+}
+
+function setPublicLandVisible(visible, { syncUrl = true } = {}) {
+    const layer = visible ? ensurePublicLandLayer() : publicLandLayer;
+    publicLandVisible = Boolean(visible && layer);
+    publicLandErrorShown = false;
+    if (publicLandVisible) {
+        if (!map.hasLayer(layer)) layer.addTo(map);
+    } else if (layer && map.hasLayer(layer)) {
+        map.removeLayer(layer);
+    }
+    updatePublicLandButton();
+    if (syncUrl) syncMapLayersToUrl();
+}
+
 function clearRailStationsLayer() {
     if (railStationsLayer && map.hasLayer(railStationsLayer)) {
         map.removeLayer(railStationsLayer);
@@ -10189,6 +10241,11 @@ if (toggleParcelDevelopabilityInput) {
         setParcelDevelopabilityVisible(toggleParcelDevelopabilityInput.checked);
     };
 }
+if (togglePublicLandInput) {
+    togglePublicLandInput.onchange = () => {
+        setPublicLandVisible(togglePublicLandInput.checked);
+    };
+}
 if (toggleStationDistancesInput) {
     toggleStationDistancesInput.onchange = () => {
         if (currentMode !== 'drawLine') {
@@ -10222,6 +10279,7 @@ updateRailStationsButton();
 updateTramStopsButton();
 updateTerrainMapButton();
 updateParcelDevelopabilityButton();
+updatePublicLandButton();
 
 
 function getCurveViolationVertexIndices(violations) {
@@ -15930,6 +15988,7 @@ function getCurrentMapLayerState() {
         residents: Boolean(heatmaps.residents?.enabled),
         jobs: Boolean(heatmaps.jobs?.enabled),
         developability: Boolean(parcelDevelopabilityVisible),
+        public: Boolean(publicLandVisible),
         tram: Boolean(tramInput?.checked),
         rail: Boolean(referenceRailVisible),
         relief: Boolean(terrainMapVisible),
@@ -17163,6 +17222,9 @@ const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === '
         }
         if (INITIAL_MAP_LAYERS_FROM_URL.developability && CAPABILITIES.stationParcels) {
             setParcelDevelopabilityVisible(true, { syncUrl: false });
+        }
+        if (INITIAL_MAP_LAYERS_FROM_URL.public && CAPABILITIES.stationParcels) {
+            setPublicLandVisible(true, { syncUrl: false });
         }
     }
     refreshChainageButton();

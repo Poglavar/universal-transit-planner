@@ -17,7 +17,7 @@ const plain = (value) => (value == null ? value : JSON.parse(JSON.stringify(valu
 test('formatMapLayersParam omits layers when state matches defaults', () => {
     assert.equal(api.formatMapLayersParam(api.DEFAULT_MAP_LAYERS), null);
     assert.equal(api.formatMapLayersParam({
-        residents: false, jobs: false, developability: false, tram: false, rail: true, relief: false, distances: false, numbers: true,
+        residents: false, jobs: false, developability: false, public: false, tram: false, rail: true, relief: false, distances: false, numbers: true,
     }), null);
 });
 
@@ -37,7 +37,7 @@ test('formatMapLayersParam lists all active layers in canonical order when any l
 
 test('formatMapLayersParam returns "none" when every layer is turned off', () => {
     assert.equal(api.formatMapLayersParam({
-        residents: false, jobs: false, developability: false, tram: false, rail: false, relief: false, distances: false, numbers: false,
+        residents: false, jobs: false, developability: false, public: false, tram: false, rail: false, relief: false, distances: false, numbers: false,
     }), 'none');
 });
 
@@ -46,26 +46,26 @@ test('parseMapLayersParam returns null when absent and supports explicit states 
     assert.equal(api.parseMapLayersParam(undefined), null);
 
     assert.deepEqual(plain(api.parseMapLayersParam('none')), {
-        residents: false, jobs: false, developability: false, tram: false, rail: false, relief: false, distances: false, numbers: false,
+        residents: false, jobs: false, developability: false, public: false, tram: false, rail: false, relief: false, distances: false, numbers: false,
     });
     assert.deepEqual(plain(api.parseMapLayersParam('jobs,relief')), {
-        residents: false, jobs: true, developability: false, tram: false, rail: false, relief: true, distances: false, numbers: false,
+        residents: false, jobs: true, developability: false, public: false, tram: false, rail: false, relief: true, distances: false, numbers: false,
     });
-    assert.deepEqual(plain(api.parseMapLayersParam('population,parcels,terrain,labels,unknown-token')), {
-        residents: true, jobs: false, developability: true, tram: false, rail: false, relief: true, distances: false, numbers: true,
+    assert.deepEqual(plain(api.parseMapLayersParam('population,parcels,public-land,terrain,labels,unknown-token')), {
+        residents: true, jobs: false, developability: true, public: true, tram: false, rail: false, relief: true, distances: false, numbers: true,
     });
 });
 
 test('round-trips every non-default layer state cleanly through URL params', () => {
     const state = {
-        residents: true, jobs: true, developability: true, tram: true, rail: false, relief: true, distances: true, numbers: false,
+        residents: true, jobs: true, developability: true, public: true, tram: true, rail: false, relief: true, distances: true, numbers: false,
     };
     const encoded = api.formatMapLayersParam(state);
-    assert.equal(encoded, 'residents,jobs,developability,tram,relief,distances');
+    assert.equal(encoded, 'residents,jobs,developability,public,tram,relief,distances');
     assert.deepEqual(plain(api.parseMapLayersParam(encoded)), state);
 
     const url = api.applyMapLayersToUrl('https://planner.example/transit.html?project=42', state);
-    assert.equal(new URL(url).searchParams.get('layers'), 'residents,jobs,developability,tram,relief,distances');
+    assert.equal(new URL(url).searchParams.get('layers'), 'residents,jobs,developability,public,tram,relief,distances');
     const reset = api.applyMapLayersToUrl(url, api.DEFAULT_MAP_LAYERS);
     assert.equal(new URL(reset).searchParams.has('layers'), false);
 });
