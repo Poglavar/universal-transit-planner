@@ -19187,11 +19187,25 @@ function updateDemandClock(timestamp) {
         lastAccumulationTimestamp = timestamp;
         const speedMult = window.simClock ? window.simClock.getSpeedMultiplier() : 0;
         if (window.cityFinance && speedMult > 0) {
-            const simHoursDelta = (accDelta * speedMult) / 3600;
-            const res = window.cityFinance.advanceSimHours(simHoursDelta, {
+            // Strategic fiscal calendar: 0.5 fiscal days per sim-second
+            // (2 fiscal days/sec at default 4x => 1 fiscal year in ~3 real minutes,
+            // so expropriation bars, annual transfers, and operating costs progress visibly).
+            const fiscalDaysDelta = accDelta * speedMult * 0.5;
+            const res = window.cityFinance.advanceSimDays(fiscalDaysDelta, {
                 annualOperatingCostEur: getNetworkAnnualOperatingCostEur(),
             });
-            if (res?.completedExpropriations?.length) syncFinanceParcelOverlays();
+            if (res?.completedExpropriations?.length) {
+                syncFinanceParcelOverlays();
+                if (selectedObject?.type === 'parcelValuation') {
+                    highlightFundParcelGeometry(selectedObject.ref);
+                    renderSelectionSheet();
+                }
+                const count = res.completedExpropriations.length;
+                setStatusMessage(ui(
+                    `${count} expropriation(s) completed — parcel acquired by city.`,
+                    `Dovršeno izvlaštenja: ${count} — čestica je sada gradska.`,
+                ));
+            }
         }
         accumulatePassengers(accDelta);
         if (!isStation3DMapSuspended()) {

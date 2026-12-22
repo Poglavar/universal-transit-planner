@@ -304,6 +304,12 @@
             return { transferEur: transfer, operatingCostEur: opCost, debtPaidEur: debtPaid, completedExpropriations };
         }
 
+        function advanceSimDays(deltaDays, { annualOperatingCostEur = 0 } = {}) {
+            const days = Number(deltaDays);
+            if (!Number.isFinite(days) || days <= 0) return null;
+            return settleDays(days, { annualOperatingCostEur, emitChange: true, reason: 'tick' });
+        }
+
         function advanceSimHours(deltaSimHours, { annualOperatingCostEur = 0 } = {}) {
             const hours = Number(deltaSimHours);
             if (!Number.isFinite(hours) || hours <= 0) return null;
@@ -466,6 +472,7 @@
             spendForBuild,
             refundForRemoval,
             recordSimEarnings,
+            advanceSimDays,
             advanceSimHours,
             advanceOneYear,
             takeLoan,

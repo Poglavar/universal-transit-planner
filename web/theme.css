@@ -1047,11 +1047,12 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: var(--exprop-progress, 0%);
-    background: rgba(217, 119, 6, 0.24);
-    transition: width 0.45s linear;
+    background: rgba(245, 158, 11, 0.30);
+    transition: width 0.5s linear;
     pointer-events: none;
 }
 #controls .b-fund-exprop-bar.is-started::before {
+    min-width: 4px;
     border-right: 2px solid var(--status-warning);
 }
 #controls .b-fund-exprop-bar.is-done {
@@ -1059,14 +1060,14 @@
 }
 #controls .b-fund-exprop-bar.is-done::before {
     width: 100%;
-    background: rgba(22, 163, 74, 0.22);
+    background: rgba(22, 163, 74, 0.24);
     border-right: 0;
 }
 :root[data-resolved-theme="dark"] #controls .b-fund-exprop-bar::before {
-    background: rgba(245, 158, 11, 0.28);
+    background: rgba(245, 158, 11, 0.36);
 }
 :root[data-resolved-theme="dark"] #controls .b-fund-exprop-bar.is-done::before {
-    background: rgba(34, 197, 94, 0.26);
+    background: rgba(34, 197, 94, 0.30);
 }
 #controls .b-fund-exprop-bar > * {
     position: relative;
