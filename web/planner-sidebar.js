@@ -22,7 +22,7 @@
     minus:'M5 12h14', plus:'M5 12h14M12 5v14',
     train:'M6 17h12a2 2 0 0 0 2-2V6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2ZM4 10h16M8 14h.1M16 14h.1M8 17l-3 4m11-4 3 4M12 3v7',
     down:'m6 9 6 6 6-6',
-    gear:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-2.1a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z',
+    gear:'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M10.68 5.23L10.85 2.67L13.15 2.67L13.32 5.23L15.86 6.28L17.79 4.59L19.41 6.21L17.72 8.14L18.77 10.68L21.33 10.85L21.33 13.15L18.77 13.32L17.72 15.86L19.41 17.79L17.79 19.41L15.86 17.72L13.32 18.77L13.15 21.33L10.85 21.33L10.68 18.77L8.14 17.72L6.21 19.41L4.59 17.79L6.28 15.86L5.23 13.32L2.67 13.15L2.67 10.85L5.23 10.68L6.28 8.14L4.59 6.21L6.21 4.59L8.14 6.28Z',
   };
   if(UI_LANGUAGE==='en') q('.share-popup-help').textContent='Capture the current map view for sharing in messages and on forums.';
   const lang = q('.language-switch');
@@ -50,6 +50,7 @@
   const nav = q('.sidebar-action-row');
   const helpBtn = id('openInfoModal');
   const logBtn = id('openGameLog');
+  const chain = id('openChainage');
   const leaderboardLink = id('leaderboardNavLink');
 
   const designBtn = make('button', 'b-mode-tab', ui('Design', 'Projektiraj'));
@@ -189,7 +190,6 @@
   const catchment = id('catchmentControls');
   const pointStats=id('catchmentStats');
   const files = q('.project-files');
-  const chain=id('openChainage');
   const ugt=id('openUgt');
   const actionGrid=make('div','b-commands');
   actionGrid.id='projectActions';
@@ -206,7 +206,7 @@
   new ResizeObserver(()=>{
     if (mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) syncViewportChrome();
   }).observe(id('elevationDock'));
-  files.append(viewer,ugt,chain,objects);
+  files.append(...[viewer,ugt,chain,objects].filter(Boolean));
   actionGrid.append(files);
   settingsHead.append(actionGrid);
 
