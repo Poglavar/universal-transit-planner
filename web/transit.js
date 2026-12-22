@@ -16909,7 +16909,7 @@ function clearExistingProject() {
 }
 
 async function loadSavedProject(projectId, importedData = null, options = {}) {
-    const loadingTextEl = document.getElementById('loadingText');
+    const loadingTextEl = typeof document !== 'undefined' ? document.getElementById('loadingText') : null;
     if (loadingTextEl) {
         loadingTextEl.textContent = options.imported
             ? ui('Importing project', 'Uvozim projekt')
