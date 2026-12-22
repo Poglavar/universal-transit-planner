@@ -1,4 +1,4 @@
-// Refreshes the six Zagreb city-pack data files the simulators request from a zagreb-isochrone
+// Refreshes the five Zagreb city-pack data files the simulators request from a zagreb-isochrone
 // checkout, byte for byte, and records the source commit and hashes in data-source.json.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -13,7 +13,6 @@ export const SOURCE_REPO = 'zagreb-isochrone';
 
 // Bundled file name (in data/) -> path of the published file in a zagreb-isochrone checkout.
 export const DATA_FILES = Object.freeze({
-    'zagreb_tram_tracks_osm.geojson': 'website/zagreb_tram_tracks_osm.geojson',
     'zagreb_rail_tracks.geojson': 'website/zagreb_rail_tracks.geojson',
     'zagreb_tram_stops.json': 'website/json/zagreb_tram_stops.json',
     'zagreb_tram_segments_osm.json': 'website/json/zagreb_tram_segments_osm.json',
@@ -23,10 +22,10 @@ export const DATA_FILES = Object.freeze({
 
 const USAGE = `Usage:
   node city-packs/zagreb/refresh-data.mjs --from <zagreb-isochrone checkout> --check
-      Compare the six bundled data files with the source (sha256). Writes nothing;
+      Compare the five bundled data files with the source (sha256). Writes nothing;
       exits 1 if any differs.
   node city-packs/zagreb/refresh-data.mjs --from <zagreb-isochrone checkout> --write
-      Copy the six files byte for byte and write city-packs/zagreb/data-source.json.
+      Copy the five files byte for byte and write city-packs/zagreb/data-source.json.
       Refuses if the source checkout has uncommitted changes in any of them.
   node city-packs/zagreb/refresh-data.mjs --help`;
 
@@ -49,7 +48,7 @@ function check(from) {
         if (!same) differing += 1;
         log(`${same ? 'same   ' : 'differs'} ${name} <- ${relativePath}`);
     }
-    log(differing ? `${differing} of 6 files differ` : 'all 6 files are the same');
+    log(differing ? `${differing} of ${Object.keys(DATA_FILES).length} files differ` : `all ${Object.keys(DATA_FILES).length} files are the same`);
     return differing === 0;
 }
 

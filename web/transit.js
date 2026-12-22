@@ -3165,9 +3165,11 @@ let referenceRailCrossingFeaturesPromise = null;
 // static reference tracks; reuse those same sources for profile crossings.
 function loadReferenceRailCrossingFeatures() {
     if (referenceRailCrossingFeaturesPromise) return referenceRailCrossingFeaturesPromise;
+    const tramUrl = CITY_CONFIG.staticData?.tramTracks
+        || (CAPABILITIES.referenceTransit ? `${API_BASE_URL}/transit/tram-tracks` : null);
     const sources = [
         { url: CITY_CONFIG.staticData?.railTracks, railway: 'rail' },
-        { url: CITY_CONFIG.staticData?.tramTracks, railway: 'tram' },
+        { url: tramUrl, railway: 'tram' },
     ].filter(source => source.url);
     referenceRailCrossingFeaturesPromise = Promise.all(sources.map(async (source) => {
         try {

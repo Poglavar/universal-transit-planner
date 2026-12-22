@@ -2,11 +2,6 @@
   "source": "zagreb-isochrone",
   "commit": "150d769fa0e212b03b89b70ed4eece1cc77f7a29",
   "files": {
-    "zagreb_tram_tracks_osm.geojson": {
-      "from": "website/zagreb_tram_tracks_osm.geojson",
-      "sha256": "3a68e281cb3702a8d466c6bd9711ced6637f86aa90ec944d4520c1346f622651",
-      "bytes": 396484
-    },
     "zagreb_rail_tracks.geojson": {
       "from": "website/zagreb_rail_tracks.geojson",
       "sha256": "9a45f9cb4ab24b374ab07b8065936eab7183f712b0388f1f9e9e49fdf5e46d22",

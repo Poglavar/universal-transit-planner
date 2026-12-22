@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const script = resolve(root, 'city-packs/zagreb/refresh-data.mjs');
 const receipt = JSON.parse(readFileSync(RECEIPT_PATH, 'utf8'));
 
-test('the receipt names a source commit and exactly the six mapped files', () => {
+test('the receipt names a source commit and exactly the five mapped files', () => {
     assert.equal(receipt.source, 'zagreb-isochrone');
     assert.match(receipt.commit, /^[0-9a-f]{40}$/);
     assert.deepEqual(Object.keys(receipt.files).sort(), Object.keys(DATA_FILES).sort());

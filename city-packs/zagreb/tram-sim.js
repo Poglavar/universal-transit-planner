@@ -4,27 +4,15 @@
 (function () {
     'use strict';
 
-    // Switchable track data source. Two pipelines coexist on disk:
-    //   'osm'           — OSM railway=tram ways routed offline with Dijkstra.
-    //                     Cleanest geometry; can have stop-to-network attach
-    //                     glitches at terminal sidings.
-    //   'gtfs-smoothed' — GTFS shapes per route, with the ±20 m around each
-    //                     station replaced by a straight line so junctions /
-    //                     switches / sidings near platforms don't appear.
-    // Each pipeline writes its own files; flip this constant to swap sources.
-    const TRACK_SOURCE = 'osm';
-    const TRACKS_URL = TRACK_SOURCE === 'osm'
-        ? 'city-pack/data/zagreb_tram_tracks_osm.geojson'
-        : 'city-pack/data/zagreb_tram_tracks_gtfs.geojson';
-    const SEGMENTS_URL = TRACK_SOURCE === 'osm'
-        ? 'city-pack/data/zagreb_tram_segments_osm.json'
-        : 'city-pack/data/zagreb_tram_segments_gtfs.json';
-    // OSM tram network is ALWAYS loaded (regardless of TRACK_SOURCE) because
-    // the cab view's other-rails layer and the driver-mode routing graph both
-    // need a clean unified network. GTFS shapes are too fragmented for both.
-    const OSM_TRACKS_URL = 'city-pack/data/zagreb_tram_tracks_osm.geojson';
+    // Existing tram tracks come from the PostgreSQL-backed API
+    // (cadastre-data GET /api/transit/tram-tracks, sourced from public.osm_topology_way).
+    const SEGMENTS_URL = 'city-pack/data/zagreb_tram_segments_osm.json';
     const STOPS_URL = 'city-pack/data/zagreb_tram_stops.json';
     const SWITCH_RULES_URL = 'city-pack/data/zagreb_tram_switch_rules.json';
+    const tramTracksUrl = () => {
+        const base = (window.__TRANSIT_RUNTIME_CONFIG__ || {}).apiBaseUrl || '/api';
+        return `${base}/transit/tram-tracks`;
+    };
     // The full-day replay comes from the API, generated live from observed
     // arrivals (cadastre-data api/src/domains/zet/tram-replay.js). The baked
     // JSON that used to ship here remains only as an offline input to the
@@ -1540,15 +1528,12 @@
     async function loadSimulationData() {
         const cb = deployCacheBust();
         try {
-            // OSM tracks fetched in parallel; if TRACK_SOURCE is already 'osm'
-            // the response is reused instead of refetching the same file.
-            const fetchOsm = TRACK_SOURCE === 'osm'
-                ? null
-                : fetch(OSM_TRACKS_URL + cb).then(r => r.json());
-            const [tracksResp, segmentsResp, osmRespMaybe, switchRulesResp, stopsResp] = await Promise.all([
-                fetch(TRACKS_URL + cb).then(r => r.json()),
+            const [tracksResp, segmentsResp, switchRulesResp, stopsResp] = await Promise.all([
+                fetch(tramTracksUrl()).then(r => {
+                    if (!r.ok) throw new Error(`tram-tracks HTTP ${r.status}`);
+                    return r.json();
+                }),
                 fetch(SEGMENTS_URL + cb).then(r => r.json()),
-                fetchOsm,
                 fetch(SWITCH_RULES_URL + cb)
                     .then(async r => (r.ok ? r.json() : { version: 1, switches: {} }))
                     .catch(() => ({ version: 1, switches: {} })),
@@ -1557,7 +1542,7 @@
 
             trackFeatures = tracksResp.features || [];
             routedSegments = segmentsResp || {};
-            osmTrackFeatures = (osmRespMaybe || tracksResp).features || [];
+            osmTrackFeatures = trackFeatures;
             allTramStops = Array.isArray(stopsResp) ? stopsResp : [];
             switchRules = window.TramSwitchUtils && typeof window.TramSwitchUtils.normalizeSwitchRules === 'function'
                 ? window.TramSwitchUtils.normalizeSwitchRules(switchRulesResp)

@@ -62,7 +62,6 @@
   },
   "staticData": {
     "tramStops": "city-pack/data/zagreb_tram_stops.json",
-    "tramTracks": "city-pack/data/zagreb_tram_tracks_osm.geojson",
     "railTracks": "city-pack/data/zagreb_rail_tracks.geojson"
   },
   "cityPack": {
