@@ -741,18 +741,79 @@
     color: var(--text-secondary);
 }
 
-/* ── Sidebar Settings panel (shared light + dark via semantic tokens) ────── */
-#controls .b-settings-tab {
-    flex: 0 0 42px;
+/* ── Top-level sidebar 3-tab navigation (Design | Fund | Settings) ──────── */
+#controls .sidebar-action-row {
+    gap: 6px;
+    padding: 6px 10px 8px;
+    background: var(--surface-card);
+    border-bottom: 1px solid var(--b-line);
+}
+#controls .sidebar-action-row .b-mode-tab {
+    flex: 1 1 0;
+    height: 36px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--b-gray);
+    gap: 6px;
+    border-radius: 9px;
+    border: 1px solid var(--border-default);
+    background: var(--surface-control);
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 650;
+    padding: 0 10px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
-#controls .b-settings-tab[aria-pressed="true"] {
+#controls .sidebar-action-row .b-mode-tab:hover:not([aria-pressed="true"]) {
+    background: var(--surface-control-hover);
+    color: var(--b-blue);
+    border-color: var(--accent-border);
+}
+#controls .sidebar-action-row .b-mode-tab[aria-pressed="true"] {
+    background: var(--b-blue);
+    color: #ffffff;
+    border-color: var(--b-blue);
+    box-shadow: 0 2px 8px rgba(25, 79, 206, 0.28);
+}
+:root[data-resolved-theme="dark"] #controls .sidebar-action-row .b-mode-tab[aria-pressed="true"] {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #ffffff;
+}
+#controls .sidebar-action-row .b-settings-tab {
+    flex: 0 0 42px;
+    padding: 0;
+}
+
+/* Project header row: [Project # | Author | Leaderboard] */
+#controls .b-project h3 {
+    display: flex;
+    gap: 6px 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+#controls .b-project-leaderboard {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-border);
     background: var(--b-ice);
     color: var(--b-blue);
+    font-size: 11.5px;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
 }
+#controls .b-project-leaderboard:hover {
+    filter: brightness(0.95);
+}
+
+/* ── Sidebar Fund & Settings panels (shared light + dark via semantic tokens) */
+#controls .b-fund-panel,
 #controls .b-settings-panel {
     display: flex;
     flex-direction: column;
@@ -764,18 +825,191 @@
     min-height: 0;
     background: var(--b-base);
 }
+#controls .b-fund-panel[hidden],
 #controls .b-settings-panel[hidden] {
     display: none;
 }
+#controls .b-fund-card,
 #controls .b-settings-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 9px;
     padding: 12px;
     border-radius: 12px;
     border: 1px solid var(--b-line);
     background: var(--surface-card);
 }
+#controls .b-fund-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+#controls .b-fund-hero-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+#controls .b-fund-amount {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    color: var(--b-ink);
+    font-variant-numeric: tabular-nums;
+}
+#controls .b-fund-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--surface-control);
+    color: var(--b-gray);
+}
+#controls .b-fund-badge.is-game {
+    background: var(--status-warning-tint);
+    color: var(--status-warning);
+    border: 1px solid rgba(217, 119, 6, 0.35);
+}
+#controls .b-fund-meta {
+    font-size: 12px;
+    color: var(--b-gray);
+}
+#controls .b-fund-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    border-top: 1px solid var(--b-line);
+    padding-top: 8px;
+    font-size: 12.5px;
+}
+#controls .b-fund-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+}
+#controls .b-fund-row span:first-child {
+    color: var(--b-gray);
+}
+#controls .b-fund-row strong {
+    color: var(--b-ink);
+    font-variant-numeric: tabular-nums;
+}
+#controls .b-fund-btn-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+#controls .b-fund-btn {
+    min-height: 36px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--border-default);
+    background: var(--surface-control);
+    color: var(--b-ink);
+    font-size: 12px;
+    font-weight: 650;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+#controls .b-fund-btn:hover:not(:disabled) {
+    background: var(--surface-control-hover);
+    border-color: var(--accent-border);
+    color: var(--b-blue);
+}
+#controls .b-fund-btn.is-primary {
+    background: var(--b-blue);
+    border-color: var(--b-blue);
+    color: #ffffff;
+}
+:root[data-resolved-theme="dark"] #controls .b-fund-btn.is-primary {
+    background: #2563eb;
+    border-color: #3b82f6;
+}
+#controls .b-fund-btn.is-primary:hover:not(:disabled) {
+    filter: brightness(0.94);
+    color: #ffffff;
+}
+#controls .b-fund-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 160px;
+    overflow-y: auto;
+    font-size: 12px;
+}
+#controls .b-fund-list-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--b-line);
+}
+#controls .b-fund-list-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-weight: 600;
+}
+#controls .b-fund-progress {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--border-default);
+    overflow: hidden;
+}
+#controls .b-fund-progress-fill {
+    height: 100%;
+    width: var(--exprop-progress, 0%);
+    background: var(--status-warning);
+    border-radius: 999px;
+}
+#controls .b-fund-progress-fill.is-done {
+    background: var(--status-success);
+}
+#controls .b-fund-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--b-gray);
+}
+#controls .b-fund-footer-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+
+/* Parcel Valuation sheet controls (Fund mode map click) */
+.sel-parcel-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+}
+.sel-parcel-badge.is-city { background: #dcfce7; color: #166534; }
+.sel-parcel-badge.is-public { background: #e2e8f0; color: #334155; }
+.sel-parcel-badge.is-private { background: #fef3c7; color: #92400e; }
+:root[data-resolved-theme="dark"] .sel-parcel-badge.is-city { background: rgba(22, 163, 74, 0.24); color: #86efac; }
+:root[data-resolved-theme="dark"] .sel-parcel-badge.is-public { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+:root[data-resolved-theme="dark"] .sel-parcel-badge.is-private { background: rgba(217, 119, 6, 0.24); color: #fde68a; }
+.sel-popup-btn-sell {
+    background: #16a34a !important;
+    color: #ffffff !important;
+    font-weight: 700;
+}
+.sel-popup-btn-sell:hover:not(:disabled) { background: #15803d !important; }
+.sel-popup-btn-exprop {
+    background: #d97706 !important;
+    color: #ffffff !important;
+    font-weight: 700;
+}
+.sel-popup-btn-exprop:hover:not(:disabled) { background: #b45309 !important; }
+
 #controls .b-settings-title {
     margin: 0;
     font-size: 13px;

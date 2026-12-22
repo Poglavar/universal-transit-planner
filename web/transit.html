@@ -39,7 +39,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261222-17">
+    <link rel="stylesheet" href="transit.css?v=20261222-18">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261222-1">
     <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
@@ -48,7 +48,7 @@
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
     <link href="planner-sidebar.css?v=20261222-7" rel="stylesheet">
-    <link rel="stylesheet" href="theme.css?v=20261222-2">
+    <link rel="stylesheet" href="theme.css?v=20261222-3">
 </head>
 
 <body data-page="planner">
@@ -592,14 +592,6 @@
                 <path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
             </svg>
         </button>
-        <button id="toggleMapActions" class="map-action-toggle" type="button"
-            aria-pressed="false"
-            aria-label="Alati za uređivanje mreže" title="Alati za uređivanje mreže">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M14 6 17 3a2 2 0 0 1 3 3L10 16l-4 1 1-4 7-7Zm0 0 3 3M4 21h16"/>
-            </svg>
-        </button>
     </div>
     <!-- Touch screens: points are placed at the centre target via a minimal draw pill -->
     <div id="mapCenterTarget" class="map-center-target hidden" aria-hidden="true"></div>
@@ -736,7 +728,8 @@
     <script src="leaderboard-api.js?v=20261221-4"></script>
     <script src="planner-leaderboard.js?v=20261221-1"></script>
     <script src="density-layer.js?v=20261222-3"></script>
-    <script src="transit.js?v=20261222-32"></script>
+    <script src="city-finance.js?v=20261222-1"></script>
+    <script src="transit.js?v=20261222-34"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
@@ -746,7 +739,7 @@
          The dependency-free facade still defers the renderer graph until use. -->
     <script src="station3d-planner.js"></script>
     <script src="vendor/station3d/loader.js"></script>
-    <script src="planner-sidebar.js?v=20261222-8"></script>
+    <script src="planner-sidebar.js?v=20261222-9"></script>
 </body>
 
 </html>

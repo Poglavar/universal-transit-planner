@@ -2169,8 +2169,13 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 }
 #selectionSheet .sel-popup-title { font-size: 1rem; }
 #selectionSheet .sel-popup-details { font-size: 0.9rem; }
-#selectionSheet .sel-popup-actions { flex-wrap: wrap; }
-#selectionSheet .sel-popup-btn { flex: 1 1 108px; font-size: 0.9em; padding: 9px 12px; }
+#selectionSheet .sel-popup-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+#selectionSheet .sel-popup-actions:empty { display: none; }
+#selectionSheet .sel-popup-btn { min-width: 0; font-size: 0.9em; padding: 9px 12px; }
 /* Network edit is an exclusive map interaction mode. Raster tiles remain
    pannable, while proposal route hit paths, their node markers, the "+"
    handles between nodes, and station markers can receive pointer input. */

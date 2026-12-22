@@ -88,6 +88,183 @@ const API_BASE_URL = APP_CONFIG.apiBaseUrl;
 const apiEndpoint = path => API_BASE_URL ? `${API_BASE_URL}${path}` : null;
 const CATCHMENT_STATS_URL = apiEndpoint('/buildings/catchment-stats');
 const STATION_CATCHMENT_URL = apiEndpoint('/transit/station-catchment');
+const PARCEL_VALUATION_URL = apiEndpoint('/parcels/ownership-valuation');
+
+// ─── City Finance & Fund Mode ──────────────────────────────────────────────
+const CITY_FINANCE_STORAGE_KEY = 'utp-city-finance-v1';
+let financeParcelOverlaysLayer = null;
+let fundSelectedParcelLayer = null;
+let lastSyncedFinanceRevenue = 0;
+
+function loadSavedCityFinanceState() {
+    try {
+        const raw = localStorage.getItem(CITY_FINANCE_STORAGE_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        return null;
+    }
+}
+
+function persistCityFinanceState(ctrl) {
+    try {
+        localStorage.setItem(CITY_FINANCE_STORAGE_KEY, JSON.stringify(ctrl.serialize()));
+    } catch {
+        // Session state still works if storage is unavailable.
+    }
+}
+
+window.cityFinance = window.__cityFinance
+    ? window.__cityFinance.createController(loadSavedCityFinanceState(), {
+        onChange: () => {
+            if (window.cityFinance) persistCityFinanceState(window.cityFinance);
+            window.refreshFundPanel?.();
+        },
+    })
+    : null;
+
+function syncFinanceParcelOverlays() {
+    if (financeParcelOverlaysLayer) {
+        map.removeLayer(financeParcelOverlaysLayer);
+        financeParcelOverlaysLayer = null;
+    }
+    const st = window.cityFinance?.getState();
+    if (!st) return;
+    const layers = [];
+    for (const sale of st.soldParcels || []) {
+        if (!sale.geometry) continue;
+        layers.push(L.geoJSON(sale.geometry, {
+            style: {
+                color: '#64748b',
+                weight: 2,
+                dashArray: '5, 5',
+                fillColor: '#94a3b8',
+                fillOpacity: 0.35,
+            },
+            interactive: false,
+        }));
+    }
+    for (const ex of st.expropriations || []) {
+        if (!ex.geometry) continue;
+        const done = ex.status === 'completed';
+        layers.push(L.geoJSON(ex.geometry, {
+            style: {
+                color: done ? '#16a34a' : '#d97706',
+                weight: 2.5,
+                dashArray: done ? null : '6, 4',
+                fillColor: done ? '#22c55e' : '#f59e0b',
+                fillOpacity: 0.32,
+            },
+            interactive: false,
+        }));
+    }
+    if (layers.length > 0) {
+        financeParcelOverlaysLayer = L.layerGroup(layers).addTo(map);
+    }
+}
+window.syncFinanceParcelOverlays = syncFinanceParcelOverlays;
+syncFinanceParcelOverlays();
+
+function clearFundParcelSelection() {
+    if (fundSelectedParcelLayer) {
+        map.removeLayer(fundSelectedParcelLayer);
+        fundSelectedParcelLayer = null;
+    }
+    if (selectedObject?.type === 'parcelValuation') {
+        deselectObject();
+    }
+}
+window.clearFundParcelSelection = clearFundParcelSelection;
+
+function highlightFundParcelGeometry(parcel) {
+    if (fundSelectedParcelLayer) {
+        map.removeLayer(fundSelectedParcelLayer);
+        fundSelectedParcelLayer = null;
+    }
+    if (!parcel?.geometry) return;
+    const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
+    const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
+    const color = sold
+        ? '#64748b'
+        : exprop?.status === 'completed'
+            ? '#16a34a'
+            : exprop
+                ? '#d97706'
+                : parcel.is_sellable
+                    ? '#16a34a'
+                    : parcel.is_public
+                        ? '#475569'
+                        : '#d97706';
+    fundSelectedParcelLayer = L.geoJSON(parcel.geometry, {
+        style: {
+            color,
+            weight: 3.5,
+            fillColor: color,
+            fillOpacity: 0.34,
+        },
+        interactive: false,
+    }).addTo(map);
+}
+
+function trySpendBuildCost(costEur) {
+    if (!window.cityFinance) return true;
+    const res = window.cityFinance.spendForBuild(costEur);
+    if (res.ok) return true;
+    setStatusMessage(
+        ui(
+            `Not enough budget (needs ${formatCost(res.requiredEur)}, available ${formatCost(res.availableEur)}). Sell city land or borrow in the Fund tab.`,
+            `Nedovoljno sredstava u proračunu (treba ${formatCost(res.requiredEur)}, raspoloživo ${formatCost(res.availableEur)}). Otvorite Financije.`,
+        ),
+        true,
+        { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') },
+    );
+    return false;
+}
+
+function refundBuildCost(amountEur) {
+    window.cityFinance?.refundForRemoval(amountEur);
+}
+
+function estimateDraftTrackCost(gauge, latlngs, trackLevel) {
+    if (!Array.isArray(latlngs) || latlngs.length < 2) return 0;
+    const temp = {
+        gauge: normalizeGauge(gauge),
+        latlngs,
+        levels: latlngs.map(() => trackLevel),
+        trackCount: 2,
+    };
+    return Math.max(0, Number(computeTrackConstructionCost(temp)) || 0);
+}
+
+async function inspectParcelValuationAt(latlng) {
+    if (!PARCEL_VALUATION_URL) {
+        setStatusMessage(ui('Parcel valuation is unavailable in this city.', 'Procjena vrijednosti čestica nije dostupna za ovaj grad.'), true);
+        return;
+    }
+    const loadingRef = {
+        parcel_id: 'loading',
+        loading: true,
+        latlng: [latlng.lat, latlng.lng],
+    };
+    selectObject('parcelValuation', 'loading', loadingRef, latlng);
+    try {
+        const url = `${PARCEL_VALUATION_URL}?lat=${encodeURIComponent(latlng.lat.toFixed(6))}&lng=${encodeURIComponent(latlng.lng.toFixed(6))}`;
+        const response = await fetch(url, { cache: 'no-store' });
+        if (response.status === 404) {
+            if (selectedObject?.type === 'parcelValuation') deselectObject();
+            setStatusMessage(ui('No cadastral parcel at that point.', 'Na toj točki nema katastarske čestice.'));
+            return;
+        }
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const parcel = await response.json();
+        parcel.latlng = [latlng.lat, latlng.lng];
+        selectObject('parcelValuation', parcel.parcel_id, parcel, latlng);
+        highlightFundParcelGeometry(parcel);
+    } catch (error) {
+        console.warn('[fund] parcel valuation lookup failed:', error?.message || error);
+        if (selectedObject?.type === 'parcelValuation') deselectObject();
+        setStatusMessage(ui('Could not load parcel valuation.', 'Učitavanje vrijednosti čestice nije uspjelo.'), true);
+    }
+}
 const BUILDINGS_HEATMAP_URL = apiEndpoint('/buildings/heatmap');
 const BORDERS_URL = apiEndpoint('/borders');
 const PARCEL_DEVELOPABILITY_TILE_URL = apiEndpoint('/parcels/ownership-developability/{z}/{x}/{y}.png?v=2');
@@ -11067,6 +11244,11 @@ function deleteTrack(trackId) {
     }
 
     // Remove track map layers
+    const refundedTrackCost = (Number(track.cost) || 0)
+        + project.stations
+            .filter(s => s.trackId === trackId)
+            .reduce((sum, s) => sum + (Number(s.cost) || 0), 0);
+    refundBuildCost(refundedTrackCost);
     if (track.hitLayer) map.removeLayer(track.hitLayer);
     if (track.layer) map.removeLayer(track.layer);
     if (track.decorGroup) map.removeLayer(track.decorGroup);
@@ -11602,6 +11784,58 @@ function buildSelectionHTML(type, ref) {
                        ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
         `;
         showDelete = false;
+    } else if (type === 'parcelValuation') {
+        const parcel = ref;
+        titleText = parcel.loading
+            ? ui('Inspecting parcel…', 'Učitavam česticu…')
+            : ui(
+                `Parcel ${parcel.parcel_number || parcel.parcel_id}`,
+                `Čestica k.č. ${parcel.parcel_number || parcel.parcel_id}`,
+            );
+        isEditable = false;
+        showDelete = false;
+        if (parcel.loading) {
+            detailsHTML = `<div class="sel-row"><span class="sel-label">${ui('Loading valuation…', 'Učitavam procjenu…')}</span><span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span></div>`;
+        } else {
+            const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
+            const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
+            const catLabel = parcel.ownership_category === 'city'
+                ? ui('City-owned', 'Gradsko')
+                : parcel.ownership_category === 'public_other'
+                    ? ui('Public (other)', 'Javno (ostalo)')
+                    : parcel.ownership_category === 'company'
+                        ? ui('Company', 'Pravna osoba')
+                        : ui(`Private (${parcel.owners_count || '?'} owners)`, `Privatno (${parcel.owners_count || '?'} vl.)`);
+            const badgeClass = parcel.ownership_category === 'city'
+                ? 'is-city'
+                : parcel.ownership_category === 'public_other'
+                    ? 'is-public'
+                    : 'is-private';
+            const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
+            const rateText = parcel.rate_eur_m2 != null
+                ? `${formatNumber(Math.round(parcel.rate_eur_m2))} EUR/m²${parcel.valuation_year ? ` (${parcel.valuation_year})` : ''}`
+                : '—';
+            const statusRow = sold
+                ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Sold (proceeds credited)', 'Prodano (uplaćeno u proračun)')}</span></div>`
+                : exprop
+                    ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${exprop.status === 'completed' ? ui('Completed — acquired by city', 'Dovršeno — gradsko') : ui('In progress (~1 year)', 'U tijeku (~1 god.)')}</span></div>`
+                    : parcel.is_road
+                        ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)')}</span></div>`
+                        : '';
+            detailsHTML = `
+                ${parcel.district ? `<div class="sel-row"><span class="sel-label">${ui('District', 'K.O.')}:</span><span class="sel-value">${escapeHtml(parcel.district)}</span></div>` : ''}
+                <div class="sel-row"><span class="sel-label">${ui('Ownership', 'Vlasništvo')}:</span><span class="sel-parcel-badge ${badgeClass}">${escapeHtml(catLabel)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Area', 'Površina')}:</span><span class="sel-value">${formatNumber(Math.round(parcel.area_m2 || 0))} m²</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Land rate (PPV)', 'Cijena zemljišta (PPV)')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
+                ${statusRow}
+            `;
+            if (parcel.is_sellable && !sold) {
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${valueText})`, `Prodaj gradsko zemljište (+${valueText})`)}</button>`;
+            } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${valueText})`, `Pokreni izvlaštenje (~1 god., −${valueText})`)}</button>`;
+            }
+        }
     } else if (type === 'transferLink') {
         const link = ref;
         const label = getTransferLinkLabel(link);
@@ -11737,6 +11971,39 @@ function attachSelectionHandlers(root) {
             parcelMode = btn.dataset.parcelMode;
             updateStationParcelRows();
             root.querySelector(`[data-parcel-mode="${parcelMode}"]`)?.focus({ preventScroll: true });
+        } else if (btn.classList.contains('sel-popup-btn-sell')) {
+            if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
+                const parcel = selectedObject.ref;
+                const res = window.cityFinance.sellCityParcel(parcel);
+                if (res.ok) {
+                    syncFinanceParcelOverlays();
+                    highlightFundParcelGeometry(parcel);
+                    renderSelectionSheet();
+                    setStatusMessage(ui(
+                        `Sold city parcel for ${formatCost(res.sale.marketValueEur)}.`,
+                        `Gradsko zemljište prodano za ${formatCost(res.sale.marketValueEur)}.`,
+                    ));
+                }
+            }
+        } else if (btn.classList.contains('sel-popup-btn-exprop')) {
+            if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
+                const parcel = selectedObject.ref;
+                const res = window.cityFinance.startExpropriation(parcel);
+                if (res.ok) {
+                    syncFinanceParcelOverlays();
+                    highlightFundParcelGeometry(parcel);
+                    renderSelectionSheet();
+                    setStatusMessage(ui(
+                        `Expropriation started (~1 year, −${formatCost(res.expropriation.costEur)}).`,
+                        `Izvlaštenje pokrenuto (~1 god., −${formatCost(res.expropriation.costEur)}).`,
+                    ));
+                } else if (res.reason === 'insufficient-cash') {
+                    setStatusMessage(ui(
+                        `Not enough budget for expropriation (short by ${formatCost(res.shortfallEur)}).`,
+                        `Nedovoljno sredstava za izvlaštenje (nedostaje ${formatCost(res.shortfallEur)}).`,
+                    ), true);
+                }
+            }
         } else if (btn.classList.contains('sel-popup-btn-edit-track')) {
             if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
             enterEditMode({ focusTrack: selectedObject.ref });
@@ -11770,7 +12037,12 @@ function attachSelectionHandlers(root) {
                 const trainsBefore = (line.trains || []).length;
                 removeTrainFromLine(line, train);
                 if ((line.trains || []).length < trainsBefore) markProjectDirty();
-            } else if (selectedObject.type === 'transferLink') {
+            } else if (selectedObject.type === 'parcelValuation') {
+        if (fundSelectedParcelLayer) {
+            map.removeLayer(fundSelectedParcelLayer);
+            fundSelectedParcelLayer = null;
+        }
+    } else if (selectedObject.type === 'transferLink') {
                 const linkId = selectedObject.id;
                 deselectObject();
                 removeTransferLink(linkId);
@@ -11989,6 +12261,11 @@ function deselectObject({ keepMode = false } = {}) {
         if (catchmentLayer) { map.removeLayer(catchmentLayer); catchmentLayer = null; }
         if (catchmentMarker) { map.removeLayer(catchmentMarker); catchmentMarker = null; }
         closeMapContextMenu();
+    } else if (selectedObject.type === 'parcelValuation') {
+        if (fundSelectedParcelLayer) {
+            map.removeLayer(fundSelectedParcelLayer);
+            fundSelectedParcelLayer = null;
+        }
     } else if (selectedObject.type === 'transferLink') {
         const link = selectedObject.ref;
         if (link.layer) {
@@ -12055,6 +12332,58 @@ function selectObject(type, id, ref, clickLatLng) {
         if (train?.marker) {
             const el = train.marker.getElement();
             if (el) el.style.filter = 'drop-shadow(0 0 6px rgba(0,123,255,0.8))';
+        }
+    } else if (type === 'parcelValuation') {
+        const parcel = ref;
+        titleText = parcel.loading
+            ? ui('Inspecting parcel…', 'Učitavam česticu…')
+            : ui(
+                `Parcel ${parcel.parcel_number || parcel.parcel_id}`,
+                `Čestica k.č. ${parcel.parcel_number || parcel.parcel_id}`,
+            );
+        isEditable = false;
+        showDelete = false;
+        if (parcel.loading) {
+            detailsHTML = `<div class="sel-row"><span class="sel-label">${ui('Loading valuation…', 'Učitavam procjenu…')}</span><span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span></div>`;
+        } else {
+            const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
+            const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
+            const catLabel = parcel.ownership_category === 'city'
+                ? ui('City-owned', 'Gradsko')
+                : parcel.ownership_category === 'public_other'
+                    ? ui('Public (other)', 'Javno (ostalo)')
+                    : parcel.ownership_category === 'company'
+                        ? ui('Company', 'Pravna osoba')
+                        : ui(`Private (${parcel.owners_count || '?'} owners)`, `Privatno (${parcel.owners_count || '?'} vl.)`);
+            const badgeClass = parcel.ownership_category === 'city'
+                ? 'is-city'
+                : parcel.ownership_category === 'public_other'
+                    ? 'is-public'
+                    : 'is-private';
+            const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
+            const rateText = parcel.rate_eur_m2 != null
+                ? `${formatNumber(Math.round(parcel.rate_eur_m2))} EUR/m²${parcel.valuation_year ? ` (${parcel.valuation_year})` : ''}`
+                : '—';
+            const statusRow = sold
+                ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Sold (proceeds credited)', 'Prodano (uplaćeno u proračun)')}</span></div>`
+                : exprop
+                    ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${exprop.status === 'completed' ? ui('Completed — acquired by city', 'Dovršeno — gradsko') : ui('In progress (~1 year)', 'U tijeku (~1 god.)')}</span></div>`
+                    : parcel.is_road
+                        ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)')}</span></div>`
+                        : '';
+            detailsHTML = `
+                ${parcel.district ? `<div class="sel-row"><span class="sel-label">${ui('District', 'K.O.')}:</span><span class="sel-value">${escapeHtml(parcel.district)}</span></div>` : ''}
+                <div class="sel-row"><span class="sel-label">${ui('Ownership', 'Vlasništvo')}:</span><span class="sel-parcel-badge ${badgeClass}">${escapeHtml(catLabel)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Area', 'Površina')}:</span><span class="sel-value">${formatNumber(Math.round(parcel.area_m2 || 0))} m²</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Land rate (PPV)', 'Cijena zemljišta (PPV)')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
+                ${statusRow}
+            `;
+            if (parcel.is_sellable && !sold) {
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${valueText})`, `Prodaj gradsko zemljište (+${valueText})`)}</button>`;
+            } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${valueText})`, `Pokreni izvlaštenje (~1 god., −${valueText})`)}</button>`;
+            }
         }
     } else if (type === 'transferLink') {
         const link = ref;
@@ -14404,38 +14733,37 @@ function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot 
     return mapContextMenuMarker;
 }
 
-// Non-binding ephemeral "✎ Edit" pill right above a clicked track while viewing
-// a saved proposal (fades away after 10 s if ignored; hover pauses the fade).
+// Non-binding ephemeral pencil icon pill right above a clicked track while
+// viewing a saved proposal (fades away after 10 s if ignored; hover pauses fade).
 function showTrackEditPrompt(track, clickLatLng) {
     if (!track || isEditingUnlocked() || !projectLifecyclePolicy().canEdit) return;
     if (currentMode !== 'explore') return;
     const snap = nearestPointOnTrack(track, clickLatLng.lat, clickLatLng.lng);
     const anchor = snap ? L.latLng(snap.lat, snap.lon) : clickLatLng;
-    const label = ui('✎ Edit', '✎ Uredi');
-    const title = ui('Unlock editing on the map', 'Otključaj uređivanje na karti');
+    const title = ui('Edit track', 'Uredi trasu');
     showMapContextMenu(anchor, [{
         action: 'unlock-edit',
-        labeled: true,
         primary: true,
         title,
         ariaLabel: title,
-        html: escapeHtml(label),
+        html: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6 17 3a2 2 0 0 1 3 3L10 16l-4 1 1-4 7-7Zm0 0 3 3M4 21h16"/></svg>',
         onClick: () => {
             setEditUnlocked(true);
             showTrackContextMenu(track, anchor);
         },
     }], { placement: 'above', showAnchorDot: true, autoDismissMs: 10000 });
     requestPanClearOfSelectionSheet(anchor, {
-        extraLeftPx: 54,
-        extraRightPx: 54,
+        extraLeftPx: 48,
+        extraRightPx: 48,
         extraTopPx: 66,
         extraBottomPx: 18,
     });
 }
 
 function showBareMapAddMenu(latlng) {
-    if (!isEditingUnlocked() || currentMode !== 'explore') return;
+    if (!projectLifecyclePolicy().canEdit || currentMode !== 'explore') return;
     const startWithGauge = (gauge) => {
+        if (!isEditingUnlocked()) setEditUnlocked(true);
         deselectObject();
         setDraftGauge(gauge);
         setMode('drawLine');
@@ -14579,6 +14907,13 @@ map.on('click', function (e) {
     // Edit mode owns the map. Empty-map clicks neither deselect the route
     // nor open catchment UI; only hit layers, nodes, and stations act.
     if (currentMode === 'edit') return;
+
+    // In Fund mode, clicking the map inspects the clicked parcel's valuation
+    // and allows selling City-owned parcels or starting expropriations.
+    if (currentMode === 'explore' && typeof window.isFundModeActive === 'function' && window.isFundModeActive()) {
+        void inspectParcelValuationAt(e.latlng);
+        return;
+    }
 
     // A click inside the same screen-space radius used for highlighting belongs
     // to the track even if Leaflet's overlapping transparent strokes missed it.
@@ -15340,12 +15675,17 @@ function finishCurrentTrack() {
     // Extending an existing track: merge new points into it
     if (extendingTrack) {
         const extended = extendingTrack.track;
+        const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
+        if (!trySpendBuildCost(extCost)) { endDrawingSession(extended); return; }
         mergeExtensionIntoTrack(latlngs);
         pushNetworkCommit(networkBefore, I18N.t('stepExtendTrack'));
         endDrawingSession(extended);
         setStatusMessage(`Trasa produžena: ${I18N.formatDecimal(extended.lengthKm, 1)} km`);
         return;
     }
+
+    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
+    if (!trySpendBuildCost(newTrackCost)) { endDrawingSession(); return; }
 
     // Snapping to an existing track: may involve track split
     // Handle start junction: split/snap the start target track
@@ -15392,6 +15732,8 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
 
     if (extendingTrack) {
         const sourceTrack = extendingTrack.track;
+        const extCost = estimateDraftTrackCost(sourceTrack.gauge, latlngs, sourceTrack.levels[sourceTrack.levels.length - 1] ?? 0);
+        if (!trySpendBuildCost(extCost)) { endDrawingSession(sourceTrack); return; }
         const sourceEndpoint = extendingTrack.endpoint;
         const pointBeforeJunction = latlngs[latlngs.length - 2];
         mergeExtensionIntoTrack(latlngs);
@@ -15409,6 +15751,9 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
         }
         return;
     }
+
+    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
+    if (!trySpendBuildCost(newTrackCost)) { endDrawingSession(); return; }
 
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
@@ -15455,6 +15800,8 @@ function finishCurrentTrackWithJunction(endTrackId) {
     // Extending an existing track and snapping end to another track
     if (extendingTrack) {
         const extended = extendingTrack.track;
+        const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
+        if (!trySpendBuildCost(extCost)) { endDrawingSession(extended); return; }
         // Handle end junction: split/snap the target track at the endpoint
         const endResult = connectToTrack(endTrackId, latlngs[latlngs.length - 1][0], latlngs[latlngs.length - 1][1]);
         latlngs[latlngs.length - 1] = endResult.latlng;
@@ -15469,6 +15816,9 @@ function finishCurrentTrackWithJunction(endTrackId) {
         }
         return;
     }
+
+    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
+    if (!trySpendBuildCost(newTrackCost)) { endDrawingSession(); return; }
 
     // Handle start junction: split/snap the start target track
     if (drawingStartJunctionTrackId != null) {
@@ -15762,6 +16112,7 @@ async function handleStationClick(e, stationType = 'normal') {
     const stationCost = computeStationConstructionCost(
         stationType, track.gauge, PRICING_API.stationKindFromLevel(stationLevel),
     );
+    if (!trySpendBuildCost(stationCost)) return;
 
     beginCatchmentBusy();
     setStatusMessage('Postavljam stanicu...');
@@ -15860,6 +16211,7 @@ function removeStation(stationId) {
     const demandLabel = demandLabelLayers.get(stationId);
     if (demandLabel) { map.removeLayer(demandLabel); demandLabelLayers.delete(stationId); }
     project.stations.splice(idx, 1);
+    refundBuildCost(station.cost);
     rebuildStationIndex();
     const stationTrack = project.tracks.find((track) => track.id === station.trackId);
     if (stationTrack) scheduleTrackVerticalProfile(stationTrack);
@@ -18151,7 +18503,14 @@ const revenueHud = document.getElementById('revenueHud');
 
 function updateRevenueDisplay() {
     if (isStation3DMapSuspended()) return;
-    const revenue = Math.floor(project.totalRevenue || 0);
+    const rawRevenue = Number(project.totalRevenue) || 0;
+    if (window.cityFinance) {
+        if (rawRevenue > lastSyncedFinanceRevenue) {
+            window.cityFinance.recordSimEarnings(rawRevenue - lastSyncedFinanceRevenue);
+        }
+        lastSyncedFinanceRevenue = rawRevenue;
+    }
+    const revenue = Math.floor(rawRevenue);
     if (revenueDisplay) revenueDisplay.textContent = formatNumber(revenue);
     const stationRevenue = selectionSheet.querySelector('.sel-revenue');
     if (stationRevenue) stationRevenue.textContent = formatNumber(revenue);
@@ -18585,6 +18944,12 @@ function updateDemandClock(timestamp) {
     if (timestamp - lastAccumulationTimestamp >= DEMAND_ACCUMULATION_INTERVAL_MS) {
         const accDelta = (timestamp - lastAccumulationTimestamp) / 1000;
         lastAccumulationTimestamp = timestamp;
+        const speedMult = window.simClock ? window.simClock.getSpeedMultiplier() : 0;
+        if (window.cityFinance && speedMult > 0) {
+            const simHoursDelta = (accDelta * speedMult) / 3600;
+            const res = window.cityFinance.advanceSimHours(simHoursDelta);
+            if (res?.completedExpropriations?.length) syncFinanceParcelOverlays();
+        }
         accumulatePassengers(accDelta);
         if (!isStation3DMapSuspended()) {
             updateDemandLabels(); // Only update labels when demand data changes (not every rAF)

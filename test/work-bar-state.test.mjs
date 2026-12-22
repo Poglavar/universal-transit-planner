@@ -96,7 +96,7 @@ test('the planner loads the work bar model before its view, without any expandin
     assert.ok(at('work-bar.js') < at('transit.js'));
     assert.ok(at('route-edit-midpoints.js') > 0 && at('route-edit-midpoints.js') < at('route-edit.js'));
     assert.equal(html.includes('id="undoMapAction"'), true);
-    assert.equal(html.includes('id="toggleMapActions"'), true);
+    assert.equal(html.includes('id="toggleMapActions"'), false);
     assert.equal(html.includes('id="touchDrawPill"'), true);
     assert.equal(html.includes('id="mapActionPanel"'), false);
     assert.equal(html.includes('id="workBarActions"'), false);
