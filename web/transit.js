@@ -50,6 +50,10 @@ const TERRAIN_MAP_PANE = 'terrain-map-pane';
 const terrainMapPane = map.createPane(TERRAIN_MAP_PANE);
 terrainMapPane.style.zIndex = '250';
 terrainMapPane.style.pointerEvents = 'none';
+const PARCEL_DEVELOPABILITY_PANE = 'parcel-developability-pane';
+const parcelDevelopabilityPane = map.createPane(PARCEL_DEVELOPABILITY_PANE);
+parcelDevelopabilityPane.style.zIndex = '360';
+parcelDevelopabilityPane.style.pointerEvents = 'none';
 const TRACK_LEVEL_PANE = 'track-level-pane';
 const trackLevelPane = map.createPane(TRACK_LEVEL_PANE);
 trackLevelPane.style.zIndex = '455';
@@ -72,6 +76,7 @@ const apiEndpoint = path => API_BASE_URL ? `${API_BASE_URL}${path}` : null;
 const CATCHMENT_STATS_URL = apiEndpoint('/buildings/catchment-stats');
 const STATION_CATCHMENT_URL = apiEndpoint('/transit/station-catchment');
 const BUILDINGS_HEATMAP_URL = apiEndpoint('/buildings/heatmap');
+const PARCEL_DEVELOPABILITY_TILE_URL = apiEndpoint('/parcels/ownership-developability/{z}/{x}/{y}.png');
 const TERRAIN_PROFILE_URL = apiEndpoint('/terrain/profile');
 const TERRAIN_MAP_API = window.TerrainMapLayer;
 // Was a static file in website/. The API returns the same shape
@@ -555,6 +560,9 @@ let terrainMapLayer = null;
 let terrainMapVisible = false;
 let terrainMapSource = null;
 let terrainMapTileErrorShown = false;
+let parcelDevelopabilityLayer = null;
+let parcelDevelopabilityVisible = false;
+let parcelDevelopabilityErrorShown = false;
 let terrainElevationAbortController = null;
 let projectSummaryRequestToken = 0;
 let selectedObject = null; // { type: 'station'|'line'|'train', id, ref }
@@ -595,6 +603,9 @@ const toggleTramStopsText = document.getElementById('toggleTramStopsText');
 const toggleTerrainMapInput = document.getElementById('toggleTerrainMap');
 const toggleTerrainMapText = document.getElementById('toggleTerrainMapText');
 const terrainMapLegend = document.getElementById('terrainMapLegend');
+const toggleParcelDevelopabilityInput = document.getElementById('toggleParcelDevelopability');
+const toggleParcelDevelopabilityText = document.getElementById('toggleParcelDevelopabilityText');
+const parcelDevelopabilityLegend = document.getElementById('parcelDevelopabilityLegend');
 const toggleStationDistancesInput = document.getElementById('toggleStationDistances');
 const toggleDemandLabelsInput = document.getElementById('toggleDemandLabels');
 const openInfoModalBtn = document.getElementById('openInfoModal');
@@ -9370,6 +9381,57 @@ function setTerrainMapVisible(visible, { syncUrl = true } = {}) {
     if (syncUrl) syncMapLayersToUrl();
 }
 
+function updateParcelDevelopabilityButton() {
+    if (!toggleParcelDevelopabilityInput) return;
+    const available = Boolean(API_BASE_URL && CAPABILITIES.stationParcels);
+    toggleParcelDevelopabilityInput.checked = parcelDevelopabilityVisible;
+    toggleParcelDevelopabilityInput.disabled = !available;
+    if (toggleParcelDevelopabilityText) {
+        toggleParcelDevelopabilityText.textContent = ui('Parcel developability', 'Razvojnost parcela');
+    }
+    if (parcelDevelopabilityLegend) {
+        parcelDevelopabilityLegend.hidden = !parcelDevelopabilityVisible;
+        if (parcelDevelopabilityVisible && !parcelDevelopabilityLegend.childElementCount) {
+            parcelDevelopabilityLegend.innerHTML =
+                `<div class="parcel-dev-legend-row"><span class="parcel-dev-swatch is-small-1"></span><span class="parcel-dev-swatch is-small-23"></span><span>${ui('< 2,500 m², 1–3 owners', '< 2.500 m², 1–3 vl.')}</span></div>`
+                + `<div class="parcel-dev-legend-row"><span class="parcel-dev-swatch is-big-1"></span><span class="parcel-dev-swatch is-big-23"></span><span>${ui('≥ 2,500 m², 1–3 owners', '≥ 2.500 m², 1–3 vl.')}</span></div>`
+                + `<div class="parcel-dev-legend-note">${ui('4+ owners hidden · zoom in for counts', '4+ vl. skriveno · približite za brojeve')}</div>`;
+        }
+    }
+}
+
+function ensureParcelDevelopabilityLayer() {
+    if (!API_BASE_URL || !CAPABILITIES.stationParcels) return null;
+    if (!parcelDevelopabilityLayer) {
+        parcelDevelopabilityLayer = L.tileLayer(PARCEL_DEVELOPABILITY_TILE_URL, {
+            pane: PARCEL_DEVELOPABILITY_PANE,
+            minZoom: 10,
+            maxNativeZoom: 18,
+            maxZoom: 19,
+            crossOrigin: true,
+        });
+        parcelDevelopabilityLayer.on('tileerror', () => {
+            if (parcelDevelopabilityErrorShown || !parcelDevelopabilityVisible) return;
+            parcelDevelopabilityErrorShown = true;
+            setStatusMessage(ui('Unable to load parcel developability tiles.', 'Učitavanje sloja razvojnosti parcela nije uspjelo.'), true);
+        });
+    }
+    return parcelDevelopabilityLayer;
+}
+
+function setParcelDevelopabilityVisible(visible, { syncUrl = true } = {}) {
+    const layer = visible ? ensureParcelDevelopabilityLayer() : parcelDevelopabilityLayer;
+    parcelDevelopabilityVisible = Boolean(visible && layer);
+    parcelDevelopabilityErrorShown = false;
+    if (parcelDevelopabilityVisible) {
+        if (!map.hasLayer(layer)) layer.addTo(map);
+    } else if (layer && map.hasLayer(layer)) {
+        map.removeLayer(layer);
+    }
+    updateParcelDevelopabilityButton();
+    if (syncUrl) syncMapLayersToUrl();
+}
+
 function clearRailStationsLayer() {
     if (railStationsLayer && map.hasLayer(railStationsLayer)) {
         map.removeLayer(railStationsLayer);
@@ -10108,6 +10170,11 @@ if (toggleTerrainMapInput) {
         setTerrainMapVisible(toggleTerrainMapInput.checked);
     };
 }
+if (toggleParcelDevelopabilityInput) {
+    toggleParcelDevelopabilityInput.onchange = () => {
+        setParcelDevelopabilityVisible(toggleParcelDevelopabilityInput.checked);
+    };
+}
 if (toggleStationDistancesInput) {
     toggleStationDistancesInput.onchange = () => {
         if (currentMode !== 'drawLine') {
@@ -10140,6 +10207,7 @@ updateHeatmapButtons();
 updateRailStationsButton();
 updateTramStopsButton();
 updateTerrainMapButton();
+updateParcelDevelopabilityButton();
 
 
 function getCurveViolationVertexIndices(violations) {
@@ -15826,6 +15894,7 @@ function getDefaultMapLayerState() {
     return {
         residents: false,
         jobs: false,
+        developability: false,
         tram: false,
         rail: Boolean(APP_CONFIG.capabilities?.referenceRail !== false),
         relief: false,
@@ -15839,6 +15908,7 @@ function getCurrentMapLayerState() {
     return {
         residents: Boolean(heatmaps.residents?.enabled),
         jobs: Boolean(heatmaps.jobs?.enabled),
+        developability: Boolean(parcelDevelopabilityVisible),
         tram: Boolean(tramInput?.checked),
         rail: Boolean(referenceRailVisible),
         relief: Boolean(terrainMapVisible),
@@ -17066,6 +17136,9 @@ const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === '
         }
         if (INITIAL_MAP_LAYERS_FROM_URL.relief && TERRAIN_MAP_API && APP_CONFIG.capabilities?.terrainTiles !== false) {
             setTerrainMapVisible(true, { syncUrl: false });
+        }
+        if (INITIAL_MAP_LAYERS_FROM_URL.developability && CAPABILITIES.stationParcels) {
+            setParcelDevelopabilityVisible(true, { syncUrl: false });
         }
     }
     refreshChainageButton();

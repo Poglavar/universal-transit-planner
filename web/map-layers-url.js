@@ -10,6 +10,7 @@
     const MAP_LAYER_KEYS = Object.freeze([
         'residents',
         'jobs',
+        'developability',
         'tram',
         'rail',
         'relief',
@@ -20,6 +21,7 @@
     const DEFAULT_MAP_LAYERS = Object.freeze({
         residents: false,
         jobs: false,
+        developability: false,
         tram: false,
         rail: true,
         relief: false,
@@ -29,6 +31,7 @@
 
     const LAYER_ALIASES = Object.freeze({
         population: 'residents',
+        parcels: 'developability',
         trams: 'tram',
         railway: 'rail',
         terrain: 'relief',

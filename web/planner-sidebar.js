@@ -309,6 +309,7 @@
     const activeLayers=[
       on('togglePopulationHeatmap') && ui('Residents','Stanovnici'),
       on('toggleJobsHeatmap') && ui('Jobs','Radna mjesta'),
+      id('toggleParcelDevelopability')?.checked && ui('Developability','Razvojnost'),
       trackState,
       on('toggleTerrainMap') && ui('Terrain','Reljef'),
       on('toggleStationDistances') && ui('Spacing','Razmaci'),

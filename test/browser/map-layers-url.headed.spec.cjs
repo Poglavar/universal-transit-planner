@@ -75,4 +75,25 @@ test.describe('map layers URL synchronization', () => {
 
     await expect.poll(() => heatmapFields.includes('jobs')).toBe(true);
   });
+
+  test('toggling Razvojnost parcela updates URL, shows legend, and requests developability tiles', async ({ page }) => {
+    const tileUrls = [];
+    const tinyPng = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    );
+    await openPlanner(page);
+    await page.route('**/api/parcels/ownership-developability/**', route => {
+      tileUrls.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'image/png', body: tinyPng });
+    });
+
+    await page.locator('#controls summary').filter({ hasText: 'Slojevi karte' }).click();
+    await expect(page.locator('#parcelDevelopabilityLegend')).toBeHidden();
+
+    await page.locator('label[for="toggleParcelDevelopability"]').click();
+    await expect(page.locator('#parcelDevelopabilityLegend')).toBeVisible();
+    await expect.poll(() => new URL(page.url()).searchParams.get('layers')).toBe('developability,rail,numbers');
+    await expect.poll(() => tileUrls.length).toBeGreaterThan(0);
+  });
 });

@@ -46,7 +46,7 @@
          before the loader at the end of <body> would add them, and the unstyled curtain
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
-    <link href="planner-sidebar.css?v=20261222-1" rel="stylesheet">
+    <link href="planner-sidebar.css?v=20261222-2" rel="stylesheet">
 </head>
 
 <body data-page="planner">
@@ -103,6 +103,14 @@
                 <small aria-live="polite"></small>
             </label>
             <div id="b-heat-mix" hidden></div>
+            <label class="compact-toggle" for="toggleParcelDevelopability" data-requires-capability="stationParcels">
+                <span class="compact-toggle-switch">
+                    <input id="toggleParcelDevelopability" class="compact-toggle-input" type="checkbox">
+                    <span class="compact-toggle-track" aria-hidden="true"></span>
+                </span>
+                <span id="toggleParcelDevelopabilityText" class="compact-toggle-label">Razvojnost parcela</span>
+            </label>
+            <div id="parcelDevelopabilityLegend" class="parcel-dev-legend" hidden></div>
         </div>
 
         <div class="control-group reference-toggle-group">
@@ -647,7 +655,7 @@
     <script src="work-bar-state.js?v=20261222-4"></script>
     <script src="delete-confirmation.js?v=20261217-1"></script>
     <script src="structure-link.js?v=20261221-4"></script>
-    <script src="map-layers-url.js?v=20261222-1"></script>
+    <script src="map-layers-url.js?v=20261222-2"></script>
     <script src="station-parcels.js?v=20261221-3"></script>
     <script src="network-reach.js?v=20261221-1"></script>
     <!-- window.__domPatch: re-render a panel by replacing only what changed -->
@@ -708,7 +716,7 @@
     <script src="ugt-link.js?v=20261220-1"></script>
     <script src="leaderboard-api.js?v=20261221-4"></script>
     <script src="planner-leaderboard.js?v=20261221-1"></script>
-    <script src="transit.js?v=20261222-14"></script>
+    <script src="transit.js?v=20261222-15"></script>
     <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
@@ -718,7 +726,7 @@
          The dependency-free facade still defers the renderer graph until use. -->
     <script src="station3d-planner.js"></script>
     <script src="vendor/station3d/loader.js"></script>
-    <script src="planner-sidebar.js?v=20261222-2"></script>
+    <script src="planner-sidebar.js?v=20261222-3"></script>
 </body>
 
 </html>
