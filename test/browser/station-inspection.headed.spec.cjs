@@ -66,7 +66,7 @@ for (const width of [1280, 390]) {
       await expect(sidebar).not.toHaveClass(/collapsed/);
       expect(await mid(sidebar.locator('#toggleControls'))).toBe(await mid(close));
       await expect.poll(async () => {
-        const bar = await page.locator('.work-bar').boundingBox();
+        const bar = await page.locator('#mapActionToolbar').boundingBox();
         return bar.x + bar.width - (await sidebar.boundingBox()).x;
       }).toBeLessThan(0);
     }

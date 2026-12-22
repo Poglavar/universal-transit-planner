@@ -26,22 +26,21 @@ for (const language of ['en', 'hr']) {
     // The 📝 tools only start tasks; the work bar finishes them. So across mode changes each button
     // keeps its own name in the chosen language, and the task under way is shown pressed.
     test(`${language}: editor button labels and accessible names survive repeated mode changes`, () => {
-        const buttons = [button(), button(), button()];
+        const buttons = [button(), button()];
         const window = {};
         vm.runInNewContext(workBarState, { module: undefined, globalThis: window });
         const context = vm.createContext({
             window, I18N: i18n(language), projectLifecyclePolicy: () => ({ canEdit: true }),
-            currentMode: 'explore', routeGaugePickerOpen: false, project: { tracks: [{}] }, selectedObject: null,
-            trackElectrificationEditor: null,
-            toggleTrackDrawingBtn: buttons[0], toggleStationPlacementBtn: buttons[1], toggleRouteEditingBtn: buttons[2],
-            toggleElectrificationEditingBtn: null,
+            currentMode: 'explore', project: { tracks: [{}] },
+            toggleTrackDrawingBtn: buttons[0], toggleStationPlacementBtn: buttons[1],
+            toggleMapActionsBtn: null,
         });
-        vm.runInContext(body('syncMapActionButtons()', 'setMode('), context);
+        vm.runInContext(body('syncMapActionButtons()', 'setDraftGauge('), context);
         for (const mode of ['explore', 'drawLine', 'placeStation', 'edit', 'explore']) {
             context.currentMode = mode;
             vm.runInContext('syncMapActionButtons()', context);
-            for (const [i, key] of ['newTrack', 'newStation', 'editNetwork'].entries()) {
-                const active = mode === ['drawLine', 'placeStation', 'edit'][i];
+            for (const [i, key] of ['newTrack', 'newStation'].entries()) {
+                const active = mode === ['drawLine', 'placeStation'][i];
                 assert.equal(buttons[i].textContent, context.I18N.t(key));
                 assert.equal(buttons[i].attributes['aria-label'], context.I18N.t(`${key}Label`));
                 assert.equal(buttons[i].attributes['aria-pressed'], String(active), `${key} in ${mode}`);

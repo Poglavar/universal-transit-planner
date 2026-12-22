@@ -12,8 +12,14 @@ vm.runInNewContext(
     { filename: 'track-electrification.js' },
 );
 const {
-    nodeDistancesOnLength, applyElectrificationRange, fieldsForAuthoredChoice, summarizeElectrificationSegments,
+    authoredDefaultFields, nodeDistancesOnLength, applyElectrificationRange,
+    fieldsForAuthoredChoice, summarizeElectrificationSegments,
 } = module.exports;
+
+test('newly authored tracks default to overhead electrification for both gauges', () => {
+    assert.equal(authoredDefaultFields('g1000').electrified, 'contact_line');
+    assert.equal(authoredDefaultFields('g1435').electrified, 'contact_line');
+});
 
 test('a range from the first node to the last covers the whole route', () => {
     const lengthM = 5879.070039257835;

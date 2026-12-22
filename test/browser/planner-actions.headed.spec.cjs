@@ -10,8 +10,6 @@ const {
 const TOOLS = {
   route: '#toggleTrackDrawing',
   station: '#toggleStationPlacement',
-  edit: '#toggleRouteEditing',
-  electrification: '#toggleElectrificationEditing',
 };
 
 test.beforeEach(async ({ page }) => {
@@ -21,57 +19,66 @@ test.beforeEach(async ({ page }) => {
 // ─── Tools panel (📝) ───────────────────────────────────────────────────────
 
 test.describe('tools panel', () => {
-  test('opens and closes with the 📝 button', async ({ page }) => {
+  test('opens to the left of the pencil button as a horizontal row and closes again', async ({ page }) => {
     await expect(page.locator('#mapActionPanel')).toBeHidden();
+    await expect(page.locator('#workBar')).toHaveCount(0);
+    await expect(page.locator('#toggleRouteEditing')).toHaveCount(0);
+    await expect(page.locator('#toggleElectrificationEditing')).toHaveCount(0);
     await page.locator('#toggleMapActions').click();
     await expect(page.locator('#mapActionPanel')).toBeVisible();
+    await expect(page.locator('#workBarActions')).toBeVisible();
+    expect(await page.evaluate(() => currentMode)).toBe('drawLine');
+    const [panelBox, toggleBox] = await Promise.all([
+      page.locator('#mapActionPanel').boundingBox(),
+      page.locator('#toggleMapActions').boundingBox(),
+    ]);
+    expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(toggleBox.x);
+    expect(Math.abs((panelBox.y + panelBox.height / 2) - (toggleBox.y + toggleBox.height / 2))).toBeLessThan(8);
     await page.locator('#toggleMapActions').click();
     await expect(page.locator('#mapActionPanel')).toBeHidden();
+    expect(await page.evaluate(() => currentMode)).toBe('explore');
   });
 
-  test('with no route yet, only "Nova trasa" can be used, and the others say why', async ({ page }) => {
+  test('with no route yet, pencil enters track drawing and station placement says why it is disabled', async ({ page }) => {
     await openTools(page);
     await expect(page.locator(TOOLS.route)).toBeEnabled();
+    await expect(page.locator(TOOLS.route)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(TOOLS.station)).toBeDisabled();
     await expect(page.locator(TOOLS.station)).toHaveAttribute('title', 'Nacrtajte prvo trasu.');
-    await expect(page.locator(TOOLS.edit)).toBeDisabled();
-    await expect(page.locator(TOOLS.electrification)).toBeDisabled();
-    await expect(page.locator(TOOLS.electrification)).toHaveAttribute('title', 'Prvo odaberite trasu na karti.');
   });
 
-  test('once a route exists, station placement and network editing become usable', async ({ page }) => {
+  test('once a route exists, pencil enters edit mode directly and station placement is usable', async ({ page }) => {
     await drawRoute(page);
     await openTools(page);
-    await expect(page.locator(TOOLS.station)).toBeEnabled();
-    await expect(page.locator(TOOLS.edit)).toBeEnabled();
-    // Electrification works on a selected route.
-    await expect(page.locator(TOOLS.electrification)).toBeDisabled();
-  });
-
-  // One place to finish: the tools only start tasks. The task under way is shown pressed and its
-  // button never turns into a second "Gotovo" or "Završi".
-  test('starting a task closes the tools; its button stays pressed and finishes nothing', async ({ page }) => {
-    await drawRoute(page);
-    await openTools(page);
-    await page.locator(TOOLS.edit).click();
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
-    await openTools(page);
-    await expect(page.locator(TOOLS.edit)).toHaveText('✎ Uredi mrežu');
-    await expect(page.locator(TOOLS.edit)).toHaveAttribute('aria-pressed', 'true');
-    await page.locator(TOOLS.edit).click();
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
     expect(await page.evaluate(() => currentMode)).toBe('edit');
+    await expect(page.locator('#mapActionPanel')).toBeVisible();
+    await expect(page.locator('#workBarActions')).toBeVisible();
+    await expect(page.locator(TOOLS.route)).toBeEnabled();
+    await expect(page.locator(TOOLS.station)).toBeEnabled();
     await expect(barButton(page, 'done')).toHaveCount(1);
+    await expect(barButton(page, 'heights')).toHaveCount(1);
+  });
+
+  test('toggling "+ Stanica" switches between station placement and direct editing', async ({ page }) => {
+    await drawRoute(page);
+    await openTools(page);
+    await page.locator(TOOLS.station).click();
+    expect(await page.evaluate(() => currentMode)).toBe('placeStation');
+    await expect(page.locator(TOOLS.station)).toHaveAttribute('aria-pressed', 'true');
+    await page.locator(TOOLS.station).click();
+    expect(await page.evaluate(() => currentMode)).toBe('edit');
+    await expect(page.locator(TOOLS.station)).toHaveAttribute('aria-pressed', 'false');
   });
 });
 
-// ─── New route: gauge choice ────────────────────────────────────────────────
+// ─── New route: inline gauge toggle ─────────────────────────────────────────
 
 test.describe('new route: gauge choice', () => {
   for (const gauge of ['g1000', 'g1435']) {
     test(`picking ${gauge} starts drawing a route of that gauge`, async ({ page }) => {
       await startRoute(page, gauge);
       expect(await page.evaluate(() => currentMode)).toBe('drawLine');
+      await expect(barButton(page, `gauge:${gauge}`)).toHaveAttribute('aria-pressed', 'true');
       await clickMap(page, 0.2, 0.5);
       await clickMap(page, 0.5, 0.5);
       await barButton(page, 'finish').click();
@@ -79,45 +86,22 @@ test.describe('new route: gauge choice', () => {
     });
   }
 
-  test('the choice is the only thing that can be done while it is open', async ({ page }) => {
-    await drawRoute(page);
-    await openTools(page);
-    await page.locator(TOOLS.route).click();
-    await expect(page.locator('#mapGaugePicker')).toBeVisible();
-    await expect(page.locator('#gaugePickScrim')).toBeVisible();
-    await expect(page.locator(TOOLS.route)).toHaveAttribute('aria-pressed', 'true');
-    for (const id of [TOOLS.station, TOOLS.edit, TOOLS.electrification]) {
-      await expect(page.locator(id)).toBeDisabled();
-    }
-    await expect(page.locator('#mapGaugePicker [data-gauge="g1000"]')).toBeFocused();
+  test('switching the inline gauge toggle updates the active draft gauge', async ({ page }) => {
+    await startRoute(page, 'g1435');
+    await clickMap(page, 0.2, 0.5);
+    await barButton(page, 'gauge:g1000').click();
+    await expect(barButton(page, 'gauge:g1000')).toHaveAttribute('aria-pressed', 'true');
+    await expect(barButton(page, 'gauge:g1435')).toHaveAttribute('aria-pressed', 'false');
+    await clickMap(page, 0.5, 0.5);
+    await barButton(page, 'finish').click();
+    await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.gauge)).toEqual(['g1000']);
   });
 
-  test('pressing "＋ Nova trasa" again cancels the choice', async ({ page }) => {
-    await openTools(page);
-    await page.locator(TOOLS.route).click();
-    await page.locator(TOOLS.route).click();
-    await expect(page.locator('#mapGaugePicker')).toBeHidden();
-    await expect(page.locator('#gaugePickScrim')).toBeHidden();
-    await expect(page.locator(TOOLS.route)).toHaveAttribute('aria-pressed', 'false');
-    expect(await page.evaluate(() => currentMode)).toBe('explore');
-  });
-
-  test('Esc cancels the choice', async ({ page }) => {
-    await openTools(page);
-    await page.locator(TOOLS.route).click();
+  test('Esc leaves an empty drawing and collapses the row', async ({ page }) => {
+    await startRoute(page);
     await page.keyboard.press('Escape');
-    await expect(page.locator('#mapGaugePicker')).toBeHidden();
+    await expect(page.locator('#mapActionPanel')).toBeHidden();
     expect(await page.evaluate(() => currentMode)).toBe('explore');
-  });
-
-  test('a click on the dimmed cover cancels the choice', async ({ page }) => {
-    await openTools(page);
-    await page.locator(TOOLS.route).click();
-    await page.mouse.click(200, 400);
-    await expect(page.locator('#mapGaugePicker')).toBeHidden();
-    await expect(page.locator('#gaugePickScrim')).toBeHidden();
-    expect(await page.evaluate(() => ({ mode: currentMode, points: currentLinePoints.length })))
-      .toEqual({ mode: 'explore', points: 0 });
   });
 });
 
@@ -147,7 +131,7 @@ test.describe('new route: drawing', () => {
     await barButton(page, 'finish').click();
     const state = await plannerState(page);
     expect({ mode: state.mode, tracks: state.tracks.map(track => track.nodes) }).toEqual({ mode: 'edit', tracks: [3] });
-    await expect(page.locator('#workBarTitle')).toContainText('Uređivanje');
+    await expect(barButton(page, 'heights')).toBeVisible();
   });
 
   test('Enter finishes the route', async ({ page }) => {
@@ -214,7 +198,6 @@ test.describe('new route: drawing', () => {
     await clickMap(page, 0.35, 0.54);
     await page.keyboard.press('Escape');
     const paused = await page.evaluate(() => ({ mode: currentMode, points: currentLinePoints.length, paused: draftPenLifted }));
-    await expect(page.locator('#workBarHint')).toContainText('Crtanje je zastalo');
     await clickMap(page, 0.5, 0.5);
     const resumed = await page.evaluate(() => ({ points: currentLinePoints.length, paused: draftPenLifted }));
     expect({ paused, resumed }).toEqual({
@@ -258,7 +241,8 @@ test.describe('new route: drawing', () => {
     const state = await plannerState(page);
     expect({ mode: state.mode, points: state.draftPoints, tracks: state.tracks.length })
       .toEqual({ mode: 'explore', points: 0, tracks: 0 });
-    await expect(page.locator('#workBar')).toBeHidden();
+    await expect(page.locator('#workBarActions')).toBeHidden();
+    await expect(page.locator('#mapActionPanel')).toBeHidden();
   });
 
   test('"Odustani" in the work bar asks before dropping placed points', async ({ page }) => {
@@ -275,7 +259,8 @@ test.describe('new route: drawing', () => {
     await startRoute(page);
     await barButton(page, 'cancel').click();
     await expect(page.locator('#discardDraftModal')).toBeHidden();
-    await expect(page.locator('#workBar')).toBeHidden();
+    await expect(page.locator('#workBarActions')).toBeHidden();
+    await expect(page.locator('#mapActionPanel')).toBeHidden();
     expect(await page.evaluate(() => currentMode)).toBe('explore');
   });
 });
@@ -377,10 +362,9 @@ test.describe('joining routes', () => {
 async function startEditing(page, spots) {
   await drawRoute(page, spots);
   await openTools(page);
-  await page.locator(TOOLS.edit).click();
-  await expect(page.locator('#workBarTitle')).toHaveText('Uređivanje mreže');
+  await expect(barButton(page, 'heights')).toBeVisible();
   await clickRoute(page, 0, 0.3);
-  await expect(page.locator('#workBarTitle')).toContainText('Uređivanje ·');
+  await expect.poll(() => page.evaluate(() => routeEditFocusTrack === project.tracks[0])).toBe(true);
 }
 
 test.describe('editing the network', () => {
@@ -397,7 +381,6 @@ test.describe('editing the network', () => {
     await drawRoute(page, [[0.2, 0.3], [0.6, 0.3]]);
     await drawRoute(page, [[0.2, 0.55], [0.6, 0.55]]);
     await openTools(page);
-    await page.locator(TOOLS.edit).click();
     await clickRoute(page, 0, 0.5);
     await clickRoute(page, 1, 0.5);
     expect(await page.evaluate(() => ({
@@ -440,7 +423,6 @@ test.describe('editing the network', () => {
     await startEditing(page);
     const node = await nodeSpot(page, 0, 1);
     await page.mouse.click(node.x, node.y);
-    await expect(page.locator('#workBarTitle')).toHaveText('Odabrani čvor');
     await expect(barButton(page, 'remove-node')).toBeEnabled();
     await barButton(page, 'remove-node').click();
     expect((await plannerState(page)).tracks[0].nodes).toBe(2);
@@ -467,7 +449,6 @@ test.describe('editing the network', () => {
     await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(3);
     // Joining opens editing; the junction is where the click landed.
     await page.mouse.click(onRoute.x, onRoute.y);
-    await expect(page.locator('#workBarTitle')).toHaveText('Odabrani čvor');
     await expect(barButton(page, 'remove-node')).toBeDisabled();
     expect(await barButton(page, 'remove-node').getAttribute('title')).not.toBe('');
     await page.keyboard.press('Delete');
@@ -496,7 +477,7 @@ test.describe('editing the network', () => {
       return x > box.left && x < box.right && y > box.top && y < box.bottom;
     }, node)).toBe(true);
     await page.mouse.click(node.x, node.y);
-    await expect(page.locator('#workBarTitle')).toHaveText('Odabrani čvor');
+    await expect(barButton(page, 'remove-node')).toBeVisible();
   });
 
   test('dragging a node onto its neighbour merges the two', async ({ page }) => {
@@ -511,7 +492,7 @@ test.describe('editing the network', () => {
     await startEditing(page);
     const end = await nodeSpot(page, 0, 2);
     await page.mouse.click(end.x, end.y);
-    await expect(page.locator('#workBarTitle')).toHaveText('Nastavak trase');
+    await expect(barButton(page, 'gauge:g1435')).toBeDisabled();
     await clickMap(page, 0.7, 0.3);
     await barButton(page, 'finish').click();
     await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.nodes)).toEqual([4]);
@@ -535,7 +516,8 @@ test.describe('editing the network', () => {
     test(`${how} ends editing`, async ({ page }) => {
       await startEditing(page);
       await leave(page);
-      await expect(page.locator('#workBar')).toBeHidden();
+      await expect(page.locator('#workBarActions')).toBeHidden();
+      await expect(page.locator('#mapActionPanel')).toBeHidden();
       expect(await page.evaluate(() => currentMode)).toBe('explore');
       await expect(page.locator('.vertex-handle')).toHaveCount(0);
     });
@@ -548,12 +530,17 @@ test.describe('electrification', () => {
   async function startElectrification(page) {
     await drawRoute(page, [[0.36, 0.42], [0.52, 0.47], [0.7, 0.42]]);
     await clickRoute(page, 0, 0.25);
-    await openTools(page);
-    await expect(page.locator(TOOLS.electrification)).toBeEnabled();
-    await page.locator(TOOLS.electrification).click();
-    await expect(page.locator('#workBarTitle')).toHaveText('Elektrifikacija · Trasa 1');
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
+    const electrifyBtn = sheet(page).locator('.sel-popup-btn-electrify');
+    await expect(electrifyBtn).toBeVisible();
+    await electrifyBtn.click();
+    await expect(barButton(page, 'electrification:contact_line')).toBeVisible();
+    await expect(page.locator('#mapActionPanel')).toBeVisible();
   }
+
+  test('newly drawn 1435 mm tracks default to overhead electrification', async ({ page }) => {
+    await drawRoute(page, [[0.36, 0.42], [0.52, 0.47]], { gauge: 'g1435' });
+    expect(await page.evaluate(() => project.tracks[0].electrified)).toBe('contact_line');
+  });
 
   test('the state chosen in the work bar is applied to the section that is clicked', async ({ page }) => {
     await startElectrification(page);
@@ -569,7 +556,7 @@ test.describe('electrification', () => {
     await barButton(page, 'electrification:no').click();
     const nodes = page.locator('path.track-electrification-node');
     await nodes.first().click();
-    await expect(page.locator('#workBarHint')).toContainText('Početni čvor: 1');
+    await expect.poll(() => page.evaluate(() => trackElectrificationEditor?.rangeStartIndex)).toBe(0);
     await nodes.last().click();
     await expect.poll(() => page.evaluate(() => (project.tracks[0].electrificationSegments || [])
       .map(segment => segment.electrified))).toEqual(['no']);
@@ -578,12 +565,10 @@ test.describe('electrification', () => {
   test('"✓ Gotovo" in the work bar ends it; the route panel holds no second finish', async ({ page }) => {
     await startElectrification(page);
     await expect(sheet(page).locator('[data-electrification-choice], [data-electrification-done]')).toHaveCount(0);
-    await openTools(page);
-    await expect(page.locator(TOOLS.electrification)).toHaveAttribute('aria-pressed', 'true');
-    await page.locator(TOOLS.electrification).click();
-    await expect(page.locator('#workBar')).toBeVisible();
+    await expect(page.locator('#workBarActions')).toBeVisible();
     await barButton(page, 'done').click();
-    await expect(page.locator('#workBar')).toBeHidden();
+    await expect(page.locator('#workBarActions')).toBeHidden();
+    await expect(page.locator('#mapActionPanel')).toBeHidden();
     await expect(page.locator('path.track-electrification-segment')).toHaveCount(0);
   });
 });
@@ -1387,7 +1372,7 @@ test.describe('at 300 px wide', () => {
     // "✎ Uredi" in the route's panel opens the map handles and the height strip together.
     await clickRoute(page, 0, 0.8);
     await page.locator('#selectionSheet .sel-popup-btn-edit-track').click();
-    await expect(page.locator('#workBar')).toBeVisible();
+    await expect(page.locator('#workBarActions')).toBeVisible();
     await profileHandles(page);
     const platform = () => page.evaluate(() => {
       const track = project.tracks[0];
@@ -1421,7 +1406,7 @@ test.describe('at 300 px wide', () => {
     await barButton(page, 'redo').click();
     expect({ node: await node(), platform: await platform() }).toEqual({ node: movedNode, platform: raisedPlatform });
 
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
+    await expect(page.locator('#mapActionPanel')).toBeVisible();
     await expect(barButton(page, 'done')).toHaveCount(1);
     await barButton(page, 'done').click();
     expect(await page.evaluate(() => currentMode)).toBe('explore');

@@ -576,12 +576,8 @@ const heatmaps = {
 };
 const toggleTrackDrawingBtn = document.getElementById('toggleTrackDrawing');
 const toggleStationPlacementBtn = document.getElementById('toggleStationPlacement');
-const toggleRouteEditingBtn = document.getElementById('toggleRouteEditing');
-const toggleElectrificationEditingBtn = document.getElementById('toggleElectrificationEditing');
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
 const mapActionPanel = document.getElementById('mapActionPanel');
-const mapGaugePicker = document.getElementById('mapGaugePicker');
-const gaugePickScrim = document.getElementById('gaugePickScrim');
 const toggleRailStationsBtn = document.getElementById('toggleRailStations');
 const toggleRailStationsText = document.getElementById('toggleRailStationsText');
 const toggleReferenceRailProjectsBtn = document.getElementById('toggleReferenceRailProjects');
@@ -3940,7 +3936,7 @@ function openCivilObjectsPanel() {
     // Collapsing the tools also LEAVES whatever mode they armed, which would
     // discard a track being drawn — so a draft in progress keeps them open. A
     // read-only list must not throw away work to make room for itself.
-    if (mapActionsOpen && !hasDraftLine()) setMapActionsOpen(false);
+    if (mapActionsOpen && currentMode === 'explore' && !trackElectrificationEditor) setMapActionsOpen(false);
     if (selectedObject && currentMode !== 'edit' && !selectionSheetCollapsed) {
         selectionSheetCollapsed = true;
         renderSelectionSheet();
@@ -5011,38 +5007,15 @@ function hasDraftLine() {
 
 
 // ─── Mode Switching ─────────────────────────────────────────────────────────
-let routeGaugePickerOpen = false;
-
-function setRouteGaugePickerOpen(open) {
-    const opening = !!open && !routeGaugePickerOpen;
-    routeGaugePickerOpen = !!open;
-    if (mapGaugePicker) mapGaugePicker.classList.toggle('hidden', !routeGaugePickerOpen);
-    gaugePickScrim?.classList.toggle('hidden', !routeGaugePickerOpen);
-    document.body.classList.toggle('gauge-picking', routeGaugePickerOpen);
-    if (toggleTrackDrawingBtn) {
-        toggleTrackDrawingBtn.classList.toggle('pending', routeGaugePickerOpen);
-        toggleTrackDrawingBtn.setAttribute('aria-expanded', String(routeGaugePickerOpen));
-    }
-    syncMapActionButtons();
-    if (opening) mapGaugePicker?.querySelector('[data-gauge]')?.focus();
-}
-
-// A click anywhere but the gauge choice cancels it, as outside a menu.
-gaugePickScrim?.addEventListener('click', () => {
-    setRouteGaugePickerOpen(false);
-    setStatusMessage('Pokretanje nove trase otkazano.');
-});
 
 // Applies the tool buttons' model (work-bar-state.js): each button's label,
 // pressed state and whether it can be used now, with the reason when not.
 function syncMapActionButtons() {
+    const canEdit = projectLifecyclePolicy().canEdit;
     const model = window.__workBarState.toolButtonsModel({
-        canEdit: projectLifecyclePolicy().canEdit,
+        canEdit,
         mode: currentMode,
-        picking: routeGaugePickerOpen,
         hasTracks: project.tracks.length > 0,
-        hasSelectedTrack: selectedObject?.type === 'track',
-        electrificationActive: Boolean(trackElectrificationEditor),
     }, I18N.t);
     const apply = (button, state, { pressed = state.active } = {}) => {
         if (!button) return;
@@ -5055,8 +5028,26 @@ function syncMapActionButtons() {
     };
     apply(toggleTrackDrawingBtn, model.track);
     apply(toggleStationPlacementBtn, model.station);
-    apply(toggleRouteEditingBtn, model.routeEdit);
-    apply(toggleElectrificationEditingBtn, model.electrification);
+    if (toggleMapActionsBtn) {
+        toggleMapActionsBtn.disabled = !canEdit;
+        toggleMapActionsBtn.title = canEdit ? I18N.t('editNetworkLabel') : I18N.t('toolReasonLocked');
+    }
+}
+
+function setDraftGauge(nextGauge) {
+    if (currentMode !== 'drawLine' || extendingTrack) return;
+    const gauge = normalizeGauge(nextGauge);
+    const radio = document.querySelector(`input[name="trackGauge"][value="${gauge}"]`);
+    if (radio) radio.checked = true;
+    if (currentLineLayer) currentLineLayer.setStyle(getTrackStyle(gauge));
+    if (currentLinePoints.length > 0) {
+        resnapDraftStart();
+        renderDraft();
+        warnDraftCurves(currentLinePoints);
+    } else {
+        if (lastDrawingPointerLatLng) updateDrawingPointerPreview(lastDrawingPointerLatLng);
+        refreshWorkBar();
+    }
 }
 
 function setMode(mode) {
@@ -5065,7 +5056,6 @@ function setMode(mode) {
         syncMapActionButtons();
         return;
     }
-    setRouteGaugePickerOpen(false);
     if (mode === currentMode) {
         syncMapActionButtons();
         return;
@@ -5099,7 +5089,7 @@ function setMode(mode) {
     updateSelectionSheetChip();
     mapContainer.classList.toggle('edit-mode', mode === 'edit');
     mapContainer.classList.toggle('draw-mode', mode === 'drawLine');
-    lineControlsDiv.classList.toggle('hidden', mode !== 'drawLine');
+    lineControlsDiv.classList.add('hidden');
     syncMapActionButtons();
 
     // Cancel any in-progress line drawing when switching away
@@ -5134,99 +5124,48 @@ function setMode(mode) {
     syncExclusiveEditInteractivity();
 
     syncAllCommittedStationDistanceLabels();
+    if (mode === 'explore' && previousMode !== 'explore' && !trackElectrificationEditor) {
+        setMapActionsOpen(false);
+    }
     refreshWorkBar();
 }
 
 if (toggleTrackDrawingBtn) {
     toggleTrackDrawingBtn.addEventListener('click', () => {
-        // The task under way is finished in the work bar, not here.
         if (currentMode === 'drawLine') {
-            setMapActionsOpen(false);
+            if (draftAddedPointCount() === 0 && project.tracks.length > 0) {
+                drawingReturnsToEdit = true;
+                endDrawingSession();
+            }
             return;
         }
-        // From edit mode the new route is drawn within the same session, and
-        // drawing returns to editing when it ends.
+        if (trackElectrificationEditor) stopTrackElectrificationEditor({ rerender: false });
         if (currentMode === 'placeStation') setMode('explore');
-        const nextOpen = !routeGaugePickerOpen;
-        setRouteGaugePickerOpen(nextOpen);
-        setStatusMessage(nextOpen
-            ? I18N.t('pickGaugePrompt')
-            : 'Pokretanje nove trase otkazano.');
-    });
-}
-
-if (mapGaugePicker) {
-    mapGaugePicker.addEventListener('click', event => {
-        const button = event.target.closest('[data-gauge]');
-        if (!button) return;
-        const gauge = normalizeGauge(button.dataset.gauge);
-        const radio = document.querySelector(`input[name="trackGauge"][value="${gauge}"]`);
-        if (radio) radio.checked = true;
         if (selectedObject) deselectObject({ keepMode: true });
         setMode('drawLine');
-        // The task has its controls in the work bar; the tools step aside.
-        setMapActionsOpen(false);
-        setStatusMessage(`Nova ${GAUGES[gauge].label} trasa: kliknite početnu točku, zatim nastavite trasu.`);
+        setStatusMessage(`Nova ${GAUGES[draftGauge()].label} trasa: kliknite početnu točku, zatim nastavite trasu.`);
     });
 }
 
 if (toggleStationPlacementBtn) {
     toggleStationPlacementBtn.addEventListener('click', () => {
         if (currentMode === 'placeStation') {
-            setMapActionsOpen(false);
+            if (project.tracks.length > 0) enterEditMode();
+            else setMode('explore');
             return;
         }
         requestDraftDiscard(() => {
-            setRouteGaugePickerOpen(false);
+            if (trackElectrificationEditor) stopTrackElectrificationEditor({ rerender: false });
             if (selectedObject) deselectObject();
             setMode('placeStation');
-            setMapActionsOpen(false);
             setStatusMessage(I18N.t('workHintStation'));
         });
     });
 }
 
-if (toggleRouteEditingBtn) {
-    toggleRouteEditingBtn.addEventListener('click', () => {
-        if (currentMode === 'edit') {
-            setMapActionsOpen(false);
-            return;
-        }
-        setMapActionsOpen(false);
-        setRouteGaugePickerOpen(false);
-        if (currentMode === 'drawLine') {
-            // Leaving a drawing for the editor ends it the usual way; an
-            // unfinished route is only dropped after asking.
-            requestDraftDiscard(() => {
-                endDrawingSession();
-                if (currentMode !== 'edit') enterEditMode();
-            });
-            return;
-        }
-        if (currentMode === 'placeStation') setMode('explore');
-        enterEditMode();
-    });
-}
-
-if (toggleElectrificationEditingBtn) {
-    toggleElectrificationEditingBtn.addEventListener('click', () => {
-        if (trackElectrificationEditor) {
-            setMapActionsOpen(false);
-            return;
-        }
-        if (selectedObject?.type !== 'track') {
-            syncMapActionButtons();
-            setStatusMessage('Prvo odaberite trasu na karti.', true);
-            return;
-        }
-        startTrackElectrificationEditor(selectedObject.ref);
-    });
-}
-
-// The map tools stay collapsed behind the drawing button until asked for, so the
-// map is unobstructed by default. Collapsing them no longer ends drawing,
-// editing or station placement: those have their own way out in the work bar,
-// and an unfinished route must never be lost to a tidy-up of the screen.
+// The unified editing row stays collapsed behind the pencil button until opened
+// or a task starts, expanding to the left into one horizontal row. Opening it
+// immediately enters edit mode when tracks exist, or track drawing when empty.
 let mapActionsOpen = false;
 
 function setMapActionsOpen(open) {
@@ -5236,16 +5175,54 @@ function setMapActionsOpen(open) {
         toggleMapActionsBtn.classList.toggle('active', open);
         toggleMapActionsBtn.setAttribute('aria-expanded', String(open));
     }
-    // The gauge choice lives in the panel and goes with it. Tasks the panel
-    // started (drawing, editing, electrification) carry on in the work bar.
-    if (!open) setRouteGaugePickerOpen(false);
     syncViewportChrome();
 }
 
 if (toggleMapActionsBtn) {
-    toggleMapActionsBtn.addEventListener('click', () => setMapActionsOpen(!mapActionsOpen));
+    toggleMapActionsBtn.addEventListener('click', () => {
+        if (!mapActionsOpen) {
+            if (!projectLifecyclePolicy().canEdit) {
+                setStatusMessage('Ovaj projekt nije moguće uređivati.', true);
+                return;
+            }
+            if (project.tracks.length > 0) {
+                enterEditMode();
+            } else {
+                if (selectedObject) deselectObject({ keepMode: true });
+                setMode('drawLine');
+                setStatusMessage(`Nova ${GAUGES[draftGauge()].label} trasa: kliknite početnu točku, zatim nastavite trasu.`);
+            }
+            return;
+        }
+        if (trackElectrificationEditor) {
+            stopTrackElectrificationEditor();
+            setMapActionsOpen(false);
+            setStatusMessage(I18N.t('electrificationDone'));
+            return;
+        }
+        if (currentMode === 'drawLine') {
+            if (draftAddedPointCount() === 0) {
+                drawingReturnsToEdit = false;
+                endDrawingSession();
+            } else {
+                requestDrawingCancel();
+            }
+            return;
+        }
+        if (currentMode === 'edit') {
+            finishEditMode();
+            return;
+        }
+        if (currentMode === 'placeStation') {
+            setMode('explore');
+            setStatusMessage('Postavljanje stanica isključeno.');
+            return;
+        }
+        setMapActionsOpen(false);
+    });
 }
 setMapActionsOpen(false);
+syncMapActionButtons();
 
 function updateStatus() {
     // Draw-mode hints are shown as toasts only on mode transitions, not every update
@@ -10825,9 +10802,9 @@ function startTrackElectrificationEditor(track) {
     };
     mapContainer.classList.add('track-electrification-edit-mode');
     selectionSheetCollapsed = false;
-    setMapActionsOpen(false);
     rebuildTrackElectrificationEditorLayers();
     renderSelectionSheet();
+    refreshWorkBar();
     setStatusMessage(
         'Elektrifikacija: odaberite stanje pa kliknite dionicu, ili dva čvora za cijeli raspon.',
     );
@@ -10884,6 +10861,9 @@ function buildSelectionHTML(type, ref) {
             }
             if (isTrackEndpointFree(track, lastIndex)) {
                 extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-extend" type="button" data-endpoint="end">${I18N.t('trackExtendEnd')}</button>`;
+            }
+            if (!trackElectrificationEditor) {
+                extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-electrify" type="button">${I18N.t('toolElectrification')}</button>`;
             }
         }
         showDelete = !gridActions;
@@ -11188,6 +11168,9 @@ function attachSelectionHandlers(root) {
         } else if (btn.classList.contains('sel-popup-btn-edit-track')) {
             if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
             enterEditMode({ focusTrack: selectedObject.ref });
+        } else if (btn.classList.contains('sel-popup-btn-electrify')) {
+            if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
+            startTrackElectrificationEditor(selectedObject.ref);
         } else if (btn.classList.contains('sel-popup-btn-extend')) {
             if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
             const track = selectedObject.ref;
@@ -11473,7 +11456,6 @@ function selectObject(type, id, ref, clickLatLng) {
         return;
     }
     deselectObject();
-    setRouteGaugePickerOpen(false);
     selectedObject = { type, id, ref };
     if (type === 'station') hidePlannerCabHint();
 
@@ -15839,12 +15821,6 @@ document.addEventListener('keydown', (e) => {
         }
         if (!gameLogModal.classList.contains('hidden')) {
             closeGameLog();
-            return;
-        }
-        if (routeGaugePickerOpen) {
-            e.preventDefault();
-            setRouteGaugePickerOpen(false);
-            setStatusMessage('Pokretanje nove trase otkazano.');
             return;
         }
         if (currentMode === 'drawLine') {

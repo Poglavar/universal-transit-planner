@@ -143,9 +143,6 @@
         padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 0;
         bottom: min(60dvh, calc(var(--elevation-dock-height, 0px) + 48px));
     }
-    body.work-bar-open .civil-objects-panel {
-        bottom: min(60dvh, calc(var(--elevation-dock-height, 0px) + var(--work-bar-height) + 24px + env(safe-area-inset-bottom, 0px)));
-    }
     .civil-objects-panel-header h3 { font-size: 0.9rem; }
     .civil-objects-panel-header .popup-controls { align-self: flex-start; }
     .civil-objects-panel-header .popup-icon-btn { width: 48px; min-width: 48px; height: 48px; }

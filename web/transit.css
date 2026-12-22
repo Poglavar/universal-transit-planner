@@ -137,9 +137,11 @@ button:hover:not(:disabled) { background-color: #0056b3; }
     right: calc(var(--visual-viewport-right) + 60px);
     z-index: 900;
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: flex-end;
     gap: 6px;
+    max-width: calc(var(--visual-viewport-width, 100vw) - 76px);
     /* The bar itself is only a layout box — it must never swallow map clicks
        around the buttons, least of all while its panel is collapsed. */
     pointer-events: none;
@@ -148,13 +150,15 @@ button:hover:not(:disabled) { background-color: #0056b3; }
 .map-action-toolbar > * { pointer-events: auto; }
 body.sidebar-open .map-action-toolbar {
     right: calc(var(--visual-viewport-right) + 300px);
+    max-width: calc(var(--visual-viewport-width, 100vw) - 316px);
 }
-/* The editing tools live behind one drawing button and stay out of the way until
-   they are wanted. */
+/* The editing tools live behind one drawing button and expand to its left into
+   a single horizontal row. */
 .map-action-toggle {
     display: flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 40px;
     width: 40px;
     height: 40px;
     margin: 0;
@@ -179,76 +183,58 @@ body.sidebar-open .map-action-toolbar {
 }
 .map-action-panel {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 6px;
+    align-items: center;
+    min-width: 0;
 }
 .map-action-panel.hidden { display: none; }
 .map-action-row {
     display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
     gap: 6px;
-    padding: 5px;
+    padding: 3px 5px;
     border: 1px solid rgba(148, 163, 184, 0.72);
     border-radius: 10px;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.95);
     box-shadow: 0 2px 12px rgba(15, 23, 42, 0.2);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
 }
-.map-action-row {
-    flex-direction: column;
-    align-items: stretch;
-}
 .map-action-group {
     display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
 }
-.map-action-group + .map-action-group {
-    padding-top: 6px;
-    border-top: 1px solid rgba(148, 163, 184, 0.72);
+.map-action-group.hidden { display: none; }
+.map-action-group:not(.hidden) + .map-action-group {
+    padding-left: 6px;
+    border-left: 1px solid rgba(148, 163, 184, 0.65);
 }
-.map-action-btn,
-.map-gauge-btn {
+.map-action-btn {
     width: auto;
-    min-height: 40px;
+    min-height: 32px;
     margin: 0;
+    padding: 5px 9px;
     border: 1px solid #93c5fd;
     border-radius: 7px;
     color: #1e3a8a;
     background: #eff6ff;
+    font-size: 0.82rem;
     font-weight: 700;
     white-space: nowrap;
 }
-.map-action-btn { width: 100%; }
-.map-action-btn:hover:not(:disabled),
-.map-gauge-btn:hover:not(:disabled) { color: #172554; background: #dbeafe; }
+.map-action-btn:hover:not(:disabled) { color: #172554; background: #dbeafe; }
 .map-action-btn.active,
-.map-action-btn.pending,
-.map-action-btn.active:hover:not(:disabled),
-.map-action-btn.pending:hover:not(:disabled) {
+.map-action-btn.active:hover:not(:disabled) {
     color: #fff;
     background: #1d4ed8;
     border-color: #1e40af;
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.24);
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.24);
 }
-/* The gauge choice opens right under "＋ Nova trasa" as the one thing to do
-   next: framed in the accent colour, its buttons the primary action. */
-.map-gauge-picker {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    padding: 6px;
-    border: 2px solid #2563eb;
-    border-radius: 8px;
-    background: #eff6ff;
-}
-.map-gauge-prompt { margin: 0; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; }
-.map-gauge-btn { padding: 7px 10px; color: #fff; background: #2563eb; border-color: #1d4ed8; }
-.map-gauge-btn:hover:not(:disabled) { color: #fff; background: #1d4ed8; }
-.map-gauge-picker.hidden { display: none; }
 /* A button that cannot be used now is plainly grey, icon included; its title
    says why. */
 .map-action-btn:disabled,
@@ -260,16 +246,6 @@ body.sidebar-open .map-action-toolbar {
     cursor: not-allowed;
     filter: grayscale(1);
 }
-/* While the gauge is chosen the rest of the page sits under a light cover; a
-   click on it cancels. The tools panel stays above it. */
-.gauge-pick-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 4002;
-    background: rgba(15, 23, 42, 0.3);
-}
-.gauge-pick-scrim.hidden { display: none; }
-body.gauge-picking .map-action-toolbar { z-index: 4003; }
 /* Drawing: every click on the map places a point or joins a route, so the
    pointer is the crosshair over routes, stations and markers too. The draft's
    own points keep the hand that says they can be dragged. */
@@ -2028,6 +2004,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     grid-template-columns: 1fr 1fr;
 }
 #selectionSheet .sel-popup-actions.is-grid .sel-popup-btn { min-width: 0; }
+#selectionSheet .sel-popup-actions.is-grid .sel-popup-btn-electrify { grid-column: 1 / -1; }
 /* Click popup on real-world ZET trams / HŽ trains: line label + "U kabinu" button. */
 .tram-cab-popup { min-width: 130px; text-align: center; }
 .tram-cab-popup-line { font-weight: 700; margin-bottom: 6px; font-size: 0.95em; }
@@ -2823,7 +2800,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     }
     .nav-pill { height: 48px; }
     .language-switch { padding: 1px; }
-    .map-action-toggle { width: 48px; height: 48px; }
+    .map-action-toggle { flex: 0 0 48px; width: 48px; height: 48px; }
     #toggleControls {
         flex: 0 0 48px; width: 48px; height: 48px;
         border-radius: 14px;
@@ -2844,41 +2821,47 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
         right: calc(var(--visual-viewport-right) + 68px);
         z-index: 1200;
         width: auto;
-        max-width: none;
+        max-width: calc(var(--visual-viewport-width) - 78px - env(safe-area-inset-left) - env(safe-area-inset-right));
     }
     /* The drawer owns the screen on a phone: the map tools must not show
        through beside it. */
     body.sidebar-open .map-action-toolbar { display: none; }
     body.sidebar-open .toast-container { bottom: calc(16px + env(safe-area-inset-bottom)); }
-    /* Keep the collapsed edit toggle in the top-right row with the clock. The
-       expanded tools dock below that row instead of pushing the clock down. */
     .map-action-panel {
         position: fixed;
-        top: calc(var(--visual-viewport-top) + 102px + env(safe-area-inset-top));
-        right: calc(var(--visual-viewport-right) + 10px + env(safe-area-inset-right));
-        width: min(240px, calc(var(--visual-viewport-width) - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+        top: calc(var(--visual-viewport-top) + 64px + env(safe-area-inset-top));
+        left: calc(8px + env(safe-area-inset-left));
+        right: calc(8px + env(safe-area-inset-right));
+        max-width: none;
     }
     .map-action-row {
-        display: flex;
-        flex-direction: column;
         width: 100%;
         max-width: 100%;
         box-sizing: border-box;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
     }
+    .map-action-row::-webkit-scrollbar { display: none; }
     .map-action-group {
-        min-width: 0;
-        flex-direction: column;
+        flex-wrap: nowrap;
+        flex: 0 0 auto;
     }
-    .map-action-group + .map-action-group {
+    .map-action-group-modes { order: -1; }
+    .map-action-group:not(.hidden) + .map-action-group {
         padding-left: 0;
-        padding-top: 6px;
         border-left: 0;
-        border-top: 1px solid rgba(148, 163, 184, 0.72);
+    }
+    .map-action-group-modes + .map-action-group:not(.hidden),
+    .map-action-group-context:not(.hidden) {
+        padding-left: 6px;
+        border-left: 1px solid rgba(148, 163, 184, 0.65);
     }
     .map-action-btn,
-    .map-gauge-btn { min-height: 44px; font-size: 0.82rem; }
-    .map-action-btn { width: 100%; padding: 8px 7px; }
-    .map-gauge-btn { padding: 7px 8px; }
+    .work-bar-btn { min-height: 44px; font-size: 0.82rem; padding: 8px 9px; }
+    .work-bar-segmented .work-bar-btn { min-height: 40px; padding: 6px 8px; }
     .heatmap-buttons { gap: 5px; }
     .station-picker-btn { width: 44px; height: 44px; font-size: 1.2rem; }
     .share-popup-row { grid-template-columns: 1fr; }
@@ -2929,9 +2912,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .sidebar-secondary-btn:hover:not(:disabled) { background: #eef2f7; }
     .heatmap-btn:hover:not(:disabled) { background: #f8f9fa; }
     .map-action-btn:hover:not(:disabled) { color: #1e3a8a; background: #eff6ff; }
-    .map-gauge-btn:hover:not(:disabled) { color: #fff; background: #2563eb; }
-    .map-action-btn.active:hover:not(:disabled),
-    .map-action-btn.pending:hover:not(:disabled) { color: #fff; background: #1d4ed8; }
+    .map-action-btn.active:hover:not(:disabled) { color: #fff; background: #1d4ed8; }
     .station-picker-btn:hover { background: #f8f9fa; border-color: #ddd; }
     .radio-label:hover { background: #f8f9fa; }
     .secondary-btn:hover:not(:disabled) { background: #6c757d; }
@@ -3094,10 +3075,12 @@ body.objects-panel-open #controls:not(.collapsed) {
 }
 body.objects-panel-open .map-action-toolbar {
     right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 60px);
+    max-width: calc(var(--visual-viewport-width, 100vw) - var(--objects-panel-width) - 76px);
 }
 /* Sidebar and panel open together: the toolbar clears both. */
 body.objects-panel-open.sidebar-open .map-action-toolbar {
     right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 300px);
+    max-width: calc(var(--visual-viewport-width, 100vw) - var(--objects-panel-width) - 316px);
 }
 /* The elevation strip is a full-width bottom bar on desktop, so without this it
    runs underneath the panel (measured: ~450 px of it hidden at 1600 px wide).
@@ -3109,17 +3092,6 @@ body.objects-panel-open.sidebar-open .elevation-dock {
     right: calc(var(--objects-panel-width) + 302px);
 }
 
-@media (min-width: 769px) {
-    body.objects-panel-open { --editor-right: var(--objects-panel-width); }
-    body.objects-panel-open.sidebar-open { --editor-right: calc(var(--objects-panel-width) + 290px); }
-    body.work-bar-open.objects-panel-open .work-bar {
-        left: calc((100% - var(--editor-right)) / 2);
-        width: min(760px, calc(100% - var(--editor-right) - 24px));
-        flex-wrap: wrap;
-    }
-    body.objects-panel-open .work-bar-text { flex-basis: 210px; }
-    body.objects-panel-open .work-bar-actions { max-width: 100%; margin-left: auto; }
-}
 @media (max-width: 768px) {
     :root { --objects-panel-width: calc(100vw - 64px - env(safe-area-inset-left, 0px)); }
     body.objects-panel-open .map-action-toolbar,
@@ -3311,77 +3283,71 @@ body.objects-panel-open.sidebar-open .elevation-dock {
     .relief-preview-panel[data-size="large"] { top: 12px; left: 12px; right: 12px; bottom: 12px; height: auto; }
 }
 
-/* --- Work bar ---------------------------------------------------------------
-   One bar at the bottom of the map while drawing a route, editing the network
-   or placing stations (work-bar.js). Toasts move up to stay clear of it. */
+/* --- Unified editing bar actions -------------------------------------------
+   Contextual controls live inside the top-right horizontal editing row once a
+   mode is active (work-bar.js). */
 :root {
     --work-bar-accent: #2563eb;
     --work-bar-danger: #b91c1c;
     --work-bar-surface: rgba(255, 255, 255, 0.96);
     --work-bar-text: #1e293b;
     --work-bar-muted: #475569;
-    /* Set by work-bar.js from the bar's rendered height. */
-    --work-bar-height: 0px;
 }
-.work-bar {
-    position: fixed;
-    left: 50%;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%);
-    z-index: 1200;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: min(760px, calc(100vw - 24px));
-    box-sizing: border-box;
-    padding: 10px 12px;
-    border: 1px solid rgba(148, 163, 184, 0.7);
-    border-radius: 12px;
-    background: var(--work-bar-surface);
-    color: var(--work-bar-text);
-    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.2);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    transition: left 0.25s ease;
-}
-body.sidebar-open .work-bar { left: calc(50% - 150px); width: min(760px, calc(100vw - 324px)); }
-.work-bar-text { flex: 1 1 auto; min-width: 0; }
-.work-bar-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.work-bar-title { font-size: 0.92rem; }
-.work-bar-figures { font-size: 0.8rem; font-weight: 600; color: var(--work-bar-accent); }
-.work-bar-hint { margin: 3px 0 0; font-size: 0.78rem; line-height: 1.35; color: var(--work-bar-muted); }
-.work-bar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
 .work-bar-btn {
     width: auto;
-    min-height: 36px;
+    min-height: 32px;
     margin: 0;
-    padding: 6px 12px;
+    padding: 5px 9px;
     border: 1px solid #cbd5e1;
-    border-radius: 8px;
+    border-radius: 7px;
     background: #fff;
     color: var(--work-bar-text);
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     font-weight: 600;
     white-space: nowrap;
 }
 .work-bar-btn:hover:not(:disabled) { background: #eff6ff; }
 .work-bar-btn:disabled { background: #f1f5f9; color: #94a3b8; }
+.work-bar-btn[aria-pressed="true"]:not(.work-bar-btn-primary) {
+    background: #dbeafe;
+    border-color: #60a5fa;
+    color: #1d4ed8;
+}
 .work-bar-btn-primary { background: var(--work-bar-accent); border-color: var(--work-bar-accent); color: #fff; }
 .work-bar-btn-primary:hover:not(:disabled) { background: #1d4ed8; }
 .work-bar-btn-danger { color: var(--work-bar-danger); border-color: #fecaca; }
 .work-bar-btn-danger:hover:not(:disabled) { background: #fef2f2; }
-/* While a task is under way the bottom of the screen is one stack: the work
-   bar at the foot, the height strip of the route being edited right above it
-   (on phones too, where the strip otherwise sits higher), and the toasts and
-   the map's bottom-left controls above both. */
-body.work-bar-open .elevation-dock {
-    bottom: calc(var(--work-bar-height) + 20px + env(safe-area-inset-bottom, 0px));
+.work-bar-segmented {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    background: #f1f5f9;
 }
-body.work-bar-open .toast-container {
-    bottom: calc(var(--work-bar-height) + var(--elevation-dock-height, 0px) + 32px + env(safe-area-inset-bottom, 0px));
+.work-bar-segmented .work-bar-btn {
+    min-height: 26px;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: #334155;
+    font-size: 0.78rem;
 }
-body.work-bar-open .leaflet-bottom.leaflet-left {
-    margin-bottom: calc(var(--work-bar-height) + var(--elevation-dock-height, 0px) + 16px);
+.work-bar-segmented .work-bar-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.7); }
+.work-bar-segmented .work-bar-btn[aria-pressed="true"] {
+    background: var(--work-bar-accent);
+    color: #fff;
+    box-shadow: 0 1px 2px rgba(37, 99, 235, 0.3);
+}
+.work-bar-segmented .work-bar-btn:disabled {
+    background: transparent;
+    color: #94a3b8;
+}
+.work-bar-segmented .work-bar-btn[aria-pressed="true"]:disabled {
+    background: #64748b;
+    color: #fff;
 }
 /* The clock, speed and fare takings only steer the simulation, which plays no
    part while the network is being drawn or edited. */
@@ -3414,43 +3380,18 @@ body.work-bar-open .time-clock-revenue-hud { display: none; }
 @media (max-width: 768px) {
     body.work-bar-open #map:not(.edit-mode) .track-level-legend { display: none; }
     #trackLevelKey {
-        max-height: max(64px, calc(100dvh - var(--work-bar-height) - var(--elevation-dock-height, 0px) - 168px));
+        max-height: max(64px, calc(100dvh - var(--elevation-dock-height, 0px) - 168px));
         overflow-y: auto;
     }
     /* The route panel is a bottom sheet here too; the task's own controls are
-       in the bar (electrification is the one task that keeps a selection). */
+       in the top row (electrification is the one task that keeps a selection). */
     body.work-bar-open #selectionSheet { display: none; }
-    .work-bar,
-    body.sidebar-open .work-bar {
-        left: 8px;
-        right: 8px;
-        width: auto;
-        transform: none;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 8px;
-        padding: 8px 10px;
-    }
     body.sidebar-open.work-bar-open .toast-container { bottom: calc(16px + env(safe-area-inset-bottom)); }
-    .work-bar-actions { justify-content: stretch; }
-    .work-bar-btn { flex: 1 1 auto; min-height: 44px; }
 }
 .work-bar-btn-short { display: none; }
 @media (max-width: 480px) {
-    /* On a phone the work bar and the height strip make one sheet of about
-       half the screen: a shorter strip without its title (the bar names the
-       route), a hint of at most two lines, and undo, redo and Visine as
-       symbols so the buttons fit one row. */
     .elevation-dock { --profile-strip-height: 112px; }
     .elevation-dock.is-expanded { --profile-strip-height: max(112px, calc(40vh - 40px)); }
-    body.work-bar-open .elevation-dock .elevation-dock-title { display: none; }
-    .work-bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .work-bar-hint {
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-    }
     .work-bar-btn.work-bar-btn-compact { flex: 0 0 44px; padding: 6px 0; }
     .work-bar-btn-compact .work-bar-btn-label { display: none; }
     .work-bar-btn-compact .work-bar-btn-short { display: inline; font-size: 1.15rem; }

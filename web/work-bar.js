@@ -1,35 +1,11 @@
-// The work bar: one bar at the bottom of the map that holds the controls and
-// guidance for drawing a route, editing the network (map and heights), placing
-// stations and editing a route's electrification, plus
-// the centre target used to place and move points on touch screens. What it
-// shows is decided by work-bar-state.js; this file renders that and wires the
-// buttons. Loaded before transit.js as a classic script and shares its global
-// scope (map, currentMode, the drawing and editing functions) at call time.
+// The unified top editing bar: renders the contextual actions beside the mode
+// toggles in #mapActionPanel whenever a mode (drawing, network editing, station
+// placement, or electrification) is active, plus the centre target on touch
+// screens. Pure state lives in work-bar-state.js. Loaded before transit.js as a
+// classic script and shares its global scope at call time.
 
 function workBarUsesCenterTarget() {
     return window.matchMedia('(pointer: coarse)').matches;
-}
-
-function workBarDraftFigures() {
-    if (currentLinePoints.length < 2) return '';
-    // An extension's points start at the route's end, so this is the length
-    // being added either way. The price is the plain at-grade rate: the
-    // structures a route needs are only known once its height profile exists.
-    const gauge = draftGauge();
-    const lengthKm = turf.length(
-        turf.lineString(currentLinePoints.map(([lat, lng]) => [lng, lat])),
-        { units: 'kilometers' },
-    );
-    const costEur = lengthKm * getCurrentTrackUnitPrice(gauge, 'at-grade');
-    const parts = [
-        `${lengthKm.toFixed(lengthKm >= 10 ? 0 : 1)} km`,
-        I18N.t('workAtGradeCost', { cost: formatCost(costEur) }),
-    ];
-    // One tight bend shows up as violations on both of its stretches, so the
-    // count is of the points where the route turns too sharply.
-    const bends = getCurveViolationVertexIndices(getDraftTrackCurveCheck(currentLinePoints).violations).length;
-    if (bends > 0) parts.push(I18N.t('workTightBends', { count: bends }));
-    return parts.join(' · ');
 }
 
 // Whether a press at the centre target would join the route under it and
@@ -58,6 +34,7 @@ function workBarStateInput() {
             choice: trackElectrificationEditor.choice,
             rangeStart: trackElectrificationEditor.rangeStartIndex,
         } : null,
+        gauge: currentMode === 'drawLine' ? draftGauge() : 'g1435',
         heightsVisible: editProfileVisible,
         draftPoints: currentMode === 'drawLine' ? currentLinePoints.length : 0,
         extending: Boolean(extendingTrack),
@@ -69,47 +46,62 @@ function workBarStateInput() {
         centerTarget: workBarUsesCenterTarget(),
         snapJoins: drawingPreviewJoins(),
         selectedNode: role ? { removable: role.removable, movable: role.movable, reason: role.reason } : null,
-        focusedTrack: Boolean(routeEditFocusTrack),
-        focusedTrackName: routeEditFocusTrack ? I18N.t('trackName', { id: routeEditFocusTrack.id }) : '',
-        problemCount: trackGeometryProblemCount,
-        hiddenNodes: hiddenVertexHandleCount,
     };
 }
 
-// The buttons are rebuilt on every change, so a button that had the keyboard
-// focus hands it to its successor with the same action.
+function createWorkBarButton({ id, label, short, enabled, variant, title, ariaLabel, pressed }) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `work-bar-btn work-bar-btn-${variant}`;
+    button.dataset.workAction = id;
+    if (short) {
+        const full = document.createElement('span');
+        full.className = 'work-bar-btn-label';
+        full.textContent = label;
+        const brief = document.createElement('span');
+        brief.className = 'work-bar-btn-short';
+        brief.setAttribute('aria-hidden', 'true');
+        brief.textContent = short;
+        button.append(full, brief);
+        button.classList.add('work-bar-btn-compact');
+        button.setAttribute('aria-label', label);
+    } else {
+        button.textContent = label;
+    }
+    button.disabled = !enabled;
+    if (pressed !== null && pressed !== undefined) button.setAttribute('aria-pressed', String(Boolean(pressed)));
+    if (title) button.title = title;
+    if (ariaLabel) button.setAttribute('aria-label', ariaLabel);
+    return button;
+}
+
+// The buttons are rebuilt on every change, so a button that had keyboard focus
+// hands it to its successor with the same action. Consecutive actions sharing a
+// `group` (e.g. gauge toggle, electrification choices) are wrapped in a
+// segmented control.
 function renderWorkBarActions(container, actions) {
     const focusedAction = container.contains(document.activeElement)
         ? document.activeElement.dataset.workAction
         : null;
-    container.replaceChildren(...actions.map(({ id, label, short, enabled, variant, title, ariaLabel, pressed }) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = `work-bar-btn work-bar-btn-${variant}`;
-        button.dataset.workAction = id;
-        // A button with a short form shows only its symbol on a phone (CSS);
-        // its name stays the full label.
-        if (short) {
-            const full = document.createElement('span');
-            full.className = 'work-bar-btn-label';
-            full.textContent = label;
-            const brief = document.createElement('span');
-            brief.className = 'work-bar-btn-short';
-            brief.setAttribute('aria-hidden', 'true');
-            brief.textContent = short;
-            button.append(full, brief);
-            button.classList.add('work-bar-btn-compact');
-            button.setAttribute('aria-label', label);
+    const nodes = [];
+    for (let i = 0; i < actions.length; i += 1) {
+        const item = actions[i];
+        if (item.group) {
+            const segment = document.createElement('div');
+            segment.className = 'work-bar-segmented';
+            segment.setAttribute('role', 'group');
+            segment.dataset.workGroup = item.group;
+            while (i < actions.length && actions[i].group === item.group) {
+                segment.append(createWorkBarButton(actions[i]));
+                i += 1;
+            }
+            i -= 1;
+            nodes.push(segment);
         } else {
-            button.textContent = label;
+            nodes.push(createWorkBarButton(item));
         }
-        button.disabled = !enabled;
-        // A switch (Visine, an electrification state) says whether it is on.
-        if (pressed !== null && pressed !== undefined) button.setAttribute('aria-pressed', String(Boolean(pressed)));
-        if (title) button.title = title;
-        if (ariaLabel) button.setAttribute('aria-label', ariaLabel);
-        return button;
-    }));
+    }
+    container.replaceChildren(...nodes);
     if (focusedAction) {
         const successor = container.querySelector(`[data-work-action="${focusedAction}"]`);
         if (successor && !successor.disabled) successor.focus();
@@ -121,8 +113,8 @@ function renderWorkBarActions(container, actions) {
 let workBarRenderedJoin = false;
 
 function refreshWorkBar() {
-    const bar = document.getElementById('workBar');
-    if (!bar || typeof map === 'undefined') return;
+    const actionsEl = document.getElementById('workBarActions');
+    if (!actionsEl || typeof map === 'undefined') return;
     // The height strip follows the route being worked on.
     if (typeof updateElevationDock === 'function') updateElevationDock();
     // On touch screens the centre target is the pointer. Its snap comes
@@ -133,17 +125,18 @@ function refreshWorkBar() {
     const input = workBarStateInput();
     workBarRenderedJoin = input.snapJoins;
     const model = window.__workBarState.workBarModel(input, I18N.t);
-    bar.classList.toggle('hidden', !model.visible);
+    actionsEl.classList.toggle('hidden', !model.visible);
     document.body.classList.toggle('work-bar-open', model.visible);
     document.getElementById('mapCenterTarget')?.classList.toggle('hidden', !model.showCenterTarget);
     ensureWorkBarMapWatch();
-    if (!model.visible) return;
-    document.getElementById('workBarTitle').textContent = model.title;
-    const figures = document.getElementById('workBarFigures');
-    figures.textContent = model.showFigures ? workBarDraftFigures() : '';
-    figures.classList.toggle('hidden', !figures.textContent);
-    document.getElementById('workBarHint').textContent = model.hint;
-    renderWorkBarActions(document.getElementById('workBarActions'), model.actions);
+    if (!model.visible) {
+        actionsEl.replaceChildren();
+        syncViewportChrome();
+        return;
+    }
+    if (!mapActionsOpen) setMapActionsOpen(true);
+    renderWorkBarActions(actionsEl, model.actions);
+    syncViewportChrome();
 }
 
 function addDraftPointAtCenter() {
@@ -155,11 +148,16 @@ function runWorkBarAction(id) {
     if (trackElectrificationEditor) {
         if (id === 'done') {
             stopTrackElectrificationEditor();
+            setMapActionsOpen(false);
             setStatusMessage(I18N.t('electrificationDone'));
         } else if (id.startsWith('electrification:')) {
             chooseTrackElectrificationState(id.slice('electrification:'.length));
         }
         refreshWorkBar();
+        return;
+    }
+    if (id.startsWith('gauge:')) {
+        setDraftGauge(id.slice('gauge:'.length));
         return;
     }
     if (id === 'heights') {
@@ -196,20 +194,20 @@ function ensureWorkBarMapWatch() {
         updateDrawingPointerPreview(map.getCenter());
         if (drawingPreviewJoins() !== workBarRenderedJoin) refreshWorkBar();
     });
-    const bar = document.getElementById('workBar');
-    // Toasts sit just above the bar, whose height depends on its hint and on
-    // how its buttons wrap.
-    new ResizeObserver(() => {
-        document.documentElement.style.setProperty('--work-bar-height', `${Math.round(bar.offsetHeight)}px`);
-    }).observe(bar);
-    // Clicks on the bar must not reach the map below it.
-    L.DomEvent.disableClickPropagation(bar);
-    L.DomEvent.disableScrollPropagation(bar);
-    bar.addEventListener('click', (event) => {
-        const button = event.target.closest('[data-work-action]');
-        if (!button || button.disabled) return;
-        runWorkBarAction(button.dataset.workAction);
-    });
+    const toolbar = document.getElementById('mapActionToolbar');
+    const actionsEl = document.getElementById('workBarActions');
+    if (toolbar) {
+        new ResizeObserver(() => syncViewportChrome()).observe(toolbar);
+        L.DomEvent.disableClickPropagation(toolbar);
+        L.DomEvent.disableScrollPropagation(toolbar);
+    }
+    if (actionsEl) {
+        actionsEl.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-work-action]');
+            if (!button || button.disabled) return;
+            runWorkBarAction(button.dataset.workAction);
+        });
+    }
     // Enter finishes the route, as double-click does; only when nothing else
     // (a button, a field, a dialog) has the keyboard.
     document.addEventListener('keydown', (event) => {

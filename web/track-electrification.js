@@ -417,10 +417,8 @@
         })), newValues[newValues.length - 1]);
     }
 
-    function authoredDefaultFields(gauge) {
-        return String(gauge) === 'g1000'
-            ? Object.freeze({ electrified: 'contact_line', voltage: null, frequency: null })
-            : Object.freeze({ electrified: null, voltage: null, frequency: null });
+    function authoredDefaultFields() {
+        return Object.freeze({ electrified: 'contact_line', voltage: null, frequency: null });
     }
 
     function fieldsForAuthoredChoice(choice) {

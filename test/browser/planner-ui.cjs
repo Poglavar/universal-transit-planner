@@ -81,7 +81,7 @@ async function mapSpot(page, fx, fy) {
     const rect = map.getContainer().getBoundingClientRect();
     const point = { x: rect.left + rect.width * x, y: rect.top + rect.height * y };
     const element = document.elementFromPoint(point.x, point.y);
-    const blockedBy = element?.closest('#mapActionToolbar, #workBar, #elevationDock, #selectionSheet, .leaflet-control, .toast, .drawing-toolbar')
+    const blockedBy = element?.closest('#mapActionToolbar, #elevationDock, #selectionSheet, .leaflet-control, .toast, .drawing-toolbar')
       || (element?.closest('#map') ? null : element);
     return { ...point, blockedBy: blockedBy ? (blockedBy.id || String(blockedBy.className) || blockedBy.tagName) : null };
   }, [fx, fy]);
@@ -152,21 +152,22 @@ async function closeTools(page) {
   await expect(page.locator('#mapActionPanel')).toBeHidden();
 }
 
-const barButton = (page, id) => page.locator(`#workBar [data-work-action="${id}"]`);
+const barButton = (page, id) => page.locator(`#workBarActions [data-work-action="${id}"]`);
 
-// "＋ Nova trasa", then the gauge. Leaves the tools panel closed so it covers nothing on the map.
+// Opens the unified top row, activates track drawing if not already active, and selects the gauge toggle.
 async function startRoute(page, gauge = 'g1435') {
   await openTools(page);
-  await page.locator('#toggleTrackDrawing').click();
-  await page.locator(`#mapGaugePicker [data-gauge="${gauge}"]`).click();
-  await expect(page.locator('#workBar')).toBeVisible();
-  await closeTools(page);
+  if (await page.evaluate(() => currentMode) !== 'drawLine') {
+    await page.locator('#toggleTrackDrawing').click();
+  }
+  await expect(page.locator('#workBarActions')).toBeVisible();
+  await barButton(page, `gauge:${gauge}`).click();
 }
 
 // The default route: three points across the middle of the map.
 const ROUTE = [[0.2, 0.5], [0.38, 0.54], [0.56, 0.5]];
 
-// Draws a route with the mouse and finishes it with the work bar, then leaves the editing that
+// Draws a route with the mouse and finishes it with the top row, then leaves the editing that
 // finishing opens. Returns the route's index.
 async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = true } = {}) {
   const before = (await plannerState(page)).tracks.length;
@@ -177,20 +178,19 @@ async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = tru
   await expect.poll(() => page.evaluate(() => currentMode)).toBe('edit');
   if (leaveEdit) {
     await barButton(page, 'done').click();
-    await expect(page.locator('#workBar')).toBeHidden();
+    await expect(page.locator('#workBarActions')).toBeHidden();
   }
   await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(before + 1);
   return before;
 }
 
-// "＋ Nova stanica", a click on the route, then the type in the picker.
+// "＋ Stanica", a click on the route, then the type in the picker.
 async function placeStation(page, trackIndex, t, type = 'normal') {
   const before = (await plannerState(page)).stations.length;
   await openTools(page);
   if (await page.evaluate(() => currentMode) !== 'placeStation') {
     await page.locator('#toggleStationPlacement').click();
   }
-  await closeTools(page);
   const spot = await routeSpot(page, trackIndex, t);
   await page.mouse.click(spot.x, spot.y);
   await page.locator(`.station-picker-btn[data-station-type="${type}"]`).click();
