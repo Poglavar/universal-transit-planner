@@ -251,4 +251,41 @@ test.describe('contextual map-click editing', () => {
     await expect(page.locator('.vertex-handle')).toHaveCount(2);
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
   });
+
+  test('recalculating Doseg disables and spins only the Doseg section, keeping the rest of the side panel usable', async ({ page }) => {
+    await drawRoute(page, [[0.34, 0.48], [0.68, 0.48]]);
+    await clickRoute(page, 0, 0.5);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
+    await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
+
+    let releaseCatchment;
+    const catchmentHeld = new Promise(resolve => { releaseCatchment = resolve; });
+    await page.route('**/api/transit/station-catchment', async route => {
+      await catchmentHeld;
+      await route.fulfill({ json: { catchmentPolygon: null, catchmentPopulation: 1800, catchmentJobs: 900 } });
+    });
+
+    await page.locator('#group-doseg summary').click();
+    await expect(page.locator('#walkMinutes')).toBeEnabled();
+
+    // Trigger walk-time recalculation (10 -> 15 min).
+    await page.locator('label.walk-time-option').filter({ hasText: '15' }).click();
+
+    // Full-panel #loading overlay must stay hidden; only #group-doseg spins and disables its controls.
+    await expect(page.locator('#loading')).toBeHidden();
+    await expect(page.locator('#group-doseg')).toHaveClass(/is-recalculating/);
+    await expect(page.locator('#walkMinutes')).toBeDisabled();
+    await expect(page.locator('#group-doseg .b-reach-summary-spinner')).toBeVisible();
+
+    // Other sections of the side panel remain enabled and interactive while Doseg recalculates.
+    const simToggle = page.locator('#toggleTimeFlow');
+    const beforeSim = await simToggle.isChecked();
+    await expect(simToggle).toBeEnabled();
+    await page.locator('label[for="toggleTimeFlow"]').click();
+    expect(await simToggle.isChecked()).toBe(!beforeSim);
+
+    releaseCatchment();
+    await expect(page.locator('#walkMinutes')).toBeEnabled();
+    await expect(page.locator('#group-doseg')).not.toHaveClass(/is-recalculating/);
+  });
 });

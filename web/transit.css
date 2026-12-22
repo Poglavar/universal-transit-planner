@@ -2260,6 +2260,17 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     border-radius: 50%;
     animation: spin 0.75s linear infinite;
 }
+.sel-inline-spinner {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 4px;
+    vertical-align: -1px;
+    border: 2px solid #cbd5e1;
+    border-top-color: #2563eb;
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+}
 
 /* --- Service-line details inside the shared bottom panel --- */
 .line-popup-station-list,

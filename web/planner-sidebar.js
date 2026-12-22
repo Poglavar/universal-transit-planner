@@ -181,9 +181,19 @@
       value.classList.add('b-subset');
     }
   }
-  measures.append(grid,parcelRows);
+  const measuresOverlay = make('div', 'b-reach-busy-overlay');
+  measuresOverlay.setAttribute('aria-hidden', 'true');
+  measuresOverlay.innerHTML = '<span class="b-reach-spinner"></span>';
+  measuresOverlay.hidden = true;
+  measures.append(grid,parcelRows,measuresOverlay);
   reach.append(catchment,notice,measures);
   const reachGroup=groups.doseg;
+  const reachSummarySpinner = make('span', 'b-reach-spinner b-reach-summary-spinner');
+  reachSummarySpinner.setAttribute('aria-hidden', 'true');
+  reachSummarySpinner.hidden = true;
+  const reachSubRow = make('span', 'b-reach-sub-row');
+  reachGroup.sub.replaceWith(reachSubRow);
+  reachSubRow.append(reachSummarySpinner, reachGroup.sub);
   const walkLabel=catchment.querySelector('#walkTimeLabel');
   walkLabel.textContent=ui('Walking time','Vrijeme hodanja');
   const selector=catchment.querySelector('.walk-time-options');
@@ -228,6 +238,7 @@
   let displayedWalkTime;
   function renderReach() {
     const mins=getCurrentWalkMinutes();
+    const busy=typeof window.isCatchmentRecalculating==='function' && window.isCatchmentRecalculating();
     const active=!!mins && project.stations.length>0;
     const ready=active && lastCoverage?.minutes===mins && !lastCoverage.empty;
     const available=ready && lastCoverage.complete;
@@ -235,12 +246,20 @@
       displayedWalkTime=mins;
       showMinutes(mins);
     }
+    reachGroup.details.classList.toggle('is-recalculating', busy);
+    reachGroup.details.setAttribute('aria-busy', String(busy));
+    reachSummarySpinner.hidden = !busy;
+    walkSlider.disabled = busy;
+    choices.forEach(input => { input.disabled = busy; });
+    catchment.classList.toggle('is-disabled', busy);
     const open=reachGroup.details.open && !root.classList.contains('collapsed');
     const included=ready && Number.isFinite(lastCoverage.uniquePopulation);
     const population=included ? formatNumber(lastCoverage.uniquePopulation)+' '+ui('residents','stan.') : '';
     const jobs=ready && Number.isFinite(lastCoverage.uniqueJobs) ? formatNumber(lastCoverage.uniqueJobs)+' '+ui('jobs','rad. mj.') : '';
     const overview=!mins ? ui('Walking off','Hodanje isključeno') : join([walkText(mins),population,jobs]);
-    text(reachGroup.sub,open && active && project.stations.length>1 ? ui('Overlaps are counted once','Preklapanja se broje samo jednom') : overview);
+    text(reachGroup.sub, busy
+      ? ui('Recalculating catchment…', 'Računam doseg…')
+      : open && active && project.stations.length>1 ? ui('Overlaps are counted once','Preklapanja se broje samo jednom') : overview);
     if(!available) parcelBoundary=null;
     else if(open && networkInspector) {
       try { parcelBoundary=window.__networkReach.boundary(lastCoverage,turf); }
@@ -248,13 +267,16 @@
     }
     networkInspector?.select(open ? parcelBoundary : null);
     measures.hidden=!active;
+    measures.classList.toggle('is-busy', busy);
+    measures.setAttribute('aria-busy', String(busy));
+    measuresOverlay.hidden = !busy;
     notice.hidden=active && (!ready || Number.isFinite(lastCoverage.uniquePopulation));
     text(notice,!mins ? ui('Set a walking time to see the catchment.','Odaberite vrijeme hodanja za prikaz dosega.')
       : !project.stations.length ? ui('Add a station to see the network catchment.','Dodajte stanicu za prikaz dosega mreže.')
       : available ? ui('Building statistics unavailable.','Podaci o stanovnicima i radnim mjestima nisu dostupni.')
       : ui('The full walking boundary is unavailable.','Nije dostupan doseg svih stanica.'));
     grid.hidden=!!(active && ready && !available);
-    grid.classList.toggle('b-pending',!ready);
+    grid.classList.toggle('b-pending',!ready || busy);
     parcelRows.hidden=!networkInspector || !active || !!(ready && !available);
     if(!open || parcelRows.hidden) return;
     const data=available ? networkInspector.read(parcelBoundary) : undefined;

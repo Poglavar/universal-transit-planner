@@ -624,6 +624,20 @@ const closeGameLogBtn = document.getElementById('closeGameLog');
 const clearGameLogBtn = document.getElementById('clearGameLog');
 const gameLog = [];
 const loadingDiv = document.getElementById('loading');
+let catchmentBusyCount = 0;
+function beginCatchmentBusy() {
+    catchmentBusyCount += 1;
+    if (catchmentBusyCount === 1 && typeof window.syncProjectReach === 'function') {
+        window.syncProjectReach();
+    }
+}
+function endCatchmentBusy() {
+    catchmentBusyCount = Math.max(0, catchmentBusyCount - 1);
+    if (catchmentBusyCount === 0 && typeof window.syncProjectReach === 'function') {
+        window.syncProjectReach();
+    }
+}
+window.isCatchmentRecalculating = () => catchmentBusyCount > 0;
 const catchmentStatsDiv = document.getElementById('catchmentStats');
 const linesListDiv = document.getElementById('linesList');
 const linesListContent = document.getElementById('linesListContent');
@@ -10480,6 +10494,7 @@ function afterTrackGeometryChange(track, { refetchCatchments = false } = {}) {
 // catchment layers orphaned on the map.
 async function refreshTrackStationCatchments(track) {
     const trackStations = project.stations.filter(s => s.trackId === track.id);
+    if (trackStations.length === 0) return;
     for (const station of trackStations) {
         station._catchmentRefreshId = (station._catchmentRefreshId || 0) + 1;
         if (station.catchmentLayer) {
@@ -10488,25 +10503,30 @@ async function refreshTrackStationCatchments(track) {
         }
     }
     const tokens = new Map(trackStations.map(s => [s, s._catchmentRefreshId]));
-    for (const station of trackStations) {
-        try {
-            const data = station.walkMinutes > 0
-                ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], station.walkMinutes)
-                : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
-            if (station._catchmentRefreshId !== tokens.get(station)) continue;
-            station.catchmentPolygon = data.catchmentPolygon;
-            station.catchmentPopulation = data.catchmentPopulation;
-            station.catchmentJobs = data.catchmentJobs;
-            station.catchmentLayer = createStationCatchmentLayer(data.catchmentPolygon);
-        } catch (err) {
-            if (station._catchmentRefreshId !== tokens.get(station)) continue;
-            station.catchmentPolygon = null;
-            station.catchmentPopulation = 0;
-            station.catchmentJobs = 0;
+    beginCatchmentBusy();
+    try {
+        for (const station of trackStations) {
+            try {
+                const data = station.walkMinutes > 0
+                    ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], station.walkMinutes)
+                    : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
+                if (station._catchmentRefreshId !== tokens.get(station)) continue;
+                station.catchmentPolygon = data.catchmentPolygon;
+                station.catchmentPopulation = data.catchmentPopulation;
+                station.catchmentJobs = data.catchmentJobs;
+                station.catchmentLayer = createStationCatchmentLayer(data.catchmentPolygon);
+            } catch (err) {
+                if (station._catchmentRefreshId !== tokens.get(station)) continue;
+                station.catchmentPolygon = null;
+                station.catchmentPopulation = 0;
+                station.catchmentJobs = 0;
+            }
+            if (selectedObject?.ref === station) refreshSelectedObjectDetails();
         }
-        if (selectedObject?.ref === station) refreshSelectedObjectDetails();
+        updateProjectSummary();
+    } finally {
+        endCatchmentBusy();
     }
-    updateProjectSummary();
 }
 
 
@@ -11131,8 +11151,8 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${walkLabel}</button></div>
             ${point.walkMinutes <= 0
                 ? `<div class="sel-row"><span class="sel-label">${ui('Catchment disabled.', 'Doseg isključen.')}</span></div>`
-                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '…' : formatNumber(point.population)}</span></div>
-                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '…' : formatNumber(point.jobs)}</span></div>
+                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '<span class="sel-inline-spinner" aria-hidden="true"></span>…' : formatNumber(point.population)}</span></div>
+                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '<span class="sel-inline-spinner" aria-hidden="true"></span>…' : formatNumber(point.jobs)}</span></div>
                    ${stationParcels && point.catchmentPolygon
                        ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
         `;
@@ -14056,7 +14076,6 @@ async function renderCatchmentCheckerAt(latlng) {
         keyboard: false,
     }).addTo(map);
 
-    loadingDiv.classList.remove('hidden');
     setStatusMessage(`Računam doseg za ${walkMinutes} min hodanja...`);
 
     try {
@@ -14091,10 +14110,6 @@ async function renderCatchmentCheckerAt(latlng) {
             renderSelectionSheet();
         }
         setStatusMessage(err.message, true);
-    } finally {
-        if (requestToken === catchmentRequestToken) {
-            loadingDiv.classList.add('hidden');
-        }
     }
 }
 
@@ -14132,8 +14147,10 @@ walkTimeOptions.forEach(option => {
                 }
             }
         }
-        await refreshActiveCatchmentChecker();
-        await recalculatePlacedStationsForCurrentWalkTime();
+        await Promise.all([
+            refreshActiveCatchmentChecker(),
+            recalculatePlacedStationsForCurrentWalkTime(),
+        ]);
     });
 });
 
@@ -14897,7 +14914,9 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
         if (!sidebarOpen || !document.querySelector('#group-doseg[open]')) setStatusMessage(message);
     };
 
-    // Leave the map and walking controls usable during the network refresh.
+    // Only disable/spin the Doseg section while recalculating station catchments;
+    // the rest of the side panel and map stay interactive.
+    beginCatchmentBusy();
     if (walkMinutes <= 0) {
         inform(`Ažuriram doseg ${stationLabel} (isključen)...`);
     } else {
@@ -14955,6 +14974,8 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
         updateProjectSummary();
         console.error('Station catchment refresh error:', err);
         setStatusMessage(err.message, true);
+    } finally {
+        endCatchmentBusy();
     }
 }
 
@@ -15016,7 +15037,7 @@ async function handleStationClick(e, stationType = 'normal') {
         stationType, track.gauge, PRICING_API.stationKindFromLevel(stationLevel),
     );
 
-    loadingDiv.classList.remove('hidden');
+    beginCatchmentBusy();
     setStatusMessage('Postavljam stanicu...');
 
     try {
@@ -15080,7 +15101,7 @@ async function handleStationClick(e, stationType = 'normal') {
         console.error(err);
         setStatusMessage(err.message, true);
     } finally {
-        loadingDiv.classList.add('hidden');
+        endCatchmentBusy();
     }
 }
 
@@ -16540,6 +16561,7 @@ copyScreenshotBtn.onclick = () => runShareImageAction(
 // ─── Load Saved Project ─────────────────────────────────────────────────────
 const demandLabelLayers = new Map(); // stationId -> L.marker
 function clearExistingProject() {
+    stationCatchmentRefreshToken += 1;
     closeRailConnectionChoice();
 
     // Stop all train animations
@@ -16679,7 +16701,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         const canReuseSavedCatchments = !savedMetricsPending
             && Number(saved?.project_data?.walkMinutes) === effectiveWalkMinutes;
         const runtimeLineIds = [];
-        const derivedStationHydrationJobs = [];
+        const stationsNeedingCatchmentHydration = [];
 
         syncWalkTimeControls(effectiveWalkTime);
 
@@ -16774,19 +16796,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             refreshStationMarkerPresentation(station);
 
             if (!cachedStation && !savedMetricsPending) {
-                derivedStationHydrationJobs.push((async () => {
-                    const derivedData = effectiveWalkMinutes > 0
-                        ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], effectiveWalkMinutes)
-                        : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
-                    station.catchmentPolygon = derivedData.catchmentPolygon;
-                    station.catchmentPopulation = derivedData.catchmentPopulation;
-                    station.catchmentJobs = derivedData.catchmentJobs;
-                    if (station.catchmentLayer) {
-                        map.removeLayer(station.catchmentLayer);
-                    }
-                    station.catchmentLayer = createStationCatchmentLayer(derivedData.catchmentPolygon);
-                    if (selectedObject?.ref === station) refreshSelectedObjectDetails();
-                })());
+                stationsNeedingCatchmentHydration.push(station);
             }
         }
 
@@ -16857,13 +16867,27 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             }
         }
 
-        if (derivedStationHydrationJobs.length > 0) {
-            setStatusMessage('Učitavam projekt i ponovno računam doseg stanica...');
-            const hydrationResults = await Promise.allSettled(derivedStationHydrationJobs);
-            hydrationResults.forEach(result => {
-                if (result.status === 'rejected') {
-                    console.error('Saved station catchment recompute error:', result.reason);
+        if (stationsNeedingCatchmentHydration.length > 0) {
+            const hydrationToken = ++stationCatchmentRefreshToken;
+            beginCatchmentBusy();
+            Promise.allSettled(stationsNeedingCatchmentHydration.map(async station => {
+                const derivedData = effectiveWalkMinutes > 0
+                    ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], effectiveWalkMinutes)
+                    : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
+                if (hydrationToken !== stationCatchmentRefreshToken) return;
+                applyStationCatchmentData(station, derivedData, effectiveWalkMinutes);
+                if (selectedObject?.ref === station) refreshSelectedObjectDetails();
+            })).then(hydrationResults => {
+                hydrationResults.forEach(result => {
+                    if (result.status === 'rejected') {
+                        console.error('Saved station catchment recompute error:', result.reason);
+                    }
+                });
+                if (hydrationToken === stationCatchmentRefreshToken) {
+                    updateProjectSummary();
                 }
+            }).finally(() => {
+                endCatchmentBusy();
             });
         }
 
