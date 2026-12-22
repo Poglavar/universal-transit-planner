@@ -14085,8 +14085,11 @@ async function renderCatchmentCheckerAt(latlng) {
         return;
     }
 
-    const requestToken = ++catchmentRequestToken;
+    // Select the new point BEFORE minting requestToken: selectObject() calls
+    // deselectObject() on any previous catchmentPoint, which increments
+    // catchmentRequestToken to cancel the superseded request.
     selectObject('catchmentPoint', 'point', pointRef, latlng);
+    const requestToken = ++catchmentRequestToken;
     if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
     showBareMapAddMenu(latlng);
     requestPanClearOfSelectionSheet(latlng, { extraLeftPx: 92, extraRightPx: 92, extraTopPx: 64, extraBottomPx: 20 });

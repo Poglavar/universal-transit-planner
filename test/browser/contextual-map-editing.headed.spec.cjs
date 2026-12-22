@@ -40,6 +40,44 @@ test.describe('contextual map-click editing', () => {
     await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]')).toBeVisible();
   });
 
+  test('clicking bare map a second time and changing walking time while Doseg pješaka is open never hangs', async ({ page }) => {
+    const poly = {
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature',
+        properties: { contour: 10 },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[15.95, 45.80], [15.97, 45.80], [15.97, 45.82], [15.95, 45.82], [15.95, 45.80]]],
+        },
+      }],
+    };
+    let statsCall = 0;
+    await page.route('**/isochrone', route => route.fulfill({ json: poly }));
+    await page.route('**/buildings/catchment-stats', route => {
+      statsCall += 1;
+      return route.fulfill({ json: { catchment_population: 1000 * statsCall, catchment_jobs: 500 * statsCall } });
+    });
+
+    // First bare-map click resolves cleanly.
+    await clickMap(page, 0.45, 0.50);
+    await expect(sheet(page)).toContainText('1.000');
+    await expect(sheet(page).locator('.sel-inline-spinner')).toHaveCount(0);
+
+    // Second bare-map click while the first Doseg pješaka dialog is STILL open
+    // must not invalidate its own request token or hang on spinners.
+    await clickMap(page, 0.55, 0.55);
+    await expect(sheet(page)).toContainText('2.000');
+    await expect(sheet(page).locator('.sel-inline-spinner')).toHaveCount(0);
+
+    // Changing walk time while Doseg pješaka is open must also resolve cleanly.
+    await page.locator('#group-doseg summary').click();
+    await page.locator('label.walk-time-option').filter({ hasText: '15' }).click();
+    await expect(sheet(page)).toContainText('15 min');
+    await expect(sheet(page)).toContainText('3.000');
+    await expect(sheet(page).locator('.sel-inline-spinner')).toHaveCount(0);
+  });
+
   test('choosing a gauge on bare map places node 1 in that gauge, shows floating Undo, and draws a track without an edit bar', async ({ page }) => {
     await clickMap(page, 0.36, 0.48);
     const start1000 = page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]');
