@@ -376,7 +376,8 @@ test.describe('editing the network', () => {
     await expect(page.locator('.vertex-handle')).not.toHaveCount(0);
   });
 
-  // Looking at a route must never change it: the first click on another route only picks it.
+  // Looking at a route must never change it: clicking a route picks it and
+  // shows the Node | Station icon menu rather than mutating the route silently.
   test('the first click on another route switches to it without adding a node', async ({ page }) => {
     await drawRoute(page, [[0.2, 0.3], [0.6, 0.3]]);
     await drawRoute(page, [[0.2, 0.55], [0.6, 0.55]]);
@@ -387,15 +388,10 @@ test.describe('editing the network', () => {
       focusedSecond: routeEditFocusTrack === project.tracks[1],
       nodes: project.tracks.map(track => track.latlngs.length),
     }))).toEqual({ focusedSecond: true, nodes: [2, 2] });
-    // A second click on the route being worked on adds a node there, close
-    // enough in (zoom 16; farther out the "+" handles do that).
-    await page.evaluate(() => new Promise(resolve => {
-      const track = project.tracks[1];
-      const [lat, lng] = latLngAtChainage(track, trackVertexChainages(track).at(-1) * 0.3);
-      map.once('moveend', resolve);
-      map.setView([lat, lng], 16, { animate: false });
-    }));
-    await clickRoute(page, 1, 0.3);
+    await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="add-node"]')).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="add-station"]')).toBeVisible();
+    await page.locator('.map-ctx-btn[data-ctx-action="add-node"]').click();
     await expect.poll(async () => (await plannerState(page)).tracks[1].nodes).toBe(3);
   });
 
@@ -412,9 +408,13 @@ test.describe('editing the network', () => {
     expect(await page.evaluate(() => project.tracks[0].latlngs[1].slice())).toEqual(moved);
   });
 
-  test('a "+" between two nodes adds a node there', async ({ page }) => {
+  test('clicking a route in edit mode shows Node | Station icons and no midpoint "+" handles', async ({ page }) => {
     await startEditing(page);
-    await page.locator('.vertex-midpoint-handle').first().click();
+    await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
+    await clickRoute(page, 0, 0.25);
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="add-node"]')).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="add-station"]')).toBeVisible();
+    await page.locator('.map-ctx-btn[data-ctx-action="add-node"]').click();
     expect((await plannerState(page)).tracks[0].nodes).toBe(4);
     await expect(page.locator('.vertex-handle.is-selected')).toHaveCount(1);
   });

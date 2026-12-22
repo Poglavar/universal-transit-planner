@@ -2058,53 +2058,21 @@ function removeRouteEditMidpointHandles() {
 }
 
 function refreshRouteEditMidpointHandles() {
+    // Nodes are inserted via the track-click context menu ("Node | Station"),
+    // not via midpoint "+" markers floating on every segment.
     removeRouteEditMidpointHandles();
-    const track = routeEditFocusTrack;
-    if (currentMode !== 'edit' || draggingVertex || !track || !project.tracks.includes(track)) return;
-    const size = map.getSize();
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const spots = window.__routeEditMidpoints.midpointHandles(
-        track.latlngs.map(point => map.latLngToContainerPoint(point)),
-        { minSegmentPx: coarse ? 88 : 56, viewport: { width: size.x, height: size.y } },
-    );
-    for (const spot of spots) {
-        const a = track.latlngs[spot.segmentIndex];
-        const b = track.latlngs[spot.segmentIndex + 1];
-        const latlng = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        const handle = L.marker(latlng, {
-            icon: L.divIcon({ className: 'vertex-midpoint-handle', iconSize: [14, 14], iconAnchor: [7, 7] }),
-            keyboard: false,
-            title: I18N.t('addNodeHere'),
-            zIndexOffset: 950,
-        }).addTo(map);
-        handle._segmentIndex = spot.segmentIndex;
-        handle.on('click', (e) => {
-            L.DomEvent.stopPropagation(e);
-            insertTrackVertexOnSegment(track, spot.segmentIndex, latlng);
-        });
-        routeEditMidpointHandles.push(handle);
-    }
 }
 
-// A click on a route in edit mode makes it the route being worked on. Close
-// enough in, a click on the route already being worked on also adds a node
-// right there; farther out the "+" handles do that, so the click is never
-// simply refused.
+// A click on a route in edit mode focuses that route and shows the contextual
+// "Node | Station" icons above the click — never mutating the route silently.
 function handleEditModeTrackClick(track, lat, lon) {
     const newlyFocused = routeEditFocusTrack !== track;
     routeEditFocusTrack = track;
     clearTrackVertexSelection();
-    // The first click on another route only picks it (its heights come up in
-    // the strip): looking at a route must never change it. The next one adds
-    // a node.
-    const pickOnly = newlyFocused;
-    if (!pickOnly && canStartVertexPlacement()) {
-        insertTrackVertex(track, lat, lon);
-    } else {
-        refreshRouteEditMidpointHandles();
-        if (newlyFocused) setStatusMessage(I18N.t('editingThisTrack'));
-    }
+    refreshRouteEditMidpointHandles();
+    if (newlyFocused) setStatusMessage(I18N.t('editingThisTrack'));
     refreshWorkBar();
+    showTrackContextMenu(track, L.latLng(lat, lon));
 }
 
 // The touch alternative to dragging a node: pan the map until the centre

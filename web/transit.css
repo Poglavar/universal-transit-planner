@@ -2057,7 +2057,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     pointer-events: none;
 }
 #map.edit-mode .leaflet-marker-pane > .vertex-handle:not(.vertex-handle-preview),
-#map.edit-mode .leaflet-marker-pane > .vertex-midpoint-handle {
+#map.edit-mode .leaflet-marker-pane > .vertex-midpoint-handle,
+#map.edit-mode .leaflet-marker-pane > .map-ctx-icon {
     pointer-events: auto;
 }
 /* Stations are draggable alongside route nodes in the same edit mode. */

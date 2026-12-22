@@ -347,6 +347,7 @@ let draftPenLifted = false;
 // A drawing started from edit mode (extending a route, or a new route while
 // editing) goes back to edit mode when it ends, keeping one undo history.
 let drawingReturnsToEdit = false;
+let drawingStartedFromMap = false;
 let drawingStartJunctionTrackId = null;
 let drawingStartReferenceConnection = null;
 let drawingTrackLevel = 0;
@@ -5068,6 +5069,7 @@ function setMode(mode) {
         draftHistory.clear();
         draftPenLifted = false;
         drawingReturnsToEdit = previousMode === 'edit';
+        drawingStartedFromMap = false;
     }
     currentMode = mode;
     // The red problem outlines belong to edit mode; left on the map they would
@@ -5783,7 +5785,9 @@ function startExtendFromEndpoint(track, endpointIndex) {
     const radio = document.querySelector(`input[name="trackGauge"][value="${normalizeGauge(track.gauge)}"]`);
     if (radio) radio.checked = true;
 
+    const startedFromExplore = currentMode === 'explore';
     setMode('drawLine');
+    if (startedFromExplore) drawingStartedFromMap = true;
     extendingTrack = { track, endpoint };
     drawingTrackLevel = normalizeTrackLevel(
         endpoint === 'start'
@@ -11552,7 +11556,9 @@ function handleObjectClick(e, type, id, ref, pointerLatLng = null) {
         selectObject(type, id, ref, clickLatLng);
     }
     if (currentMode === 'explore' && (type === 'track' || type === 'line')) {
-        const targetTrack = type === 'track' ? ref : getTrackForLine(ref);
+        const targetTrack = type === 'track'
+            ? ref
+            : (nearestTrackInScreenSpace(clickLatLng) || getTrackForLine(ref));
         if (targetTrack && projectLifecyclePolicy().canEdit) {
             showTrackContextMenu(targetTrack, clickLatLng);
         }
@@ -13647,13 +13653,15 @@ function showBareMapAddMenu(latlng) {
         onClick: () => {
             deselectObject();
             setMode('drawLine');
+            drawingStartedFromMap = true;
             handleLineClick({ latlng });
         },
     }], { placement: 'right' });
 }
 
 function showTrackContextMenu(track, clickLatLng) {
-    if (!track || !projectLifecyclePolicy().canEdit || currentMode !== 'explore') return;
+    if (!track || !projectLifecyclePolicy().canEdit) return;
+    if (currentMode !== 'explore' && currentMode !== 'edit') return;
     const snap = nearestPointOnTrack(track, clickLatLng.lat, clickLatLng.lng);
     if (!snap) return;
     const anchor = L.latLng(snap.lat, snap.lon);
@@ -14172,8 +14180,11 @@ function cleanUpDrawingArtifacts() {
 // corrected straight away; so does any drawing that was started from edit
 // mode. One undo history runs through all of it.
 function endDrawingSession(focusTrack = null) {
-    const backToEdit = (drawingReturnsToEdit || Boolean(focusTrack)) && project.tracks.length > 0;
+    const backToEdit = !drawingStartedFromMap
+        && (drawingReturnsToEdit || Boolean(focusTrack))
+        && project.tracks.length > 0;
     drawingReturnsToEdit = false;
+    drawingStartedFromMap = false;
     cleanUpDrawingArtifacts();
     if (backToEdit) enterEditMode({ focusTrack });
     else setMode('explore');

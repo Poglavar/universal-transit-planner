@@ -52,10 +52,10 @@ test.describe('contextual map-click editing', () => {
     await clickMap(page, 0.68, 0.48);
     await expect(barButton(page, 'finish')).toBeEnabled();
     await barButton(page, 'finish').click();
-    await barButton(page, 'done').click();
 
     await expect.poll(async () => (await plannerState(page)).tracks.map(t => t.nodes)).toEqual([3]);
     expect(await page.evaluate(() => currentMode)).toBe('explore');
+    await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
     await expect(page.locator('.vertex-handle.vertex-handle-direct')).toHaveCount(3);
   });
 
