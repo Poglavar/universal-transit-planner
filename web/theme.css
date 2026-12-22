@@ -250,6 +250,10 @@
 :root[data-resolved-theme="dark"] #controls .line-item.active {
     background: var(--accent-tint);
 }
+:root[data-resolved-theme="dark"] #controls .line-item.active {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: -2px;
+}
 :root[data-resolved-theme="dark"] #controls .b-metrics,
 :root[data-resolved-theme="dark"] #controls .b-rule,
 :root[data-resolved-theme="dark"] #controls .heatmap-buttons {

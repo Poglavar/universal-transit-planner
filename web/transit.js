@@ -6003,10 +6003,17 @@ function showNextStationPicker() {
             return;
         }
 
+        const triggerBtn = e.target.closest('.line-color-trigger');
+        if (triggerBtn) {
+            toggleLineColorPicker(triggerBtn.closest('.line-color-picker'));
+            return;
+        }
+
         const swatchBtn = e.target.closest('.line-color-swatch');
         if (swatchBtn && swatchBtn.dataset.lineColor) {
             setLineColor(line, swatchBtn.dataset.lineColor, { rerenderSelection: false });
             syncLineColorPickerUI(popupEl, line.color);
+            toggleLineColorPicker(swatchBtn.closest('.line-color-picker'), false);
             return;
         }
     });
@@ -6017,6 +6024,10 @@ function showNextStationPicker() {
             e.stopPropagation();
             setLineColor(line, e.target.value, { rerenderSelection: false });
             syncLineColorPickerUI(popupEl, line.color);
+        });
+        colorInput.addEventListener('change', (e) => {
+            e.stopPropagation();
+            toggleLineColorPicker(colorInput.closest('.line-color-picker'), false);
         });
     }
 
@@ -6376,13 +6387,27 @@ function buildLineColorPickerHTML(currentColor) {
         const isSelected = hex.toLowerCase() === active;
         return `<button type="button" class="line-color-swatch${isSelected ? ' is-active' : ''}" data-line-color="${hex}" style="--swatch-color:${hex}" aria-label="${hex}" aria-pressed="${isSelected}" title="${hex}"></button>`;
     }).join('');
+    const triggerTitle = ui('Change line color', 'Promijeni boju linije');
     const customTitle = ui('Custom line color', 'Vlastita boja linije');
     return `<div class="line-color-picker" role="group" aria-label="${ui('Line color', 'Boja linije')}">
-        ${swatches}
-        <label class="line-color-custom${isPreset ? '' : ' is-active'}" style="--custom-color:${active}" title="${escapeHtml(customTitle)}">
-            <input type="color" class="line-color-input" value="${active}" aria-label="${escapeHtml(customTitle)}">
-        </label>
+        <button type="button" class="line-color-trigger" style="--swatch-color:${active}" aria-expanded="false" aria-label="${escapeHtml(triggerTitle)}" title="${escapeHtml(triggerTitle)}"></button>
+        <div class="line-color-palette" hidden>
+            ${swatches}
+            <label class="line-color-custom${isPreset ? '' : ' is-active'}" style="--custom-color:${active}" title="${escapeHtml(customTitle)}">
+                <input type="color" class="line-color-input" value="${active}" aria-label="${escapeHtml(customTitle)}">
+            </label>
+        </div>
     </div>`;
+}
+
+function toggleLineColorPicker(pickerEl, forceOpen) {
+    if (!pickerEl) return;
+    const open = forceOpen === undefined ? !pickerEl.classList.contains('is-open') : Boolean(forceOpen);
+    pickerEl.classList.toggle('is-open', open);
+    const trigger = pickerEl.querySelector('.line-color-trigger');
+    const palette = pickerEl.querySelector('.line-color-palette');
+    if (trigger) trigger.setAttribute('aria-expanded', String(open));
+    if (palette) palette.hidden = !open;
 }
 
 function setLineColor(line, nextColor, { rerenderSelection = true } = {}) {
@@ -6434,6 +6459,8 @@ function syncLineColorPickerUI(container, color) {
     if (!container) return;
     const active = normalizeLineColor(color);
     if (!active) return;
+    const trigger = container.querySelector('.line-color-trigger');
+    if (trigger) trigger.style.setProperty('--swatch-color', active);
     let matchedPreset = false;
     for (const swatch of container.querySelectorAll('.line-color-swatch')) {
         const match = normalizeLineColor(swatch.dataset.lineColor) === active;
@@ -12111,10 +12138,16 @@ function attachSelectionHandlers(root) {
         const btn = e.target.closest('button');
         if (!btn) return;
 
+        if (btn.classList.contains('line-color-trigger')) {
+            toggleLineColorPicker(btn.closest('.line-color-picker'));
+            return;
+        }
+
         if (btn.classList.contains('line-color-swatch') && btn.dataset.lineColor) {
             if (selectedObject?.type === 'line' && projectLifecyclePolicy().canEdit) {
                 setLineColor(selectedObject.ref, btn.dataset.lineColor, { rerenderSelection: false });
                 syncLineColorPickerUI(root, selectedObject.ref.color);
+                toggleLineColorPicker(btn.closest('.line-color-picker'), false);
             }
             return;
         }
@@ -12255,6 +12288,9 @@ function attachSelectionHandlers(root) {
             if (!projectLifecyclePolicy().canEdit) return;
             setLineColor(selectedObject.ref, e.target.value, { rerenderSelection: false });
             syncLineColorPickerUI(root, selectedObject.ref.color);
+        }, listenerOptions);
+        colorInput.addEventListener('change', () => {
+            toggleLineColorPicker(colorInput.closest('.line-color-picker'), false);
         }, listenerOptions);
     }
 
@@ -12440,6 +12476,7 @@ function deselectObject({ keepMode = false } = {}) {
     pendingPanClearTarget = null;
     selectedObject = null;
     editingStationTitleId = null;
+    syncSidebarSelection(null);
     syncSelectedStationCatchmentHighlight();
 
     if (wasEditing) setMode('explore');
@@ -12457,6 +12494,7 @@ function selectObject(type, id, ref, clickLatLng) {
     }
     deselectObject();
     selectedObject = { type, id, ref };
+    syncSidebarSelection(selectedObject);
     if (type === 'station') hidePlannerCabHint();
 
     if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
@@ -16566,6 +16604,27 @@ function setSidebarTab(tabName) {
     for (const t of tabs) t.classList.toggle('active', t.dataset.tab === tabName);
     linesListContent.classList.toggle('hidden', tabName !== 'tracks');
     routesListContent.classList.toggle('hidden', tabName !== 'lines');
+}
+
+function syncSidebarSelection(selection) {
+    if (selection && (selection.type === 'track' || selection.type === 'line')) {
+        sidebarSelectedId = { type: selection.type, id: selection.id };
+        setSidebarTab(selection.type === 'line' ? 'lines' : 'tracks');
+    } else {
+        sidebarSelectedId = null;
+    }
+    let activeEl = null;
+    for (const item of linesListContent.querySelectorAll('.line-item')) {
+        const match = sidebarSelectedId?.type === 'track' && Number(item.dataset.trackId) === sidebarSelectedId.id;
+        item.classList.toggle('active', match);
+        if (match) activeEl = item;
+    }
+    for (const item of routesListContent.querySelectorAll('.line-item')) {
+        const match = sidebarSelectedId?.type === 'line' && Number(item.dataset.lineId) === sidebarSelectedId.id;
+        item.classList.toggle('active', match);
+        if (match) activeEl = item;
+    }
+    if (activeEl) activeEl.scrollIntoView({ block: 'nearest' });
 }
 
 function initSidebarTabs() {

@@ -1695,8 +1695,33 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
+    gap: 6px;
+}
+.line-color-trigger {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    background: var(--swatch-color, #2563eb);
+    box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.3);
+    cursor: pointer;
+    flex: none;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.line-color-trigger:hover { transform: scale(1.12); }
+.line-color-picker.is-open .line-color-trigger { display: none; }
+:root[data-resolved-theme="dark"] .line-color-trigger {
+    box-shadow: 0 0 0 1.5px rgba(248, 250, 252, 0.55);
+}
+.line-color-palette {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 5px;
 }
+.line-color-palette[hidden] { display: none; }
 .line-color-swatch {
     width: 20px;
     height: 20px;

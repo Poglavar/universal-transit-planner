@@ -1792,7 +1792,7 @@ function showNodeContextMenu(track, vertexIndex) {
                 action: 'extend-track',
                 title: extendTitle,
                 ariaLabel: extendTitle,
-                html: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>',
+                html: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M3.2 14.5C4.6 9.5 8 11 9 9s4.4-.5 5.8-5.5"/></svg>',
                 onClick: () => startExtendFromEndpoint(track, vertexIndex),
             });
         }
