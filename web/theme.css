@@ -1037,20 +1037,50 @@
     gap: 6px;
     font-weight: 600;
 }
-#controls .b-fund-progress {
-    height: 5px;
-    border-radius: 999px;
-    background: var(--border-default);
+#controls .b-fund-exprop-bar {
+    position: relative;
     overflow: hidden;
+    border-color: rgba(217, 119, 6, 0.35);
 }
-#controls .b-fund-progress-fill {
-    height: 100%;
+#controls .b-fund-exprop-bar::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
     width: var(--exprop-progress, 0%);
-    background: var(--status-warning);
-    border-radius: 999px;
+    background: rgba(217, 119, 6, 0.24);
+    transition: width 0.45s linear;
+    pointer-events: none;
 }
-#controls .b-fund-progress-fill.is-done {
-    background: var(--status-success);
+#controls .b-fund-exprop-bar.is-started::before {
+    border-right: 2px solid var(--status-warning);
+}
+#controls .b-fund-exprop-bar.is-done {
+    border-color: rgba(22, 163, 74, 0.45);
+}
+#controls .b-fund-exprop-bar.is-done::before {
+    width: 100%;
+    background: rgba(22, 163, 74, 0.22);
+    border-right: 0;
+}
+:root[data-resolved-theme="dark"] #controls .b-fund-exprop-bar::before {
+    background: rgba(245, 158, 11, 0.28);
+}
+:root[data-resolved-theme="dark"] #controls .b-fund-exprop-bar.is-done::before {
+    background: rgba(34, 197, 94, 0.26);
+}
+#controls .b-fund-exprop-bar > * {
+    position: relative;
+    z-index: 1;
+}
+#controls .b-fund-exprop-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+}
+#controls .b-fund-exprop-status {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 #controls .b-fund-note {
     margin: 0;

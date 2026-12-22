@@ -466,7 +466,7 @@
     expropList: fundPanel.querySelector('[data-fund-list="exprop"]'),
   };
   let lastSoldMarkup = null;
-  let lastExpropMarkup = null;
+  let lastExpropStructureKey = null;
 
   fundEls.infiniteToggle.addEventListener('change', () => {
     const infinite = fundEls.infiniteToggle.checked;
@@ -551,22 +551,39 @@
     fundEls.expropTitle.hidden = !hasExprop;
     fundEls.expropList.hidden = !hasExprop;
     if (hasExprop) {
-      const expropHtml = st.expropriations.slice().reverse().map(ex => {
-        const elapsed = Math.max(0, st.simDaysElapsed - ex.startedDay);
-        const pct = ex.status === 'completed' ? 100 : Math.min(99, Math.round((elapsed / ex.durationDays) * 100));
-        const remDays = Math.max(0, Math.ceil(ex.startedDay + ex.durationDays - st.simDaysElapsed));
-        const statusText = ex.status === 'completed'
-          ? ui('Acquired by city', 'Izvlašteno')
-          : ui(`~${remDays} d remaining`, `~${remDays} dana preostalo`);
-        return `<div class="b-fund-list-item"><div class="b-fund-list-top"><span>k.č. ${escapeHtml(ex.parcelNumber || String(ex.parcelId))}${ex.district ? ` · ${escapeHtml(ex.district)}` : ''}</span><strong>−${escapeHtml(fmt(ex.costEur))}</strong></div><div class="b-fund-progress"><div class="b-fund-progress-fill${ex.status === 'completed' ? ' is-done' : ''}" style="--exprop-progress:${pct}%"></div></div><span class="b-fund-meta">${escapeHtml(statusText)}</span></div>`;
-      }).join('');
-      if (expropHtml !== lastExpropMarkup) {
-        fundEls.expropList.innerHTML = expropHtml;
-        lastExpropMarkup = expropHtml;
+      const ordered = st.expropriations.slice().reverse();
+      const structureKey = ordered.map(ex => `${ex.id}:${ex.status}`).join('|');
+      if (structureKey !== lastExpropStructureKey) {
+        fundEls.expropList.innerHTML = ordered.map(ex => {
+          const isDone = ex.status === 'completed';
+          return `<div class="b-fund-list-item b-fund-exprop-bar${isDone ? ' is-done' : ''}" data-exprop-id="${ex.id}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${isDone ? 100 : 0}">
+            <div class="b-fund-list-top"><span>k.č. ${escapeHtml(ex.parcelNumber || String(ex.parcelId))}${ex.district ? ` · ${escapeHtml(ex.district)}` : ''}</span><strong>−${escapeHtml(fmt(ex.costEur))}</strong></div>
+            <div class="b-fund-exprop-meta"><span class="b-fund-meta">${formatNumber(Math.round(ex.areaM2 || 0))} m²</span><span class="b-fund-meta b-fund-exprop-status"></span></div>
+          </div>`;
+        }).join('');
+        lastExpropStructureKey = structureKey;
       }
-    } else if (lastExpropMarkup !== '') {
+      for (const ex of ordered) {
+        const barEl = fundEls.expropList.querySelector(`[data-exprop-id="${ex.id}"]`);
+        if (!barEl) continue;
+        const isDone = ex.status === 'completed';
+        const duration = Math.max(1, Number(ex.durationDays) || 365);
+        const elapsed = Math.max(0, st.simDaysElapsed - ex.startedDay);
+        const rawPct = isDone ? 100 : Math.min(99.9, (elapsed / duration) * 100);
+        const displayPct = isDone ? 100 : Math.floor(rawPct);
+        const remDays = Math.max(0, Math.ceil(ex.startedDay + duration - st.simDaysElapsed));
+        const statusText = isDone
+          ? ui('100% · Acquired by city', '100% · Izvlašteno')
+          : ui(`${displayPct}% · ~${remDays} d left`, `${displayPct}% · ~${remDays} d preostalo`);
+        barEl.style.setProperty('--exprop-progress', `${rawPct.toFixed(2)}%`);
+        barEl.classList.toggle('is-started', !isDone && rawPct > 0);
+        barEl.setAttribute('aria-valuenow', String(displayPct));
+        const statusEl = barEl.querySelector('.b-fund-exprop-status');
+        if (statusEl) text(statusEl, statusText);
+      }
+    } else if (lastExpropStructureKey !== '') {
       fundEls.expropList.innerHTML = '';
-      lastExpropMarkup = '';
+      lastExpropStructureKey = '';
     }
   }
 
