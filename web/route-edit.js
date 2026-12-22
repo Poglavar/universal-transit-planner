@@ -1731,6 +1731,7 @@ function removeEdgeNode(track, vertexIndex) {
 
 function showNodeContextMenu(track, vertexIndex) {
     if (!track || !track.latlngs?.[vertexIndex] || !projectLifecyclePolicy().canEdit) return;
+    removePreviewVertex();
     if (selectedObject?.type === 'catchmentPoint') deselectObject();
     const lastIndex = track.latlngs.length - 1;
     const isEdge = vertexIndex === 0 || vertexIndex === lastIndex;
@@ -1744,7 +1745,7 @@ function showNodeContextMenu(track, vertexIndex) {
             disabled: !depotCheck.ok,
             title: depotTitle,
             ariaLabel: depotTitle,
-            html: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5 9 3l6.5 5.5"/><path d="M4.5 7.5V15h9V7.5"/><path d="M7.5 15v-4h3v4"/></svg>',
+            html: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="1.65" d="M1.5 8.5 9 2l7.5 6.5"/><path stroke-width="1.65" d="M3 7.5V16h12V7.5"/><path stroke-width="1.5" d="M5.4 11.4 9 8.4l3.6 3"/><path stroke-width="1.5" d="M6.4 10.7V16h5.2v-5.3"/></svg>',
             onClick: () => placeDepotAtTrackEndpoint(track, vertexIndex),
         });
         if (isTrackEndpointFree(track, vertexIndex)) {
@@ -1941,6 +1942,7 @@ function showTrackVertexHandles(track, { append = false } = {}) {
         handle.on('dragstart', () => {
             handleDragged = true;
             draggingVertex = true;
+            removePreviewVertex();
             closeMapContextMenu();
             clearTrackVertexSelection();
             routeEditFocusTrack = track;
@@ -2194,20 +2196,16 @@ function insertTrackVertexOnSegment(track, segmentIndex, point) {
 
     vertexDragOriginalState = null;
     removePreviewVertex();
-    markFreshVertex(track, vertexIndex);
+    clearTrackVertexSelection();
     finalizeTrackVertexDrag(track);
     pushRouteEditUndoSnapshot(
         undoSnapshot,
         I18N.t('stepAddNode'),
         I18N.t('undoneAddNode'),
     );
-    // The new node is the selected one: its actions are in the work bar at
-    // once, and a selection made before the insert cannot point at the node
-    // that has moved up one place.
-    selectTrackVertex(track, vertexIndex);
     setStatusMessage(validation.legal
-        ? 'Čvor je dodan — povucite ga na željeno mjesto.'
-        : `${describeSoftGeometryFault(track, validation)} Čvor je ipak dodan — povucite ga na željeno mjesto.`,
+        ? ui('Node added.', 'Čvor je dodan.')
+        : `${describeSoftGeometryFault(track, validation)} ${ui('Node added.', 'Čvor je dodan.')}`,
         !validation.legal);
     return true;
 }
@@ -2364,6 +2362,7 @@ function attachStationDrag(station) {
     marker.on('dragstart', () => {
         if (currentMode !== 'edit' && currentMode !== 'explore') return;
         station._suppressNextClick = true;
+        removePreviewVertex();
         closeMapContextMenu();
         draggingVertex = true;
         station._moveStartLatLng = [station.latlng[0], station.latlng[1]];

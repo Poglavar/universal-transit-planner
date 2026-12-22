@@ -338,6 +338,7 @@ let catchmentRequestToken = 0;
 let currentLinePoints = [];
 let currentLineLayer = null;
 let currentLineVertexMarkers = [];
+let draftFinishMarker = null;
 // Undo/redo of the unfinished route, one entry per added, moved or removed
 // point. Finishing hands the route to the network history (route-edit.js).
 const draftHistory = window.__routeEditHistory.createHistory(200);
@@ -5113,6 +5114,7 @@ function setMode(mode) {
         closeMapContextMenu();
         setMapActionsOpen(true);
     }
+    if (typeof removePreviewVertex === 'function') removePreviewVertex();
     syncExclusiveEditInteractivity();
     if (typeof refreshRouteEditHandles === 'function') refreshRouteEditHandles();
 
@@ -11621,22 +11623,12 @@ function attachTrackHover(track) {
             track.layer.setStyle({ ...getTrackStyle(track.gauge), weight: 7, opacity: 0.9 });
         }
     });
-    target.on('mousemove', (e) => {
-        if (currentMode === 'edit' && !draggingVertex) {
-            if (!canStartVertexPlacement()) {
-                // Too far out to place a node precisely: a click picks the
-                // route instead, and its "+" handles add nodes.
-                removePreviewVertex();
-                setMapCursor('pointer');
-                return;
-            }
-            const snap = nearestPointOnTrack(track, e.latlng.lat, e.latlng.lng);
-            if (snap) showPreviewVertex([snap.lat, snap.lon]);
-        }
+    target.on('mousemove', () => {
+        // Track hover snap preview is managed uniformly by map.on('mousemove')
+        // across both browse and edit modes.
     });
     target.on('mouseout', () => {
         resumeModePreview();
-        removePreviewVertex();
         if (proximityHoveredTrack !== track && !isObjectSelected('track', track) && track.layer) {
             track.layer.setStyle(getTrackStyle(track.gauge));
         }
@@ -12068,17 +12060,49 @@ function snapDrawingToReferenceRail(latlng, maxScreenPx = 30, options = {}) {
 }
 
 // ─── Map Events ─────────────────────────────────────────────────────────────
+function isSnapNearExistingTrackPoint(track, latlng, thresholdPx = 14) {
+    if (!track || !latlng) return false;
+    const targetPt = map.latLngToContainerPoint(latlng);
+    for (const vertex of track.latlngs || []) {
+        if (map.latLngToContainerPoint(vertex).distanceTo(targetPt) <= thresholdPx) return true;
+    }
+    for (const station of project.stations || []) {
+        if (station.trackId !== track.id) continue;
+        if (map.latLngToContainerPoint(station.latlng).distanceTo(targetPt) <= thresholdPx) return true;
+    }
+    return false;
+}
+
 map.on('mousemove', function (e) {
     if (!draggingVertex
         && currentMode !== 'drawLine' && currentMode !== 'placeStation') {
         const hadProximityHover = !!proximityHoveredTrack;
         const nearbyTrack = nearestTrackInScreenSpace(e.latlng);
         setProximityHoveredTrack(nearbyTrack);
+        const overInteractiveOverlay = Boolean(
+            e.originalEvent?.target?.closest?.('.vertex-handle, .station-marker, .map-ctx-anchor'),
+        );
         if (nearbyTrack) {
             hoveringObject = true;
             setMapCursor(currentMode === 'edit' ? 'copy' : 'pointer');
-        } else if (hadProximityHover) {
-            resumeModePreview();
+            if ((currentMode === 'explore' || currentMode === 'edit')
+                && !trackElectrificationEditor
+                && !mapContextMenuMarker
+                && projectLifecyclePolicy().canEdit
+                && !overInteractiveOverlay
+                && typeof showPreviewVertex === 'function') {
+                const snap = nearestPointOnTrack(nearbyTrack, e.latlng.lat, e.latlng.lng);
+                if (snap && !isSnapNearExistingTrackPoint(nearbyTrack, [snap.lat, snap.lon])) {
+                    showPreviewVertex([snap.lat, snap.lon]);
+                } else {
+                    removePreviewVertex();
+                }
+            } else if (typeof removePreviewVertex === 'function') {
+                removePreviewVertex();
+            }
+        } else {
+            if (typeof removePreviewVertex === 'function') removePreviewVertex();
+            if (hadProximityHover) resumeModePreview();
         }
     }
     if (hoveringObject || draggingVertex) return;
@@ -12192,6 +12216,7 @@ function updateDrawingPointerPreview(pointerLatLng, { bypassSnap = false } = {})
 
 map.on('mouseout', function () {
     removeSnapMarker();
+    if (typeof removePreviewVertex === 'function') removePreviewVertex();
     lastSnappedLatLng = null;
     lastSnappedTrackId = null;
     lastReferenceRailSnap = null;
@@ -13598,12 +13623,18 @@ function closeMapContextMenu() {
     mapContextMenuMarker = null;
 }
 
-function showMapContextMenu(latlng, items, { placement = 'above' } = {}) {
+function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot = false } = {}) {
     closeMapContextMenu();
     const usable = (items || []).filter(Boolean);
     if (usable.length === 0) return null;
     const container = document.createElement('div');
     container.className = `map-ctx-anchor is-${placement}`;
+    if (showAnchorDot) {
+        const dot = document.createElement('span');
+        dot.className = 'map-ctx-anchor-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        container.appendChild(dot);
+    }
     const pill = document.createElement('div');
     pill.className = 'map-ctx-pill';
     pill.setAttribute('role', 'toolbar');
@@ -13662,6 +13693,7 @@ function showBareMapAddMenu(latlng) {
 function showTrackContextMenu(track, clickLatLng) {
     if (!track || !projectLifecyclePolicy().canEdit) return;
     if (currentMode !== 'explore' && currentMode !== 'edit') return;
+    if (typeof removePreviewVertex === 'function') removePreviewVertex();
     const snap = nearestPointOnTrack(track, clickLatLng.lat, clickLatLng.lng);
     if (!snap) return;
     const anchor = L.latLng(snap.lat, snap.lon);
@@ -13672,7 +13704,7 @@ function showTrackContextMenu(track, clickLatLng) {
             action: 'add-node',
             title: nodeTitle,
             ariaLabel: nodeTitle,
-            html: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="9" r="3.5"/><path d="M13.5 5v6M10.5 8h6"/></svg>',
+            html: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path stroke-width="2.2" d="M1.5 9h4.1M12.4 9h4.1"/><circle cx="9" cy="9" r="3.4" stroke-width="2" fill="#ffffff"/></svg>',
             onClick: () => {
                 insertTrackVertexOnSegment(track, snap.segmentIndex, [snap.lat, snap.lon]);
                 refreshRouteEditHandles();
@@ -13682,12 +13714,12 @@ function showTrackContextMenu(track, clickLatLng) {
             action: 'add-station',
             title: stationTitle,
             ariaLabel: stationTitle,
-            html: '<svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="12" height="10" rx="2.5"/><path d="M3 9h12M6.5 14l-1.5 2M11.5 14l1.5 2"/><circle cx="6.5" cy="11.5" r="0.8" fill="currentColor"/><circle cx="11.5" cy="11.5" r="0.8" fill="currentColor"/></svg>',
+            html: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5 9 3l6.5 5.5"/><path d="M4.5 7.5V15h9V7.5"/><path d="M7.5 15v-3.5h3V15"/></svg>',
             onClick: () => {
                 handleStationClick({ latlng: anchor }, 'normal');
             },
         },
-    ], { placement: 'above' });
+    ], { placement: 'above', showAnchorDot: true });
 }
 
 function getEndpointDepotPlacement(track, vertexIndex) {
@@ -13815,6 +13847,59 @@ map.on('moveend', refreshVisibleHeatmaps);
 // Disable default double-click zoom when drawing
 map.doubleClickZoom.disable();
 
+// Smoothly pans the map if the opened selection sheet (e.g. point catchment
+// stats card in the upper-left) would cover the clicked point or its "+" button.
+function panPointClearOfSelectionSheet(latlng, { extraRightPx = 62, marginPx = 22 } = {}) {
+    if (!latlng || !selectionSheet || selectionSheet.classList.contains('hidden')) return;
+    const sheetRect = selectionSheet.getBoundingClientRect();
+    if (sheetRect.width <= 0 || sheetRect.height <= 0) return;
+    const mapRect = map.getContainer().getBoundingClientRect();
+    let visibleRight = mapRect.right;
+    if (controlsDiv && !controlsDiv.classList.contains('collapsed') && window.innerWidth > 768) {
+        const panelRect = controlsDiv.getBoundingClientRect();
+        if (panelRect.left > mapRect.left && panelRect.left < visibleRight) {
+            visibleRight = panelRect.left;
+        }
+    }
+    const pt = map.latLngToContainerPoint(latlng);
+    const boxLeft = mapRect.left + pt.x - 14;
+    const boxRight = mapRect.left + pt.x + extraRightPx;
+    const boxTop = mapRect.top + pt.y - 24;
+    const boxBottom = mapRect.top + pt.y + 24;
+
+    const overlaps = boxRight > sheetRect.left - marginPx
+        && boxLeft < sheetRect.right + marginPx
+        && boxBottom > sheetRect.top - marginPx
+        && boxTop < sheetRect.bottom + marginPx;
+    if (!overlaps) return;
+
+    const candidates = [];
+    // Shift point to the right of the sheet (pan map left -> negative dx).
+    const needRight = (sheetRect.right + marginPx) - boxLeft;
+    if (needRight > 0 && boxRight + needRight <= visibleRight - 16) {
+        candidates.push({ dx: -needRight, dy: 0, dist: needRight });
+    }
+    // Shift point below the sheet (pan map up -> negative dy).
+    const needDown = (sheetRect.bottom + marginPx) - boxTop;
+    if (needDown > 0 && boxBottom + needDown <= mapRect.bottom - 24) {
+        candidates.push({ dx: 0, dy: -needDown, dist: needDown });
+    }
+    // Shift point above a bottom sheet (pan map down -> positive dy).
+    const needUp = boxBottom - (sheetRect.top - marginPx);
+    if (needUp > 0 && boxTop - needUp >= mapRect.top + 24) {
+        candidates.push({ dx: 0, dy: needUp, dist: needUp });
+    }
+    if (candidates.length === 0) {
+        // Fallback: move point to the right of the sheet even if viewport is tight.
+        if (needRight > 0) candidates.push({ dx: -needRight, dy: 0, dist: needRight });
+        else if (needDown > 0) candidates.push({ dx: 0, dy: -needDown, dist: needDown });
+    }
+    if (candidates.length === 0) return;
+    candidates.sort((a, b) => a.dist - b.dist);
+    const best = candidates[0];
+    map.panBy([best.dx, best.dy], { animate: true, duration: 0.25 });
+}
+
 // ─── Catchment Mode Handler ─────────────────────────────────────────────────
 async function renderCatchmentCheckerAt(latlng) {
     const walkMinutes = getCurrentWalkMinutes();
@@ -13835,6 +13920,7 @@ async function renderCatchmentCheckerAt(latlng) {
         selectObject('catchmentPoint', 'point', pointRef, latlng);
         if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
         showBareMapAddMenu(latlng);
+        requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
         setStatusMessage('Doseg isključen.');
         return;
     }
@@ -13843,6 +13929,7 @@ async function renderCatchmentCheckerAt(latlng) {
     selectObject('catchmentPoint', 'point', pointRef, latlng);
     if (terrainMapVisible && TERRAIN_MAP_API) void loadPointTerrainElevation(latlng, pointRef);
     showBareMapAddMenu(latlng);
+    requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
 
     if (catchmentMarker) map.removeLayer(catchmentMarker);
     catchmentMarker = L.marker(latlng, {
@@ -13877,6 +13964,7 @@ async function renderCatchmentCheckerAt(latlng) {
         pointRef.loading = false;
         if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
             renderSelectionSheet();
+            requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
         }
     } catch (err) {
         if (requestToken !== catchmentRequestToken) return;
@@ -13884,6 +13972,7 @@ async function renderCatchmentCheckerAt(latlng) {
         pointRef.loading = false;
         if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
             renderSelectionSheet();
+            requestAnimationFrame(() => panPointClearOfSelectionSheet(latlng));
         }
         setStatusMessage(err.message, true);
     } finally {
@@ -14013,6 +14102,7 @@ function createDraftVertexMarker(index) {
     marker.on('dragstart', () => {
         before = captureDraftState();
         draggingVertex = true;
+        removeDraftFinishMarker();
         if (snapMarker) { map.removeLayer(snapMarker); snapMarker = null; }
     });
     marker.on('drag', (e) => {
@@ -14074,6 +14164,50 @@ function resnapDraftStart() {
     }
 }
 
+function removeDraftFinishMarker() {
+    if (!draftFinishMarker) return;
+    map.removeLayer(draftFinishMarker);
+    draftFinishMarker = null;
+}
+
+function syncDraftFinishMarker() {
+    removeDraftFinishMarker();
+    if (currentMode !== 'drawLine' || currentLinePoints.length < 2 || draggingVertex) return;
+    const last = currentLinePoints[currentLinePoints.length - 1];
+    const container = document.createElement('div');
+    container.className = 'draft-finish-anchor';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'draft-finish-btn';
+    btn.dataset.draftAction = 'finish';
+    const label = I18N.t('workFinish');
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>';
+    btn.addEventListener('mouseenter', () => {
+        removeSnapMarker();
+        updateCurrentLinePreview();
+    });
+    btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        finishCurrentTrack();
+    });
+    container.appendChild(btn);
+    L.DomEvent.disableClickPropagation(container);
+    L.DomEvent.disableScrollPropagation(container);
+    draftFinishMarker = L.marker(last, {
+        icon: L.divIcon({
+            className: 'draft-finish-icon',
+            html: container,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+        }),
+        interactive: true,
+        keyboard: false,
+        zIndexOffset: 2100,
+    }).addTo(map);
+}
+
 function renderDraft() {
     currentLineVertexMarkers.forEach(marker => map.removeLayer(marker));
     currentLineVertexMarkers = [];
@@ -14087,6 +14221,7 @@ function renderDraft() {
         currentLinePoints.forEach((_, index) => currentLineVertexMarkers.push(createDraftVertexMarker(index)));
         updateCurrentLinePreview();
     }
+    syncDraftFinishMarker();
     syncMapActionButtons();
     refreshWorkBar();
 }
@@ -14160,6 +14295,7 @@ function handleLineClick(e) {
 }
 
 function cleanUpDrawingArtifacts() {
+    removeDraftFinishMarker();
     currentLineVertexMarkers.forEach(m => map.removeLayer(m));
     currentLineVertexMarkers = [];
     if (currentLineLayer) map.removeLayer(currentLineLayer);

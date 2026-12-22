@@ -416,7 +416,8 @@ test.describe('editing the network', () => {
     await expect(page.locator('.map-ctx-btn[data-ctx-action="add-station"]')).toBeVisible();
     await page.locator('.map-ctx-btn[data-ctx-action="add-node"]').click();
     expect((await plannerState(page)).tracks[0].nodes).toBe(4);
-    await expect(page.locator('.vertex-handle.is-selected')).toHaveCount(1);
+    await expect(page.locator('.vertex-handle.is-selected')).toHaveCount(0);
+    await expect(page.locator('.vertex-handle.vertex-handle-fresh')).toHaveCount(0);
   });
 
   test('a click selects a node; "Ukloni čvor" removes it', async ({ page }) => {

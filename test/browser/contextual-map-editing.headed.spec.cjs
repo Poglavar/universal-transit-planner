@@ -45,16 +45,19 @@ test.describe('contextual map-click editing', () => {
 
     expect(await page.evaluate(() => currentMode)).toBe('drawLine');
     expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
+    await expect(page.locator('.draft-finish-btn')).toHaveCount(0);
     await expect(page.locator('#mapActionPanel')).toBeVisible();
     await expect(sheet(page)).toBeHidden();
 
     await clickMap(page, 0.52, 0.52);
+    await expect(page.locator('.draft-finish-btn')).toBeVisible();
     await clickMap(page, 0.68, 0.48);
-    await expect(barButton(page, 'finish')).toBeEnabled();
-    await barButton(page, 'finish').click();
+    await expect(page.locator('.draft-finish-btn')).toBeVisible();
+    await page.locator('.draft-finish-btn').click();
 
     await expect.poll(async () => (await plannerState(page)).tracks.map(t => t.nodes)).toEqual([3]);
     expect(await page.evaluate(() => currentMode)).toBe('explore');
+    await expect(page.locator('.draft-finish-btn')).toHaveCount(0);
     await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
     await expect(page.locator('.vertex-handle.vertex-handle-direct')).toHaveCount(3);
   });
@@ -68,10 +71,17 @@ test.describe('contextual map-click editing', () => {
     const addStationBtn = page.locator('.map-ctx-btn[data-ctx-action="add-station"]');
     await expect(addNodeBtn).toBeVisible();
     await expect(addStationBtn).toBeVisible();
+    await expect(page.locator('.map-ctx-anchor-dot')).toBeVisible();
+    // Moving the mouse away keeps the clicked point marked while the popup stays open.
+    await page.mouse.move(20, 20);
+    await expect(page.locator('.map-ctx-anchor-dot')).toBeVisible();
 
     await addNodeBtn.click();
     await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(3);
     await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-anchor-dot')).toHaveCount(0);
+    await expect(page.locator('.vertex-handle.is-selected')).toHaveCount(0);
+    await expect(page.locator('.vertex-handle.vertex-handle-fresh')).toHaveCount(0);
 
     await clickRoute(page, 0, 0.3);
     await expect(addStationBtn).toBeVisible();
@@ -140,5 +150,38 @@ test.describe('contextual map-click editing', () => {
     await page.mouse.click(midAgain.x, midAgain.y);
     await page.locator('.map-ctx-btn[data-ctx-action="remove-node"]').click();
     await expect.poll(async () => (await plannerState(page)).tracks[0].nodes).toBe(2);
+  });
+
+  test('hovering near a track shows a snapped preview node, and moving away hides it', async ({ page }) => {
+    await drawRoute(page, [[0.34, 0.48], [0.68, 0.48]]);
+    const nearTrack = await page.evaluate(() => {
+      const track = project.tracks[0];
+      const rect = map.getContainer().getBoundingClientRect();
+      const a = map.latLngToContainerPoint(track.latlngs[0]);
+      const b = map.latLngToContainerPoint(track.latlngs[1]);
+      return { x: rect.left + (a.x + b.x) / 2, y: rect.top + (a.y + b.y) / 2 + 8 };
+    });
+
+    await page.mouse.move(nearTrack.x, nearTrack.y);
+    await expect(page.locator('.vertex-handle-preview')).toBeVisible();
+
+    await page.mouse.move(nearTrack.x, nearTrack.y + 80);
+    await expect(page.locator('.vertex-handle-preview')).toHaveCount(0);
+  });
+
+  test('clicking upper-left map pans the point and + button clear of the catchment dialog', async ({ page }) => {
+    await clickMap(page, 0.14, 0.18);
+    await expect(sheet(page)).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track"]')).toBeVisible();
+
+    await expect.poll(async () => page.evaluate(() => {
+      const sheetRect = document.getElementById('selectionSheet').getBoundingClientRect();
+      const btnRect = document.querySelector('.map-ctx-btn[data-ctx-action="start-track"]').getBoundingClientRect();
+      const overlaps = btnRect.right > sheetRect.left
+        && btnRect.left < sheetRect.right
+        && btnRect.bottom > sheetRect.top
+        && btnRect.top < sheetRect.bottom;
+      return overlaps;
+    })).toBe(false);
   });
 });

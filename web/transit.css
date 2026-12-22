@@ -2135,6 +2135,19 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
    track "Add node | Add station", node "Depot | Extend | Remove"). */
 .map-ctx-icon { background: transparent; border: 0; }
 .map-ctx-anchor { position: relative; }
+.map-ctx-anchor-dot {
+    position: absolute;
+    left: -6px;
+    top: -6px;
+    width: 12px;
+    height: 12px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2.5px solid #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25), 0 1px 4px rgba(15, 23, 42, 0.4);
+    pointer-events: none;
+}
 .map-ctx-pill {
     position: absolute;
     width: max-content;
@@ -2186,6 +2199,36 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 @media (pointer: coarse) {
     .map-ctx-btn { width: 42px; height: 42px; }
     .map-ctx-anchor.is-right .map-ctx-pill { top: -25px; }
+}
+/* Small floating check button next to the last placed draft node for quick finish. */
+.draft-finish-icon { background: transparent; border: 0; }
+.draft-finish-anchor { position: relative; }
+.draft-finish-btn {
+    position: absolute;
+    left: 14px;
+    top: -15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    background: #16a34a;
+    color: #ffffff;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    transition: background-color 0.12s ease, transform 0.12s ease;
+}
+.draft-finish-btn svg { display: block; pointer-events: none; }
+.draft-finish-btn:hover { background: #15803d; transform: scale(1.06); }
+@media (pointer: coarse) {
+    .draft-finish-btn { width: 38px; height: 38px; top: -19px; left: 16px; }
 }
 .sel-popup-btn-loader {
     display: inline-block;
@@ -2410,7 +2453,14 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     pointer-events: none;
     margin-top: -1px;
 }
-.vertex-handle-preview { opacity: 0.5; cursor: copy; }
+.vertex-handle-preview {
+    opacity: 0.78;
+    background: rgba(255, 255, 255, 0.94);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22), 0 1px 4px rgba(15, 23, 42, 0.35);
+    pointer-events: none;
+    cursor: copy;
+}
 /* A node that was just added stays oversized for a moment so it can be grabbed
    and dragged straight away — with a finger as much as with a mouse. */
 .vertex-handle.vertex-handle-fresh {
