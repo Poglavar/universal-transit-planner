@@ -344,18 +344,21 @@ test.describe('contextual map-click editing', () => {
     await expect(sheet(page)).toBeVisible();
     await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
 
-    // Clicking the track in Browse mode inspects it WITHOUT Node|Station popup or Ukloni.
+    // Clicking the track in Browse mode inspects it WITHOUT Node|Station or Ukloni,
+    // and shows the ephemeral non-binding "✎ Uredi" pill next to the cursor.
     await clickRoute(page, 0, 0.5);
     await expect(sheet(page)).toBeVisible();
-    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="add-node"]')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="unlock-edit"]')).toBeVisible();
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toHaveCount(0);
 
-    // Toggle Edit back ON via the pencil button: handles and Ukloni return.
-    await page.locator('#toggleMapActions').click();
+    // Clicking the ephemeral "✎ Uredi" pill unlocks editing directly.
+    await page.locator('.map-ctx-btn[data-ctx-action="unlock-edit"]').click();
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
     await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.vertex-handle')).toHaveCount(2);
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="add-node"]')).toBeVisible();
   });
 
   test('recalculating Doseg disables and spins only the Doseg section, keeping the rest of the side panel usable', async ({ page }) => {
@@ -513,19 +516,24 @@ test.describe('contextual map-click editing', () => {
     await expect(newLineBtn).toBeVisible();
     await newLineBtn.click();
 
-    // Add both reachable stations via the line-builder picker, then finish the line.
-    await expect(page.locator('.line-picker-btn').first()).toBeVisible();
-    await page.locator('.line-picker-btn').first().click();
-    await expect(page.locator('.line-picker-confirm-btn')).toBeVisible();
-    await page.locator('.line-picker-confirm-btn').click();
+    // Add both reachable stations and finish in 3 consecutive clicks at the SAME cursor spot,
+    // with the popup stacked vertically above all station tooltips.
+    const picker = page.locator('.line-picker-popup');
+    await expect(picker).toBeVisible();
+    expect(await picker.evaluate(el => Number(getComputedStyle(el).zIndex))).toBeGreaterThanOrEqual(1000);
+    await expect(picker.locator('button')).toHaveCount(3);
+    await expect(picker.locator('.line-picker-btn')).toContainText('Sljedeća:');
+    await expect(picker.locator('.line-picker-finish')).toBeDisabled();
 
-    await expect(page.locator('.line-picker-btn').first()).toBeVisible();
-    await page.locator('.line-picker-btn').first().click();
-    await expect(page.locator('.line-picker-confirm-btn')).toBeVisible();
-    await page.locator('.line-picker-confirm-btn').click();
-
-    await expect(page.locator('.line-picker-finish')).toBeVisible();
-    await page.locator('.line-picker-finish').click();
+    const firstBox = await picker.locator('.line-picker-btn').first().boundingBox();
+    const clickX = firstBox.x + firstBox.width / 2;
+    const clickY = firstBox.y + firstBox.height / 2;
+    await page.mouse.click(clickX, clickY); // adds station 1
+    await expect(picker.locator('.line-picker-finish')).toBeEnabled();
+    await page.mouse.click(clickX, clickY); // adds station 2 without moving cursor
+    await expect(picker.locator('.line-picker-btn')).toHaveCount(0);
+    await expect(picker.locator('.line-picker-finish')).toHaveClass(/is-primary-action/);
+    await page.mouse.click(clickX, clickY); // clicks Finish without moving cursor
 
     await expect.poll(async () => (await plannerState(page)).lines.length).toBe(1);
     expect(await page.evaluate(() => project.lines[0].stationIds.length)).toBe(3);

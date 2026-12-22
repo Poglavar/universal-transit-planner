@@ -1510,65 +1510,113 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
 /* Placement: above station (tip points down) or below station (tip points up) */
 .depot-popup-above { transform: translate(-50%, calc(-100% - 14px)); }
 .depot-popup-below { transform: translate(-50%, 14px); }
-/* Line building picker */
-.line-picker-icon { background: transparent; border: 0; }
+/* Line building picker — mounted directly on #map above all Leaflet panes
+   (markers 600, tooltips 650, popups 700) so station labels never cover it. */
 .line-picker-popup {
-    display: flex; flex-direction: column; gap: 4px;
-    padding: 6px 8px; border-radius: 6px;
-    background: rgba(255, 255, 255, 0.95);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.25);
-    font-size: 0.8rem; font-weight: 600;
-    transform: translate(-50%, 0);
-    min-width: min(180px, 90vw);
-    margin-top: 8px;
-    position: relative;
-}
-.line-picker-popup::before {
-    content: '';
     position: absolute;
-    top: -7px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 0; height: 0;
-    border-left: 7px solid transparent;
-    border-right: 7px solid transparent;
-    border-bottom: 7px solid rgba(255, 255, 255, 0.95);
-    filter: drop-shadow(0 -1px 1px rgba(0,0,0,0.1));
+    left: var(--picker-left, 50%);
+    top: var(--picker-top, 50%);
+    z-index: 1050;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.98);
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.28), 0 2px 6px rgba(15, 23, 42, 0.14);
+    backdrop-filter: blur(8px);
+    font-size: 0.85rem;
+    font-weight: 600;
+    min-width: min(210px, calc(100vw - 32px));
+    max-width: min(290px, calc(100vw - 32px));
+    box-sizing: border-box;
+    pointer-events: auto;
 }
 .line-picker-btn {
-    padding: 6px 10px; border-radius: 4px; border: 1px solid #cbd5e1;
-    background: #fff; color: #334155; cursor: pointer; text-align: left;
-    transition: background 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 36px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1.5px solid #16a34a;
+    background: #16a34a;
+    color: #fff;
+    cursor: pointer;
+    text-align: left;
+    font-weight: 700;
+    font-size: 0.85rem;
+    line-height: 1.25;
+    transition: background 0.14s, border-color 0.14s, transform 0.08s;
 }
-.line-picker-btn:hover { background: #e0f2fe; }
+.line-picker-btn:hover { background: #15803d; border-color: #15803d; }
+.line-picker-btn:active { transform: scale(0.99); }
+.line-picker-btn-prefix {
+    font-weight: 600;
+    opacity: 0.88;
+    white-space: nowrap;
+}
+.line-picker-btn-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.line-picker-btn.is-secondary-branch {
+    background: #f0fdf4;
+    color: #166534;
+    border-color: #86efac;
+}
+.line-picker-btn.is-secondary-branch:hover {
+    background: #dcfce7;
+    border-color: #16a34a;
+}
 .line-picker-finish {
-    padding: 6px 10px; border-radius: 4px; border: 2px solid #2563eb;
-    background: #fff; color: #2563eb; cursor: pointer; font-weight: 700;
-    transition: background 0.15s, color 0.15s; margin-top: 2px;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1.5px solid #2563eb;
+    background: #eff6ff;
+    color: #1d4ed8;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.84rem;
+    transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
-.line-picker-finish:hover { background: #2563eb; color: #fff; }
+.line-picker-finish:hover:not(:disabled) { background: #2563eb; color: #fff; }
+.line-picker-finish.is-primary-action {
+    background: #2563eb;
+    color: #fff;
+}
+.line-picker-finish.is-primary-action:hover:not(:disabled) {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+}
+.line-picker-finish:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    border-color: #cbd5e1;
+    background: #f8fafc;
+    color: #94a3b8;
+}
 .line-picker-cancel {
-    padding: 6px 10px; border-radius: 4px; border: 1px solid #cbd5e1;
-    background: #fff; color: #64748b; cursor: pointer; font-size: 0.8em;
-    transition: background 0.15s, color 0.15s;
+    width: 100%;
+    min-height: 32px;
+    padding: 5px 12px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #64748b;
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 600;
+    transition: background 0.14s, color 0.14s, border-color 0.14s;
 }
 .line-picker-cancel:hover { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
 .station-marker-candidate { box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.5), 0 0 6px rgba(0,0,0,0.5) !important; }
-.line-picker-confirm { align-items: center; }
-.line-picker-confirm-label { font-weight: 700; font-size: 0.9rem; color: #0f172a; margin-bottom: 2px; text-align: center; }
-.line-picker-confirm-actions { display: flex; gap: 6px; }
-.line-picker-confirm-btn {
-    padding: 6px 14px; border-radius: 4px; border: 2px solid #16a34a;
-    background: #16a34a; color: #fff; cursor: pointer; font-weight: 700;
-    transition: background 0.15s;
-}
-.line-picker-confirm-btn:hover { background: #15803d; border-color: #15803d; }
-.line-picker-cancel-btn {
-    padding: 6px 14px; border-radius: 4px; border: 1px solid #cbd5e1;
-    background: #fff; color: #334155; cursor: pointer;
-    transition: background 0.15s;
-}
-.line-picker-cancel-btn:hover { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+.station-marker-candidate.is-hovered { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.72), 0 0 10px rgba(0,0,0,0.55) !important; }
 /* Unified station name chips (both hover and line-building). High-contrast
    slate pill readable over any basemap, parcel overlay, or catchment fill. */
 .station-name-tooltip,
@@ -2137,7 +2185,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 }
 #map.edit-mode .leaflet-marker-pane > .vertex-handle:not(.vertex-handle-preview),
 #map.edit-mode .leaflet-marker-pane > .vertex-midpoint-handle,
-#map.edit-mode .leaflet-marker-pane > .map-ctx-icon {
+#map.edit-mode .leaflet-marker-pane > .map-ctx-icon,
+#map.edit-mode .leaflet-map-popup-overlay-pane-pane > .map-ctx-icon {
     pointer-events: auto;
 }
 /* Stations are draggable alongside route nodes in the same edit mode. */
@@ -2239,6 +2288,12 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     border: 1px solid rgba(15, 23, 42, 0.14);
     box-shadow: 0 4px 16px rgba(15, 23, 42, 0.22), 0 1px 3px rgba(15, 23, 42, 0.12);
     backdrop-filter: blur(8px);
+    opacity: 1;
+    transition: opacity 1.4s ease;
+}
+.map-ctx-anchor.is-fading .map-ctx-pill,
+.map-ctx-anchor.is-fading .map-ctx-anchor-dot {
+    opacity: 0;
 }
 .map-ctx-anchor.is-above .map-ctx-pill {
     left: 0;
@@ -2983,11 +3038,11 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .sel-popup-btn.sel-popup-btn-delete:hover:not(:disabled) { background: #fff; }
     .sel-popup-btn-add-line:hover { background: #16a34a !important; }
     .sel-depot-line-row:hover { background: transparent; }
-    .line-picker-btn:hover { background: #fff; }
-    .line-picker-finish:hover { background: #fff; color: #2563eb; }
+    .line-picker-btn:hover { background: #16a34a; }
+    .line-picker-btn.is-secondary-branch:hover { background: #f0fdf4; }
+    .line-picker-finish:hover:not(:disabled) { background: #eff6ff; color: #1d4ed8; }
+    .line-picker-finish.is-primary-action:hover:not(:disabled) { background: #2563eb; color: #fff; }
     .line-picker-cancel:hover { background: #fff; color: #64748b; border-color: #cbd5e1; }
-    .line-picker-confirm-btn:hover { background: #16a34a; border-color: #16a34a; }
-    .line-picker-cancel-btn:hover { background: #fff; border-color: #cbd5e1; color: #334155; }
     .transfer-popup-yes:hover { background: #007bff; color: white; }
     .transfer-popup-no:hover { background: #f8f9fa; color: #333; }
     .line-popup-add-train:hover { background: #16a34a !important; }

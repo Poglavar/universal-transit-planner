@@ -793,6 +793,9 @@ function shouldRebuildMotionProfileDuringDrag(track) {
 function syncTrackGeometryLayers(track) {
     if (track.layer) track.layer.setLatLngs(track.latlngs);
     if (track.hitLayer) track.hitLayer.setLatLngs(track.latlngs);
+    if (selectedObject?.type === 'track' && selectedObject.ref === track && typeof highlightTrackOnMap === 'function') {
+        highlightTrackOnMap(track);
+    }
     if (!shouldRebuildMotionProfileDuringDrag(track)) return;
     rebuildAffectedMotionProfiles(track);
     syncLineLayersForTrack(track);

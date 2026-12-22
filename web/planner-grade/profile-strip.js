@@ -42,6 +42,38 @@
     // Blue ⊕ cursor over the trasa line, where a single click inserts a node.
     const ADD_NODE_CURSOR = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='9' fill='rgba(37,99,235,0.18)' stroke='%232563eb' stroke-width='2'/><path d='M12 7v10M7 12h10' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/></svg>\") 12 12, copy";
 
+    function readChartPalette() {
+        const defaults = {
+            grid: 'rgba(0,0,0,0.08)',
+            axis: '#667',
+            label: '#333',
+            terrainFill: 'rgba(140, 150, 130, 0.28)',
+            terrainStroke: 'rgba(100, 110, 95, 0.9)',
+            tunnelRoof: 'rgba(38, 38, 43, 0.85)',
+            handleBg: '#fff',
+            chipBg: 'rgba(255,255,255,0.96)',
+            chipText: '#222',
+        };
+        const docEl = root.document?.documentElement;
+        if (!docEl || typeof root.getComputedStyle !== 'function') return defaults;
+        const styles = root.getComputedStyle(docEl);
+        const pick = (name, fallback) => {
+            const value = styles.getPropertyValue(name).trim();
+            return value || fallback;
+        };
+        return {
+            grid: pick('--chart-grid', defaults.grid),
+            axis: pick('--chart-axis', defaults.axis),
+            label: pick('--chart-label', defaults.label),
+            terrainFill: pick('--chart-terrain-fill', defaults.terrainFill),
+            terrainStroke: pick('--chart-terrain-stroke', defaults.terrainStroke),
+            tunnelRoof: pick('--chart-tunnel-roof', defaults.tunnelRoof),
+            handleBg: pick('--chart-handle-bg', defaults.handleBg),
+            chipBg: pick('--chart-chip-bg', defaults.chipBg),
+            chipText: pick('--chart-chip-text', defaults.chipText),
+        };
+    }
+
     // Snap aids: reasonable track heights above/below the terrain, from real
     // clearances — a road overpass needs ~4.5 m truck clearance + ~1.5 m deck
     // ≈ 6 m; an underpass/tunnel mirrors it; a tram slips under a structure at
@@ -717,11 +749,12 @@
             }
         }
 
+        const palette = readChartPalette();
         ctx.font = '10px system-ui, sans-serif';
 
         // Grid + ticks
-        ctx.strokeStyle = 'rgba(0,0,0,0.08)';
-        ctx.fillStyle = '#667';
+        ctx.strokeStyle = palette.grid;
+        ctx.fillStyle = palette.axis;
         ctx.lineWidth = 1;
         for (const tick of layout.yTicks) {
             ctx.beginPath();
@@ -793,8 +826,8 @@
         // Terrain (DGU): filled silhouette below the terrain line.
         const hasTerrain = scene.terrainSegments.some((seg) => seg.length >= 2);
         if (vis.terrain) {
-            ctx.fillStyle = 'rgba(140, 150, 130, 0.28)';
-            ctx.strokeStyle = 'rgba(100, 110, 95, 0.9)';
+            ctx.fillStyle = palette.terrainFill;
+            ctx.strokeStyle = palette.terrainStroke;
             for (const segment of scene.terrainSegments) {
                 if (segment.length < 2) continue;
                 ctx.beginPath();
@@ -963,7 +996,7 @@
             ctx.save();
             ctx.lineWidth = 1.5;
             ctx.setLineDash([4, 3]);
-            ctx.strokeStyle = 'rgba(38, 38, 43, 0.85)';
+            ctx.strokeStyle = palette.tunnelRoof;
             for (const line of roof.lines) {
                 if (line.length < 2) continue;
                 ctx.beginPath();
@@ -992,7 +1025,7 @@
                 { key: 'terrain', color: 'rgba(100, 110, 95, 0.95)', dash: [], width: 2, label: state.terrainLabel || 'terrain', present: hasTerrain },
                 { key: 'model', color: 'rgba(150, 90, 30, 0.9)', dash: [5, 4], width: 1.5, label: 'model', present: hasModel },
                 { key: 'foto', color: '#1f6fd0', dash: [], width: 2, label: 'trasa', present: true },
-                { key: 'tunnelRoof', color: 'rgba(38, 38, 43, 0.85)', dash: [4, 3], width: 1.5, label: 'krov tunela', present: !!scene.tunnelRoof?.present },
+                { key: 'tunnelRoof', color: palette.tunnelRoof, dash: [4, 3], width: 1.5, label: 'krov tunela', present: !!scene.tunnelRoof?.present },
                 { key: 'electrification', color: ELECTRIFICATION_STYLES.contact_line, dash: [], width: 2, label: 'elektrificirano', present: electrificationPresent },
                 { key: 'google', color: 'rgba(13, 148, 136, 0.95)', dash: [2, 3], width: 1.5, label: 'Google', present: hasPhotoGround },
                 { key: 'structures', color: '#6b4f9d', dash: [], width: 4, label: 'OSM objekti', present: scene.structureBands?.length > 0 },
@@ -1010,10 +1043,10 @@
                 ctx.globalAlpha = on ? 1 : 0.4;
                 ctx.strokeStyle = row.color; ctx.lineWidth = row.width; ctx.setLineDash(row.dash);
                 ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 16, ly); ctx.stroke(); ctx.setLineDash([]);
-                ctx.fillStyle = '#333'; ctx.fillText(row.label, lx + 20, ly);
+                ctx.fillStyle = palette.label; ctx.fillText(row.label, lx + 20, ly);
                 const tw = ctx.measureText(row.label).width;
                 if (!on) {
-                    ctx.strokeStyle = '#333'; ctx.lineWidth = 1;
+                    ctx.strokeStyle = palette.label; ctx.lineWidth = 1;
                     ctx.beginPath(); ctx.moveTo(lx + 20, ly); ctx.lineTo(lx + 20 + tw, ly); ctx.stroke();
                 }
                 ctx.globalAlpha = 1;
@@ -1452,9 +1485,9 @@
             if (bx < plot.x0) bx = plot.x0 + 2;
             by = Math.max(plot.y0 + 2, Math.min(plot.y0 + plot.h - chipH - 2, by));
             roundRect(ctx, bx, by, tw + padX * 2, chipH, 6);
-            ctx.fillStyle = 'rgba(255,255,255,0.96)'; ctx.fill();
+            ctx.fillStyle = palette.chipBg; ctx.fill();
             ctx.strokeStyle = chipColor; ctx.lineWidth = 2; ctx.stroke();
-            ctx.fillStyle = '#222';
+            ctx.fillStyle = palette.chipText;
             ctx.fillText(label, bx + padX, by + chipH / 2 + 0.5);
             if (steepest > maxPct + 1e-6) {
                 const warn = `prestrmo — najviše ${maxPct}%`;
@@ -1970,6 +2003,16 @@
             });
             observer.observe(container);
         }
+
+        // Redraw immediately when light/dark theme changes.
+        const onThemeChange = () => {
+            if (!container.isConnected) {
+                root.removeEventListener?.('utp:themechange', onThemeChange);
+                return;
+            }
+            redraw();
+        };
+        root.addEventListener?.('utp:themechange', onThemeChange);
 
         return {
             setMapCursor(dM) {

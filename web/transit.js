@@ -73,6 +73,11 @@ const REFERENCE_RAIL_PANE = 'reference-rail-pane';
 const referenceRailPane = map.createPane(REFERENCE_RAIL_PANE);
 referenceRailPane.style.zIndex = '395';
 referenceRailPane.style.pointerEvents = 'none';
+// Floating map context menus and station/depot popups sit above markerPane
+// (600), tooltipPane (650) and popupPane (700) so station labels never cover them.
+const MAP_POPUP_OVERLAY_PANE = 'map-popup-overlay-pane';
+const mapPopupOverlayPane = map.createPane(MAP_POPUP_OVERLAY_PANE);
+mapPopupOverlayPane.style.zIndex = '780';
 window.addEventListener('resize', () => map.invalidateSize());
 const STATION3D_SUSPEND_CLASS = 'station3d-suspend-map';
 
@@ -5274,6 +5279,7 @@ function showStationPicker(latlng) {
     removeStationPicker();
     const { iconSize, iconAnchor } = getIconPopupDimensions();
     stationPickerMarker = L.marker(latlng, {
+        pane: MAP_POPUP_OVERLAY_PANE,
         icon: L.divIcon({
             className: 'station-picker-popup',
             html: `<button class="station-picker-btn" data-station-type="normal" title="Normalna stanica">🏘️</button>`
@@ -5314,6 +5320,62 @@ function removeStationPicker() {
 // ─── Depot popup (map-based + button to add trains) ────────────────────────
 let depotPopupMarker = null;
 let depotLineHighlightLayer = null;
+let selectedTrackHighlightLayer = null;
+
+function highlightTrackOnMap(track) {
+    removeTrackHighlight();
+    if (!track || !Array.isArray(track.latlngs) || track.latlngs.length < 2) return;
+    const smoothLatLngs = typeof resampleLatLngsSmooth === 'function'
+        ? resampleLatLngsSmooth(track.latlngs, track.gauge)
+        : track.latlngs;
+    const style = getTrackStyle(track.gauge);
+    const glow = L.polyline(smoothLatLngs, {
+        pane: TRACK_LEVEL_PANE,
+        color: '#f59e0b',
+        weight: 16,
+        opacity: 0.45,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+    });
+    const halo = L.polyline(smoothLatLngs, {
+        pane: TRACK_LEVEL_PANE,
+        color: '#ffffff',
+        weight: 11,
+        opacity: 0.96,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+    });
+    const stroke = L.polyline(smoothLatLngs, {
+        pane: TRACK_LEVEL_PANE,
+        color: style.color,
+        weight: 6.5,
+        opacity: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+    });
+    selectedTrackHighlightLayer = L.layerGroup([glow, halo, stroke]).addTo(map);
+    // Soften sibling tracks when multiple tracks exist so the selected one pops immediately.
+    if ((project.tracks || []).length > 1) {
+        for (const other of project.tracks) {
+            if (other.id === track.id || !other.layer) continue;
+            other.layer.setStyle({ ...getTrackStyle(other.gauge), opacity: 0.38 });
+        }
+    }
+}
+
+function removeTrackHighlight() {
+    if (selectedTrackHighlightLayer) {
+        map.removeLayer(selectedTrackHighlightLayer);
+        selectedTrackHighlightLayer = null;
+    }
+    for (const track of project.tracks || []) {
+        if (!track.layer) continue;
+        track.layer.setStyle(getTrackStyle(track.gauge));
+    }
+}
 
 function highlightLineOnMap(line) {
     removeLineHighlight();
@@ -5383,6 +5445,7 @@ function showDepotPopup(station, placement) {
     removeDepotPopup();
     const side = placement || 'below';
     depotPopupMarker = L.marker(L.latLng(station.latlng[0], station.latlng[1]), {
+        pane: MAP_POPUP_OVERLAY_PANE,
         icon: L.divIcon({
             className: 'depot-popup-icon',
             html: buildDepotPopupHTML(station, side),
@@ -5432,9 +5495,12 @@ function showDepotPopup(station, placement) {
             // New line
             const newLineBtn = e.target.closest('.depot-popup-new-line');
             if (newLineBtn) {
+                const anchorClientPoint = Number.isFinite(e.clientX) && Number.isFinite(e.clientY)
+                    ? { x: e.clientX, y: e.clientY }
+                    : null;
                 removeDepotPopup();
                 deselectObject();
-                startLineBuildingMode(station);
+                startLineBuildingMode(station, { anchorClientPoint });
                 return;
             }
         });
@@ -5509,7 +5575,7 @@ function removeDepotPopup() {
 }
 
 // ─── Line Building Mode ─────────────────────────────────────────────────
-function startLineBuildingMode(depotStation) {
+function startLineBuildingMode(depotStation, { anchorClientPoint = null } = {}) {
     const lineNumber = allocateLineNumber();
     const lineColor = getLineColor(lineNumber);
     const line = {
@@ -5528,80 +5594,222 @@ function startLineBuildingMode(depotStation) {
     // Assign the depot to this line
     depotStation.lineId = line.id;
 
-    lineBuildingState = { line, depotStation, pickerMarker: null };
+    let anchorPoint = null;
+    if (anchorClientPoint) {
+        const mapRect = map.getContainer().getBoundingClientRect();
+        const relX = anchorClientPoint.x - mapRect.left;
+        const relY = anchorClientPoint.y - mapRect.top;
+        if (relX >= 0 && relX <= mapRect.width && relY >= 0 && relY <= mapRect.height) {
+            anchorPoint = { x: relX, y: relY };
+        }
+    }
+    if (!anchorPoint && depotStation.latlng) {
+        const pt = map.latLngToContainerPoint(depotStation.latlng);
+        anchorPoint = { x: pt.x, y: pt.y + 42 };
+    }
+
+    lineBuildingState = {
+        line,
+        depotStation,
+        pickerEl: null,
+        anchorPoint,
+        progressLayer: null,
+        branchPreviewLayer: null,
+        escapeHandler: null,
+    };
     project.lines.push(line);
 
-    setStatusMessage(`Gradite liniju ${lineNumber} — odaberite sljedeću stanicu.`);
+    const escapeHandler = (event) => {
+        if (event.key === 'Escape' && lineBuildingState) {
+            event.preventDefault();
+            cancelLineBuilding();
+        }
+    };
+    lineBuildingState.escapeHandler = escapeHandler;
+    document.addEventListener('keydown', escapeHandler);
+
+    setStatusMessage(ui(
+        `Building line ${lineNumber} — click Next station or Finish.`,
+        `Gradite liniju ${lineNumber} — kliknite sljedeću stanicu ili završite.`,
+    ));
     showNextStationPicker();
+}
+
+function updateLineBuildingProgressLayer() {
+    if (!lineBuildingState) return;
+    if (lineBuildingState.progressLayer) {
+        map.removeLayer(lineBuildingState.progressLayer);
+        lineBuildingState.progressLayer = null;
+    }
+    const { line } = lineBuildingState;
+    if ((line.stationIds || []).length < 2) return;
+    buildLineMotionProfileFromStations(line);
+    const latlngs = getLineProfileLatLngs(line);
+    if (!latlngs || latlngs.length < 2) return;
+    const halo = L.polyline(latlngs, {
+        pane: TRACK_LEVEL_PANE,
+        color: '#ffffff',
+        weight: 12,
+        opacity: 0.92,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+    });
+    const stroke = L.polyline(latlngs, {
+        pane: TRACK_LEVEL_PANE,
+        color: line.color || '#16a34a',
+        weight: 6,
+        opacity: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+    });
+    lineBuildingState.progressLayer = L.layerGroup([halo, stroke]).addTo(map);
+}
+
+function clearLineBuildingBranchPreview() {
+    if (lineBuildingState?.branchPreviewLayer) {
+        map.removeLayer(lineBuildingState.branchPreviewLayer);
+        lineBuildingState.branchPreviewLayer = null;
+    }
+    document.querySelectorAll('.station-marker-candidate.is-hovered').forEach(el => {
+        el.classList.remove('is-hovered');
+    });
+}
+
+function showLineBuildingBranchPreview(fromStation, candidateStation) {
+    clearLineBuildingBranchPreview();
+    if (!lineBuildingState || !fromStation?.latlng || !candidateStation?.latlng) return;
+    const markerEl = candidateStation.markerLayer?.getElement?.();
+    if (markerEl) markerEl.classList.add('is-hovered');
+    lineBuildingState.branchPreviewLayer = L.polyline(
+        [fromStation.latlng, candidateStation.latlng],
+        {
+            pane: TRACK_LEVEL_PANE,
+            color: '#16a34a',
+            weight: 5,
+            opacity: 0.85,
+            dashArray: '8, 7',
+            interactive: false,
+        },
+    ).addTo(map);
+}
+
+function positionLinePickerElement(popupEl) {
+    if (!popupEl || !lineBuildingState) return;
+    const mapEl = map.getContainer();
+    const mapW = mapEl.clientWidth || window.innerWidth;
+    const mapH = mapEl.clientHeight || window.innerHeight;
+    const controlsEl = document.getElementById('controls');
+    const sidebarRightInset = (controlsEl && !controlsEl.classList.contains('collapsed') && !mobileSidebarMedia.matches)
+        ? (controlsEl.getBoundingClientRect().width + 16)
+        : 12;
+    const popupW = popupEl.offsetWidth || 220;
+    const popupH = popupEl.offsetHeight || 120;
+    const firstBtn = popupEl.querySelector('.line-picker-btn') || popupEl.querySelector('.line-picker-finish');
+    const firstBtnCenterY = firstBtn
+        ? (firstBtn.offsetTop + firstBtn.offsetHeight / 2)
+        : (popupH / 2);
+    const anchor = lineBuildingState.anchorPoint || { x: mapW / 2, y: mapH / 2 };
+    const minLeft = 12;
+    const maxLeft = Math.max(minLeft, mapW - sidebarRightInset - popupW);
+    const minTop = 12;
+    const maxTop = Math.max(minTop, mapH - 12 - popupH);
+    const left = Math.round(Math.max(minLeft, Math.min(maxLeft, anchor.x - popupW / 2)));
+    const top = Math.round(Math.max(minTop, Math.min(maxTop, anchor.y - firstBtnCenterY)));
+    popupEl.style.setProperty('--picker-left', `${left}px`);
+    popupEl.style.setProperty('--picker-top', `${top}px`);
 }
 
 function showNextStationPicker() {
     if (!lineBuildingState) return;
     removeLineBuildingPicker();
+    clearCandidateHighlights();
 
-    const { line, depotStation } = lineBuildingState;
+    const { line } = lineBuildingState;
     const lastStationId = line.stationIds[line.stationIds.length - 1];
     const lastStation = _stationById.get(lastStationId);
     if (!lastStation) { finishLineBuilding(); return; }
 
     const candidates = findNextReachableStations(lastStation, line.stationIds);
+    const nextPrefix = ui('Next:', 'Sljedeća:');
+    const finishLabel = ui('Finish', 'Završi');
+    const cancelLabel = ui('Cancel', 'Odustani');
+    const canFinish = line.stationIds.length >= 2;
 
-    // Build picker popup — station names on buttons
+    // Vertical stack: next station(s) on top (so the cursor lands directly on
+    // the first next-station button across clicks), then Finish, then Cancel.
     let buttonsHTML = '';
-    for (const candidate of candidates) {
+    candidates.forEach((candidate, idx) => {
         const name = getStationDisplayName(candidate.station);
-        buttonsHTML += `<button class="line-picker-btn" data-station-id="${candidate.station.id}" data-via-tracks="${candidate.viaTrackIds.join(',')}">${escapeHtml(name)}</button>`;
+        const branchClass = idx > 0 ? ' is-secondary-branch' : '';
+        buttonsHTML += `<button type="button" class="line-picker-btn${branchClass}" data-station-id="${candidate.station.id}" data-via-tracks="${candidate.viaTrackIds.join(',')}"><span class="line-picker-btn-prefix">${escapeHtml(nextPrefix)}</span><span class="line-picker-btn-name">${escapeHtml(name)}</span></button>`;
+    });
+    const finishPrimaryClass = candidates.length === 0 && canFinish ? ' is-primary-action' : '';
+    const finishDisabledAttr = canFinish ? '' : ` disabled title="${escapeHtml(ui('Add at least one station first', 'Dodajte barem jednu stanicu'))}"`;
+    buttonsHTML += `<button type="button" class="line-picker-finish${finishPrimaryClass}"${finishDisabledAttr}>${escapeHtml(finishLabel)}</button>`;
+    buttonsHTML += `<button type="button" class="line-picker-cancel">${escapeHtml(cancelLabel)}</button>`;
+
+    const popupEl = document.createElement('div');
+    popupEl.className = 'line-picker-popup';
+    popupEl.setAttribute('role', 'menu');
+    popupEl.setAttribute('aria-label', ui(`Line ${line.number} builder`, `Izrada linije ${line.number}`));
+    popupEl.innerHTML = buttonsHTML;
+
+    L.DomEvent.disableClickPropagation(popupEl);
+    L.DomEvent.disableScrollPropagation(popupEl);
+    for (const evt of ['mousemove', 'mouseenter', 'mouseleave', 'mousedown', 'mouseup', 'mouseover', 'mouseout']) {
+        popupEl.addEventListener(evt, e => L.DomEvent.stopPropagation(e));
     }
-    buttonsHTML += `<button class="line-picker-finish">Završi liniju</button>`;
-    buttonsHTML += `<button class="line-picker-cancel">Prekini</button>`;
 
-    // Picker stays at depot until a station beyond depot is added, then follows last-added station
-    const pickerPosition = line.stationIds.length <= 1 ? depotStation.latlng : lastStation.latlng;
+    popupEl.addEventListener('mouseover', (e) => {
+        const stationBtn = e.target.closest('.line-picker-btn');
+        if (!stationBtn) return;
+        const stationId = Number(stationBtn.dataset.stationId);
+        const target = _stationById.get(stationId);
+        if (target) showLineBuildingBranchPreview(lastStation, target);
+    });
+    popupEl.addEventListener('mouseleave', () => {
+        clearLineBuildingBranchPreview();
+    });
 
-    const pickerMarker = L.marker(pickerPosition, {
-        icon: L.divIcon({
-            className: 'line-picker-icon',
-            html: `<div class="line-picker-popup">${buttonsHTML}</div>`,
-            iconSize: [0, 0],
-            iconAnchor: [0, -10],
-        }),
-        interactive: true,
-        zIndexOffset: 2500,
-    }).addTo(map);
+    popupEl.addEventListener('click', (e) => {
+        e.stopPropagation();
 
-    const el = pickerMarker.getElement();
-    if (el) {
-        // Capture all mouse events so they don't leak to map layers underneath
-        for (const evt of ['mousemove', 'mouseenter', 'mouseleave', 'mousedown', 'mouseup', 'mouseover', 'mouseout']) {
-            el.addEventListener(evt, e => L.DomEvent.stopPropagation(e));
+        const stationBtn = e.target.closest('.line-picker-btn');
+        if (stationBtn) {
+            // Keep the popup pinned at the cursor's click coordinates so
+            // subsequent clicks land straight on the next station without moving.
+            if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+                const mapRect = map.getContainer().getBoundingClientRect();
+                lineBuildingState.anchorPoint = {
+                    x: e.clientX - mapRect.left,
+                    y: e.clientY - mapRect.top,
+                };
+            }
+            const stationId = Number(stationBtn.dataset.stationId);
+            const viaTrackIds = stationBtn.dataset.viaTracks.split(',').map(Number);
+            addStationToLineBuilding(stationId, viaTrackIds);
+            return;
         }
 
-        el.addEventListener('click', (e) => {
-            e.stopPropagation();
+        const finishBtn = e.target.closest('.line-picker-finish');
+        if (finishBtn && !finishBtn.disabled) {
+            finishLineBuilding();
+            return;
+        }
 
-            const stationBtn = e.target.closest('.line-picker-btn');
-            if (stationBtn) {
-                const stationId = Number(stationBtn.dataset.stationId);
-                const viaTrackIds = stationBtn.dataset.viaTracks.split(',').map(Number);
-                previewStationCandidate(stationId, viaTrackIds);
-                return;
-            }
+        const cancelBtn = e.target.closest('.line-picker-cancel');
+        if (cancelBtn) {
+            cancelLineBuilding();
+            return;
+        }
+    });
 
-            const finishBtn = e.target.closest('.line-picker-finish');
-            if (finishBtn) {
-                finishLineBuilding();
-                return;
-            }
-
-            const cancelBtn = e.target.closest('.line-picker-cancel');
-            if (cancelBtn) {
-                cancelLineBuilding();
-                return;
-            }
-        });
-    }
-
-    lineBuildingState.pickerMarker = pickerMarker;
+    map.getContainer().appendChild(popupEl);
+    positionLinePickerElement(popupEl);
+    lineBuildingState.pickerEl = popupEl;
+    updateLineBuildingProgressLayer();
 
     // Show permanent tooltips on all stations and highlight candidates
     showLineBuildingStationLabels();
@@ -5612,90 +5820,6 @@ function showNextStationPicker() {
             if (el) el.classList.add('station-marker-candidate');
         }
     }
-}
-
-// Two-step station selection: fly to candidate, show confirm/cancel popup
-function previewStationCandidate(stationId, viaTrackIds) {
-    if (!lineBuildingState) return;
-    const station = _stationById.get(stationId);
-    if (!station) return;
-
-    const { line } = lineBuildingState;
-    const lastStationId = line.stationIds[line.stationIds.length - 1];
-    const lastStation = _stationById.get(lastStationId);
-
-    // Remove current picker
-    removeLineBuildingPicker();
-
-    // Highlight the candidate station
-    if (station.markerLayer) {
-        const el = station.markerLayer.getElement();
-        if (el) el.classList.add('station-marker-candidate');
-    }
-
-    // Fly to the candidate station
-    map.flyTo(station.latlng, Math.max(map.getZoom(), 15), { duration: 0.4 });
-
-    // Show confirm/cancel popup at the candidate station after fly completes
-    setTimeout(() => {
-        if (!lineBuildingState) return;
-        const name = getStationDisplayName(station);
-        const confirmHTML = `<div class="line-picker-popup line-picker-confirm">
-            <div class="line-picker-confirm-label">${escapeHtml(name)}</div>
-            <div class="line-picker-confirm-actions">
-                <button class="line-picker-confirm-btn">Dodaj</button>
-                <button class="line-picker-cancel-btn">Odustani</button>
-            </div>
-        </div>`;
-
-        const confirmMarker = L.marker(station.latlng, {
-            icon: L.divIcon({
-                className: 'line-picker-icon',
-                html: confirmHTML,
-                iconSize: [0, 0],
-                iconAnchor: [0, -10],
-            }),
-            interactive: true,
-            zIndexOffset: 2500,
-        }).addTo(map);
-
-        const el = confirmMarker.getElement();
-        if (el) {
-            for (const evt of ['mousemove', 'mouseenter', 'mouseleave', 'mousedown', 'mouseup', 'mouseover', 'mouseout']) {
-                el.addEventListener(evt, e => L.DomEvent.stopPropagation(e));
-            }
-            function cancelPreview() {
-                map.removeLayer(confirmMarker);
-                if (station.markerLayer) {
-                    const markerEl = station.markerLayer.getElement();
-                    if (markerEl) markerEl.classList.remove('station-marker-candidate');
-                }
-                if (lastStation) {
-                    map.flyTo(lastStation.latlng, map.getZoom(), { duration: 0.4 });
-                }
-                setTimeout(() => { if (lineBuildingState) showNextStationPicker(); }, 450);
-                document.removeEventListener('keydown', escapeHandler);
-            }
-
-            function escapeHandler(e) {
-                if (e.key === 'Escape') { e.preventDefault(); cancelPreview(); }
-            }
-            document.addEventListener('keydown', escapeHandler);
-
-            el.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (e.target.closest('.line-picker-confirm-btn')) {
-                    document.removeEventListener('keydown', escapeHandler);
-                    map.removeLayer(confirmMarker);
-                    addStationToLineBuilding(stationId, viaTrackIds);
-                } else if (e.target.closest('.line-picker-cancel-btn')) {
-                    cancelPreview();
-                }
-            });
-        }
-
-        lineBuildingState.pickerMarker = confirmMarker;
-    }, 450);
 }
 
 function stationTooltipOffset() {
@@ -5752,23 +5876,42 @@ function addStationToLineBuilding(stationId, viaTrackIds) {
     station.lineId = line.id;
 
     clearCandidateHighlights();
-    setStatusMessage(`Linija ${line.number}: ${line.stationIds.length} stanica. Odaberite sljedeću ili završite.`);
+    clearLineBuildingBranchPreview();
+    setStatusMessage(ui(
+        `Line ${line.number}: ${line.stationIds.length} stations. Click next or Finish.`,
+        `Linija ${line.number}: ${line.stationIds.length} stanica. Kliknite sljedeću ili završite.`,
+    ));
 
-    // Pan map to the newly added station so it's visible
-    if (station.latlng) {
-        map.panTo(station.latlng, { animate: true, duration: 0.3 });
+    // Gently pan only if the newly added station is outside the padded map frame
+    // while keeping the popup pinned under the user's cursor.
+    if (station.latlng && !map.getBounds().pad(-0.15).contains(station.latlng)) {
+        map.panTo(station.latlng, { animate: true, duration: 0.25 });
     }
 
     showNextStationPicker();
+}
+
+function cleanupLineBuildingOverlays() {
+    if (!lineBuildingState) return;
+    clearCandidateHighlights();
+    clearLineBuildingBranchPreview();
+    removeLineBuildingPicker();
+    if (lineBuildingState.progressLayer) {
+        map.removeLayer(lineBuildingState.progressLayer);
+        lineBuildingState.progressLayer = null;
+    }
+    if (lineBuildingState.escapeHandler) {
+        document.removeEventListener('keydown', lineBuildingState.escapeHandler);
+        lineBuildingState.escapeHandler = null;
+    }
+    hideLineBuildingStationLabels();
 }
 
 function finishLineBuilding() {
     if (!lineBuildingState) return;
     const { line } = lineBuildingState;
 
-    clearCandidateHighlights();
-    removeLineBuildingPicker();
-    hideLineBuildingStationLabels();
+    cleanupLineBuildingOverlays();
 
     if (line.stationIds.length < 2) {
         // Not enough stations: remove the line
@@ -5801,9 +5944,7 @@ function cancelLineBuilding() {
     if (!lineBuildingState) return;
     const { line } = lineBuildingState;
 
-    clearCandidateHighlights();
-    removeLineBuildingPicker();
-    hideLineBuildingStationLabels();
+    cleanupLineBuildingOverlays();
 
     // Remove the line and unassign stations
     for (const stId of line.stationIds) {
@@ -5820,9 +5961,9 @@ function cancelLineBuilding() {
 }
 
 function removeLineBuildingPicker() {
-    if (lineBuildingState?.pickerMarker) {
-        map.removeLayer(lineBuildingState.pickerMarker);
-        lineBuildingState.pickerMarker = null;
+    if (lineBuildingState?.pickerEl) {
+        lineBuildingState.pickerEl.remove();
+        lineBuildingState.pickerEl = null;
     }
 }
 
@@ -11813,6 +11954,7 @@ function deselectObject({ keepMode = false } = {}) {
 
     if (selectedObject.type === 'track') {
         const track = selectedObject.ref;
+        removeTrackHighlight();
         if (track.layer) {
             const pathEl = track.layer.getElement();
             if (pathEl) pathEl.style.pointerEvents = '';
@@ -11885,6 +12027,7 @@ function selectObject(type, id, ref, clickLatLng) {
     // Visual highlight on the map object
     if (type === 'track') {
         const track = ref;
+        highlightTrackOnMap(track);
         if (track.layer) {
             track.layer.setStyle({ ...getTrackStyle(track.gauge), weight: 8, opacity: 1 });
             track.layer.bringToFront();
@@ -11966,7 +12109,8 @@ function handleObjectClick(e, type, id, ref, pointerLatLng = null) {
             ? ref
             : (nearestTrackInScreenSpace(clickLatLng) || getTrackForLine(ref));
         if (targetTrack && projectLifecyclePolicy().canEdit) {
-            showTrackContextMenu(targetTrack, clickLatLng);
+            if (isEditingUnlocked()) showTrackContextMenu(targetTrack, clickLatLng);
+            else showTrackEditPrompt(targetTrack, clickLatLng);
         }
     }
 }
@@ -14170,13 +14314,28 @@ async function openPlannerStationIn3D(station) {
 
 // Contextual floating icon menus anchored directly above a map click (bare
 // map "+", track "Add node | Add station", node "Depot | Extend | Remove").
+let mapContextMenuFadeTimer = null;
+let mapContextMenuDismissTimer = null;
+
+function clearMapContextMenuTimers() {
+    if (mapContextMenuFadeTimer) {
+        clearTimeout(mapContextMenuFadeTimer);
+        mapContextMenuFadeTimer = null;
+    }
+    if (mapContextMenuDismissTimer) {
+        clearTimeout(mapContextMenuDismissTimer);
+        mapContextMenuDismissTimer = null;
+    }
+}
+
 function closeMapContextMenu() {
+    clearMapContextMenuTimers();
     if (!mapContextMenuMarker) return;
     map.removeLayer(mapContextMenuMarker);
     mapContextMenuMarker = null;
 }
 
-function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot = false } = {}) {
+function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot = false, autoDismissMs = 0 } = {}) {
     closeMapContextMenu();
     const usable = (items || []).filter(Boolean);
     if (usable.length === 0) return null;
@@ -14212,6 +14371,7 @@ function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot 
     L.DomEvent.disableClickPropagation(container);
     L.DomEvent.disableScrollPropagation(container);
     mapContextMenuMarker = L.marker(latlng, {
+        pane: MAP_POPUP_OVERLAY_PANE,
         icon: L.divIcon({
             className: 'map-ctx-icon',
             html: container,
@@ -14222,7 +14382,55 @@ function showMapContextMenu(latlng, items, { placement = 'above', showAnchorDot 
         keyboard: false,
         zIndexOffset: 2100,
     }).addTo(map);
+    if (autoDismissMs > 0) {
+        const fadeLeadMs = Math.min(1500, Math.floor(autoDismissMs * 0.2));
+        const armTimers = () => {
+            clearMapContextMenuTimers();
+            container.classList.remove('is-fading');
+            mapContextMenuFadeTimer = setTimeout(() => {
+                container.classList.add('is-fading');
+            }, Math.max(0, autoDismissMs - fadeLeadMs));
+            mapContextMenuDismissTimer = setTimeout(() => {
+                closeMapContextMenu();
+            }, autoDismissMs);
+        };
+        pill.addEventListener('mouseenter', () => {
+            clearMapContextMenuTimers();
+            container.classList.remove('is-fading');
+        });
+        pill.addEventListener('mouseleave', armTimers);
+        armTimers();
+    }
     return mapContextMenuMarker;
+}
+
+// Non-binding ephemeral "✎ Edit" pill right above a clicked track while viewing
+// a saved proposal (fades away after 10 s if ignored; hover pauses the fade).
+function showTrackEditPrompt(track, clickLatLng) {
+    if (!track || isEditingUnlocked() || !projectLifecyclePolicy().canEdit) return;
+    if (currentMode !== 'explore') return;
+    const snap = nearestPointOnTrack(track, clickLatLng.lat, clickLatLng.lng);
+    const anchor = snap ? L.latLng(snap.lat, snap.lon) : clickLatLng;
+    const label = ui('✎ Edit', '✎ Uredi');
+    const title = ui('Unlock editing on the map', 'Otključaj uređivanje na karti');
+    showMapContextMenu(anchor, [{
+        action: 'unlock-edit',
+        labeled: true,
+        primary: true,
+        title,
+        ariaLabel: title,
+        html: escapeHtml(label),
+        onClick: () => {
+            setEditUnlocked(true);
+            showTrackContextMenu(track, anchor);
+        },
+    }], { placement: 'above', showAnchorDot: true, autoDismissMs: 10000 });
+    requestPanClearOfSelectionSheet(anchor, {
+        extraLeftPx: 54,
+        extraRightPx: 54,
+        extraTopPx: 66,
+        extraBottomPx: 18,
+    });
 }
 
 function showBareMapAddMenu(latlng) {
@@ -14383,8 +14591,9 @@ map.on('click', function (e) {
         } else {
             selectObject('track', nearbyTrack.id, nearbyTrack, e.latlng);
         }
-        if (currentMode === 'explore' && isEditingUnlocked()) {
-            showTrackContextMenu(nearbyTrack, e.latlng);
+        if (currentMode === 'explore' && projectLifecyclePolicy().canEdit) {
+            if (isEditingUnlocked()) showTrackContextMenu(nearbyTrack, e.latlng);
+            else showTrackEditPrompt(nearbyTrack, e.latlng);
         }
         return;
     }

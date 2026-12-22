@@ -22,6 +22,7 @@
     minus:'M5 12h14', plus:'M5 12h14M12 5v14',
     train:'M6 17h12a2 2 0 0 0 2-2V6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2ZM4 10h16M8 14h.1M16 14h.1M8 17l-3 4m11-4 3 4M12 3v7',
     down:'m6 9 6 6 6-6',
+    gear:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-2.1a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z',
   };
   if(UI_LANGUAGE==='en') q('.share-popup-help').textContent='Capture the current map view for sharing in messages and on forums.';
   const lang = q('.language-switch');
@@ -47,9 +48,20 @@
   };
   const head = q('.sidebar-header');
   const nav = q('.sidebar-action-row');
-  nav.prepend(id('leaderboardNavLink'));
+  const helpBtn = id('openInfoModal');
+  const logBtn = id('openGameLog');
+  const settingsBtn = make('button', 'sidebar-secondary-btn b-settings-tab', icon(svg.gear));
+  settingsBtn.id = 'openSettingsPanel';
+  settingsBtn.type = 'button';
+  settingsBtn.setAttribute('aria-pressed', 'false');
+  settingsBtn.setAttribute('aria-controls', 'sidebarSettingsPanel');
+  const settingsLabel = ui('Settings', 'Postavke');
+  settingsBtn.setAttribute('aria-label', settingsLabel);
+  settingsBtn.title = settingsLabel;
+  // Three top-level sidebar tabs: Leaderboard, Activity log, Settings (gear, last).
+  nav.replaceChildren(id('leaderboardNavLink'), logBtn, settingsBtn);
   lang.prepend(lang.querySelector('[data-language=hr]'));
-  top.prepend(head, lang, sound);
+  top.prepend(head, sound);
   const list = id('linesList');
   const projectBox = id('projectSummary');
   const title = projectBox.querySelector('h3');
@@ -319,7 +331,65 @@
   actions.append(id('discardChanges'),id('shareProject'),id('saveProject'));
   const loadingCard = id('loading');
   main.append(loadingCard,projectCard,draw,pointStats,settingsHead);
-  root.append(top,nav,main,footer);
+
+  // Settings view inside the right sidebar (toggled by the ⚙ tab):
+  // holds the prominent Report-an-issue CTA (moved out of the Help modal),
+  // Help & guide, Language (HR/EN), and Theme (Auto / Light / Dark).
+  const settingsPanel = make('div', 'b-settings-panel');
+  settingsPanel.id = 'sidebarSettingsPanel';
+  settingsPanel.hidden = true;
+  const backBtn = make('button', 'b-settings-back', '← ' + ui('Back', 'Natrag'));
+  backBtn.type = 'button';
+
+  const actionsCard = make('section', 'b-settings-card');
+  const feedbackLink = id('plannerFeedback');
+  if (feedbackLink) {
+    feedbackLink.classList.add('b-settings-feedback');
+    actionsCard.append(feedbackLink);
+  }
+  helpBtn.className = 'b-settings-action';
+  helpBtn.textContent = ui('Help & guide', 'Pomoć i upute');
+  actionsCard.append(helpBtn);
+
+  const prefsCard = make('section', 'b-settings-card');
+  const prefsTitle = make('h4', 'b-settings-title', ui('Preferences', 'Postavke prikaza'));
+  const langRow = make('div', 'b-settings-row');
+  langRow.append(make('span', 'b-settings-row-label', ui('Language', 'Jezik')), lang);
+
+  const themeRow = make('div', 'b-settings-row');
+  const themeSwitch = make('div', 'theme-switch');
+  themeSwitch.id = 'themeSwitch';
+  themeSwitch.setAttribute('role', 'group');
+  themeSwitch.setAttribute('aria-label', ui('Theme', 'Tema'));
+  for (const [choice, enLabel, hrLabel] of [
+    ['auto', 'Auto', 'Auto'],
+    ['light', 'Light', 'Svijetla'],
+    ['dark', 'Dark', 'Tamna'],
+  ]) {
+    const btn = make('button', '', ui(enLabel, hrLabel));
+    btn.type = 'button';
+    btn.dataset.themeChoice = choice;
+    btn.addEventListener('click', () => {
+      window.__utpTheme?.setPreference(choice);
+    });
+    themeSwitch.append(btn);
+  }
+  themeRow.append(make('span', 'b-settings-row-label', ui('Theme', 'Tema')), themeSwitch);
+  prefsCard.append(prefsTitle, langRow, themeRow);
+
+  settingsPanel.append(backBtn, actionsCard, prefsCard);
+  window.__utpTheme?.syncControls();
+
+  function setSettingsOpen(open) {
+    const isOpen = Boolean(open);
+    settingsPanel.hidden = !isOpen;
+    main.hidden = isOpen;
+    settingsBtn.setAttribute('aria-pressed', String(isOpen));
+  }
+  settingsBtn.addEventListener('click', () => setSettingsOpen(settingsPanel.hidden));
+  backBtn.addEventListener('click', () => setSettingsOpen(false));
+
+  root.append(top,nav,main,settingsPanel,footer);
   q('.reference-toggle-group').remove();
   q('.compact-toggle-group').remove();
   const simTram=id('toggleTramStops'), simRail=id('toggleRailStations');
