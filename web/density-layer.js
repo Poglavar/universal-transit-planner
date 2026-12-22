@@ -686,8 +686,8 @@
         if (!(east > west && north > south)) {
             return { cols: 0, rows: 0, values: new Float32Array(0), levels: [], bounds };
         }
-        const padLng = (east - west) * 0.12;
-        const padLat = (north - south) * 0.12;
+        const padLng = (east - west) * 0.30;
+        const padLat = (north - south) * 0.30;
         const w = west - padLng;
         const e = east + padLng;
         const s = south - padLat;
@@ -852,6 +852,69 @@
         };
     }
 
+    // Exact Leaflet L.Renderer._updateTransform formula (transform-origin: 0 0).
+    // Keeps a padded Canvas layer locked pixel-for-pixel to base tiles on both
+    // continuous wheel/pinch zoom ('zoom') and animated zoom ('zoomanim').
+    function applyCanvasZoomTransform(L, map, canvas, paintedCenter, paintedZoom, padding, center, zoom) {
+        if (!canvas || !map || !paintedCenter || paintedZoom == null) return;
+        const scale = map.getZoomScale(zoom, paintedZoom);
+        const viewHalf = map.getSize().multiplyBy(0.5 + padding);
+        const currentCenterPoint = map.project(paintedCenter, zoom);
+        const topLeftOffset = viewHalf.multiplyBy(-scale)
+            .add(currentCenterPoint)
+            .subtract(map._getNewPixelOrigin(center, zoom));
+        if (L.Browser.any3d) {
+            L.DomUtil.setTransform(canvas, topLeftOffset, scale);
+        } else {
+            L.DomUtil.setPosition(canvas, topLeftOffset);
+        }
+    }
+
+    // Patch leaflet.heat's L.HeatLayer so it stays locked to base tiles during
+    // continuous zoom ('zoom' frames) and zoom-out animations, matching L.Renderer.
+    function patchHeatLayerZoomSync(L) {
+        if (!L?.HeatLayer || L.HeatLayer.__densityZoomSyncPatched) return;
+        L.HeatLayer.__densityZoomSyncPatched = true;
+        const origOnAdd = L.HeatLayer.prototype.onAdd;
+        const origOnRemove = L.HeatLayer.prototype.onRemove;
+        const origReset = L.HeatLayer.prototype._reset;
+        L.HeatLayer.include({
+            onAdd(map) {
+                origOnAdd.call(this, map);
+                if (this._canvas) this._canvas.style.transformOrigin = '0 0';
+                map.on('zoom', this._onContinuousZoom, this);
+                map.on('viewreset resize', this._reset, this);
+            },
+            onRemove(map) {
+                map.off('zoom', this._onContinuousZoom, this);
+                map.off('viewreset resize', this._reset, this);
+                origOnRemove.call(this, map);
+            },
+            _reset() {
+                if (!this._map || !this._canvas) return;
+                if (this._map._animatingZoom && this._paintedCenter) return;
+                this._canvas.style.transformOrigin = '0 0';
+                this._paintedCenter = this._map.getCenter();
+                this._paintedZoom = this._map.getZoom();
+                origReset.call(this);
+            },
+            _onContinuousZoom() {
+                applyCanvasZoomTransform(
+                    L, this._map, this._canvas,
+                    this._paintedCenter, this._paintedZoom, 0,
+                    this._map.getCenter(), this._map.getZoom(),
+                );
+            },
+            _animateZoom(e) {
+                applyCanvasZoomTransform(
+                    L, this._map, this._canvas,
+                    this._paintedCenter, this._paintedZoom, 0,
+                    e.center, e.zoom,
+                );
+            },
+        });
+    }
+
     // ─── Unified Leaflet Canvas Composite Layer ──────────────────────────────
     function createDensityCompositeLayer(L, options) {
         const DensityCompositeLayer = L.Layer.extend({
@@ -864,6 +927,10 @@
                 this._preparedAreas = prepareAreaFeatures(opts.areasGeoJson);
                 this._locale = opts.locale || 'en';
                 this._formatTooltip = opts.formatTooltip || null;
+                this._padding = 0.25;
+                this._pad = { x: 0, y: 0 };
+                this._paintedCenter = null;
+                this._paintedZoom = null;
                 this._hoveredAreaId = null;
                 this._dataVersion = 1;
                 this._areasVersion = 1;
@@ -876,6 +943,7 @@
             onAdd(map) {
                 this._map = map;
                 const canvas = L.DomUtil.create('canvas', 'leaflet-density-canvas leaflet-layer');
+                canvas.style.transformOrigin = '0 0';
                 if (map.options.zoomAnimation && L.Browser.any3d) {
                     L.DomUtil.addClass(canvas, 'leaflet-zoom-animated');
                 }
@@ -889,7 +957,8 @@
                 map.getContainer().appendChild(tooltip);
                 this._tooltip = tooltip;
 
-                map.on('moveend zoomend resize', this._reset, this);
+                map.on('moveend viewreset resize', this._reset, this);
+                map.on('zoom', this._onZoom, this);
                 map.on('mousemove', this._onMouseMove, this);
                 map.on('mouseout', this._onMouseOut, this);
                 if (map.options.zoomAnimation && L.Browser.any3d) {
@@ -899,7 +968,8 @@
             },
 
             onRemove(map) {
-                map.off('moveend zoomend resize', this._reset, this);
+                map.off('moveend viewreset resize', this._reset, this);
+                map.off('zoom', this._onZoom, this);
                 map.off('mousemove', this._onMouseMove, this);
                 map.off('mouseout', this._onMouseOut, this);
                 map.off('zoomanim', this._animateZoom, this);
@@ -1014,29 +1084,47 @@
                 this._tooltip.style.setProperty('--tip-y', `${Math.round(top)}px`);
             },
 
+            _onZoom() {
+                if (!this._map) return;
+                applyCanvasZoomTransform(
+                    L, this._map, this._canvas,
+                    this._paintedCenter, this._paintedZoom, this._padding,
+                    this._map.getCenter(), this._map.getZoom(),
+                );
+            },
+
             _animateZoom(e) {
-                if (!this._canvas || !this._map) return;
-                const scale = this._map.getZoomScale(e.zoom);
-                const offset = this._map._getCenterOffset(e.center)._multiplyBy(-scale)._add(this._map._getMapPanePos());
-                L.DomUtil.setTransform(this._canvas, offset, scale);
+                applyCanvasZoomTransform(
+                    L, this._map, this._canvas,
+                    this._paintedCenter, this._paintedZoom, this._padding,
+                    e.center, e.zoom,
+                );
             },
 
             _reset() {
                 if (!this._map || !this._canvas) return;
+                if (this._map._animatingZoom && this._paintedCenter) return;
                 const size = this._map.getSize();
                 const dpr = Math.min(window.devicePixelRatio || 1, 2);
-                const topLeft = this._map.containerPointToLayerPoint([0, 0]);
+                const padX = Math.round(size.x * this._padding);
+                const padY = Math.round(size.y * this._padding);
+                const canvasW = size.x + padX * 2;
+                const canvasH = size.y + padY * 2;
+                const topLeft = this._map.containerPointToLayerPoint([-padX, -padY]).round();
+                this._paintedCenter = this._map.getCenter();
+                this._paintedZoom = this._map.getZoom();
                 L.DomUtil.setPosition(this._canvas, topLeft);
-                this._canvas.style.width = `${size.x}px`;
-                this._canvas.style.height = `${size.y}px`;
-                const w = Math.max(1, Math.round(size.x * dpr));
-                const h = Math.max(1, Math.round(size.y * dpr));
+                this._canvas.style.width = `${canvasW}px`;
+                this._canvas.style.height = `${canvasH}px`;
+                const w = Math.max(1, Math.round(canvasW * dpr));
+                const h = Math.max(1, Math.round(canvasH * dpr));
                 if (this._canvas.width !== w || this._canvas.height !== h) {
                     this._canvas.width = w;
                     this._canvas.height = h;
                 }
                 this._dpr = dpr;
                 this._size = size;
+                this._pad = { x: padX, y: padY };
                 this._draw();
             },
 
@@ -1053,8 +1141,10 @@
                 if (!ctx) return;
                 const dpr = this._dpr || 1;
                 const { x: width, y: height } = this._size || this._map.getSize();
-                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                ctx.clearRect(0, 0, width, height);
+                const padX = this._pad?.x || 0;
+                const padY = this._pad?.y || 0;
+                ctx.setTransform(dpr, 0, 0, dpr, padX * dpr, padY * dpr);
+                ctx.clearRect(-padX, -padY, width + padX * 2, height + padY * 2);
 
                 const { res, job } = this._activePoints();
                 if (!res.length && !job.length) return;
@@ -1105,7 +1195,9 @@
                     for (let i = 0; i < agg.cells.length; i += 1) {
                         const cell = agg.cells[i];
                         const centerPt = map.latLngToContainerPoint([cell.lat, cell.lng]);
-                        if (centerPt.x < -80 || centerPt.x > width + 80 || centerPt.y < -80 || centerPt.y > height + 80) {
+                        const marginX = (this._pad?.x || 0) + 80;
+                        const marginY = (this._pad?.y || 0) + 80;
+                        if (centerPt.x < -marginX || centerPt.x > width + marginX || centerPt.y < -marginY || centerPt.y > height + marginY) {
                             continue;
                         }
                         const pts = new Array(6);
@@ -1164,10 +1256,12 @@
                 ctx.lineWidth = 0.75;
                 ctx.strokeStyle = palettes.residents.hexStroke;
 
+                const marginX = (this._pad?.x || 0) + 80;
+                const marginY = (this._pad?.y || 0) + 80;
                 for (let i = 0; i < cells.length; i += 1) {
                     const cell = cells[i];
                     const centerPt = map.latLngToContainerPoint([cell.lat, cell.lng]);
-                    if (centerPt.x < -80 || centerPt.x > width + 80 || centerPt.y < -80 || centerPt.y > height + 80) {
+                    if (centerPt.x < -marginX || centerPt.x > width + marginX || centerPt.y < -marginY || centerPt.y > height + marginY) {
                         continue;
                     }
                     const pts = new Array(6);
@@ -1216,11 +1310,13 @@
                     }
                     const { bubbles } = this._cachedData;
                     const fillAlpha = isBuildingZoom ? 0.34 : 0.64;
+                    const padX = this._pad?.x || 0;
+                    const padY = this._pad?.y || 0;
                     for (let i = 0; i < bubbles.length; i += 1) {
                         const b = bubbles[i];
                         const pt = map.latLngToContainerPoint([b.lat, b.lng]);
                         const r = b.radiusPx;
-                        if (pt.x + r < 0 || pt.x - r > width || pt.y + r < 0 || pt.y - r > height) continue;
+                        if (pt.x + r < -padX || pt.x - r > width + padX || pt.y + r < -padY || pt.y - r > height + padY) continue;
 
                         if (b.jobSum <= 0 || b.resSum <= 0) {
                             const pal = b.jobSum > 0 ? palettes.jobs : palettes.residents;
@@ -1273,11 +1369,13 @@
                 const { bubbles } = this._cachedData;
                 const pal = palettes[field];
                 ctx.lineWidth = 0.9;
+                const padX = this._pad?.x || 0;
+                const padY = this._pad?.y || 0;
                 for (let i = 0; i < bubbles.length; i += 1) {
                     const b = bubbles[i];
                     const pt = map.latLngToContainerPoint([b.lat, b.lng]);
                     const r = b.radiusPx;
-                    if (pt.x + r < 0 || pt.x - r > width || pt.y + r < 0 || pt.y - r > height) continue;
+                    if (pt.x + r < -padX || pt.x - r > width + padX || pt.y + r < -padY || pt.y - r > height + padY) continue;
                     ctx.beginPath();
                     ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
                     ctx.globalAlpha = isBuildingZoom ? 0.3 : 0.48;
@@ -1301,11 +1399,13 @@
                 const r = zoom >= 16 ? 2.4 : zoom >= 14 ? 2.0 : 1.65;
                 const alpha = zoom >= BUILDING_LABELS_MIN_ZOOM ? 0.68 : 0.88;
 
+                const padX = (this._pad?.x || 0) + 6;
+                const padY = (this._pad?.y || 0) + 6;
                 ctx.globalAlpha = alpha;
                 for (let i = 0; i < dots.length; i += 1) {
                     const d = dots[i];
                     const pt = map.latLngToContainerPoint([d.lat, d.lng]);
-                    if (pt.x < -6 || pt.x > width + 6 || pt.y < -6 || pt.y > height + 6) continue;
+                    if (pt.x < -padX || pt.x > width + padX || pt.y < -padY || pt.y > height + padY) continue;
                     ctx.beginPath();
                     ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
                     ctx.fillStyle = d.field === 'jobs' ? palettes.jobs.dotColor : palettes.residents.dotColor;
@@ -1422,13 +1522,15 @@
                 const dLat = (paddedBounds.north - paddedBounds.south) / rows;
                 ctx.fillStyle = strokeColor;
                 const bandAlpha = isBuildingZoom ? 0.035 : 0.07;
+                const padX = (this._pad?.x || 0) + 20;
+                const padY = (this._pad?.y || 0) + 20;
                 for (let y = 0; y < rows; y += 1) {
                     const latTop = paddedBounds.north - y * dLat;
                     const latBot = paddedBounds.north - (y + 1) * dLat;
                     const y0 = map.latLngToContainerPoint([latTop, paddedBounds.west]).y;
                     const y1 = map.latLngToContainerPoint([latBot, paddedBounds.west]).y;
                     const cellH = Math.ceil(Math.abs(y1 - y0)) + 1;
-                    if (y1 < -20 || y0 > height + 20) continue;
+                    if (y1 < -padY || y0 > height + padY) continue;
                     for (let x = 0; x < cols; x += 1) {
                         const v = values[y * cols + x];
                         if (v < thresholds[0]) continue;
@@ -1440,7 +1542,7 @@
                         const lngR = paddedBounds.west + (x + 1) * dLng;
                         const x0 = map.latLngToContainerPoint([latTop, lngL]).x;
                         const x1 = map.latLngToContainerPoint([latTop, lngR]).x;
-                        if (x1 < -20 || x0 > width + 20) continue;
+                        if (x1 < -padX || x0 > width + padX) continue;
                         ctx.globalAlpha = band * bandAlpha;
                         ctx.fillRect(x0, y0, Math.ceil(x1 - x0) + 1, cellH);
                     }
@@ -1599,6 +1701,8 @@
         computeDensityContours,
         aggregateBuildingLabels,
         formatCompactCount,
+        applyCanvasZoomTransform,
+        patchHeatLayerZoomSync,
         createDensityCompositeLayer,
     });
 });

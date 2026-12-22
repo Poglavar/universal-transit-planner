@@ -170,3 +170,50 @@ test('densityClassIndex and formatCompactCount stay consistent', () => {
     assert.equal(density.formatCompactCount(12400, 'en'), '12k');
     assert.equal(density.formatCompactCount(0, 'en'), '');
 });
+
+test('applyCanvasZoomTransform locks painted ground point to exact layer pixel across zoom-out, zoom-in, and pan', () => {
+    const pt = (x, y) => ({
+        x,
+        y,
+        multiplyBy(k) { return pt(this.x * k, this.y * k); },
+        add(o) { return pt(this.x + o.x, this.y + o.y); },
+        subtract(o) { return pt(this.x - o.x, this.y - o.y); },
+    });
+    const size = pt(1000, 800);
+    const panePos = pt(320, -140);
+    const project = (latLng, zoom) => {
+        const s = 256 * (2 ** zoom);
+        return pt(latLng.lng * s, latLng.lat * s);
+    };
+    const fakeMap = {
+        getSize: () => size,
+        getZoomScale: (toZoom, fromZoom) => 2 ** (toZoom - fromZoom),
+        project,
+        _getNewPixelOrigin: (center, zoom) => {
+            const p = project(center, zoom);
+            return pt(Math.round(p.x - size.x / 2 + panePos.x), Math.round(p.y - size.y / 2 + panePos.y));
+        },
+    };
+    let applied = null;
+    const fakeL = {
+        Browser: { any3d: true },
+        DomUtil: {
+            setTransform: (_el, offset, scale) => { applied = { offset, scale }; },
+        },
+    };
+
+    const paintedCenter = { lat: 0.4, lng: 0.25 };
+    const paintedZoom = 14;
+    const padding = 0.25;
+    for (const [nextZoom, nextCenter] of [
+        [12.3, { lat: 0.402, lng: 0.255 }], // zoom out off-center
+        [16.2, { lat: 0.399, lng: 0.248 }], // zoom in off-center
+    ]) {
+        density.applyCanvasZoomTransform(fakeL, fakeMap, {}, paintedCenter, paintedZoom, padding, nextCenter, nextZoom);
+        const expectedLayerPt = project(paintedCenter, nextZoom).subtract(fakeMap._getNewPixelOrigin(nextCenter, nextZoom));
+        const canvasCenterX = applied.offset.x + applied.scale * size.x * (0.5 + padding);
+        const canvasCenterY = applied.offset.y + applied.scale * size.y * (0.5 + padding);
+        assert.ok(Math.abs(canvasCenterX - expectedLayerPt.x) < 1e-6);
+        assert.ok(Math.abs(canvasCenterY - expectedLayerPt.y) < 1e-6);
+    }
+});

@@ -22,7 +22,7 @@ const DEFAULT_MAP_ZOOM = Number.isFinite(Number(CITY_CONFIG.zoom)) ? Number(CITY
 // switch-steering hotkeys silently no-op — opening DevTools blurred
 // the map, which removed Leaflet's listener and "fixed" them. Mouse
 // drag still pans, so this just removes a redundant input path.
-const map = L.map('map', { zoomControl: false, keyboard: false })
+const map = L.map('map', { zoomControl: false, keyboard: false, zoomSnap: 0 })
     .setView(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
 if (CAPABILITIES.terrain && CITY_CONFIG.providerLabels?.terrainAttribution) {
     map.attributionControl.addAttribution(CITY_CONFIG.providerLabels.terrainAttribution);
@@ -596,9 +596,10 @@ const controlsScrim = document.getElementById('controlsScrim');
 const lineControlsDiv = document.getElementById('lineControls');
 const walkTimeOptions = Array.from(document.querySelectorAll('input[name="walkTime"]'));
 const DENSITY_LAYER_API = window.__densityLayer || null;
+if (DENSITY_LAYER_API?.patchHeatLayerZoomSync) DENSITY_LAYER_API.patchHeatLayerZoomSync(L);
 const heatmaps = {
-    residents: { input:document.getElementById('togglePopulationHeatmap'), enabled:false, layer:null, layerMode:null, points:[], request:null, count:0 },
-    jobs: { input:document.getElementById('toggleJobsHeatmap'), enabled:false, layer:null, layerMode:null, points:[], request:null, count:0 }
+    residents: { input:document.getElementById('togglePopulationHeatmap'), enabled:false, layer:null, layerMode:null, points:[], fetchedBounds:null, request:null, count:0 },
+    jobs: { input:document.getElementById('toggleJobsHeatmap'), enabled:false, layer:null, layerMode:null, points:[], fetchedBounds:null, request:null, count:0 }
 };
 const densityModeControl = document.getElementById('densityModeControl');
 const densityModeLegend = document.getElementById('densityModeLegend');
@@ -9398,6 +9399,7 @@ function clearHeatmapLayer(field, { syncUrl = true } = {}) {
     state.layer = null;
     state.layerMode = null;
     state.points = [];
+    state.fetchedBounds = null;
     state.count = 0;
     syncDensityLayers();
     updateHeatmapButtons();
@@ -9411,14 +9413,15 @@ async function loadHeatmap(field) {
     const controller = new AbortController();
     state.request = controller;
     updateHeatmapButtons();
-    const bounds = map.getBounds();
-    const bbox = [bounds.getWest(),bounds.getSouth(),bounds.getEast(),bounds.getNorth()].join(',');
+    const paddedBounds = map.getBounds().pad(0.25);
+    const bbox = [paddedBounds.getWest(), paddedBounds.getSouth(), paddedBounds.getEast(), paddedBounds.getNorth()].join(',');
     try {
         const response = await fetch(BUILDINGS_HEATMAP_URL+'?bbox='+bbox+'&field='+field, {signal:controller.signal});
         if (!response.ok) throw new Error('HTTP '+response.status);
         const points = await response.json();
         if (state.request !== controller || !state.enabled) return;
         state.points = Array.isArray(points) ? points : [];
+        state.fetchedBounds = paddedBounds;
         state.count = state.points.length;
         syncDensityLayers();
     } catch (error) {
@@ -9443,14 +9446,19 @@ function toggleHeatmap(field) {
 }
 
 function refreshVisibleHeatmaps() {
+    const viewBounds = map.getBounds();
+    const needed = [];
     for (const [field, state] of Object.entries(heatmaps)) {
         if (!state.enabled) continue;
+        if (state.fetchedBounds && state.fetchedBounds.contains(viewBounds)) continue;
         state.request?.abort();
         state.request = null;
+        needed.push(field);
     }
     clearTimeout(heatmapRefreshTimer);
+    if (!needed.length) return;
     heatmapRefreshTimer = setTimeout(() => {
-        for (const field of Object.keys(heatmaps)) {
+        for (const field of needed) {
             if (heatmaps[field].enabled && !heatmaps[field].request) loadHeatmap(field);
         }
     }, 140);
