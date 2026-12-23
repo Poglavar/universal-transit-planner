@@ -34,11 +34,3 @@ test('provider attribution rejects unsafe links and empty records', async () => 
         ['Provider'],
     );
 });
-
-test('provider attribution produces a labelled list for the help dialog', async () => {
-    const api = await attributionApi();
-    const rendered = api.section([{ name: 'Provider' }], 'Sources & licences');
-    assert.match(rendered, /data-provider-attributions/);
-    assert.match(rendered, /Sources &amp; licences/);
-    assert.match(rendered, /<li>Provider<\/li>/);
-});

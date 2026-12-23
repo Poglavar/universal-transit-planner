@@ -3453,41 +3453,46 @@ body.objects-panel-open.sidebar-open .elevation-dock {
    clicked whenever a track was selected. The corner now rides on top of the
    strip, so the scale and the legend are readable in every state. */
 .leaflet-bottom.leaflet-left {
+    --map-mark-ink: #1f2937;
+    --map-mark-halo: rgba(255, 255, 255, 0.95);
     display: flex;
     flex-direction: row;
     align-items: flex-end;
-    gap: 8px;
-    margin-bottom: var(--elevation-dock-height, 0px);
+    gap: 14px;
+    margin-left: calc(16px + env(safe-area-inset-left, 0px));
+    margin-bottom: calc(16px + max(var(--elevation-dock-height, 0px), env(safe-area-inset-bottom, 0px)));
     transition: margin-bottom 0.15s ease;
 }
 .leaflet-bottom.leaflet-left .leaflet-control {
     float: none;
     clear: none;
+    margin: 0;
 }
-.leaflet-control-scale {
-    margin: 0 0 10px 0 !important;
-}
-.leaflet-control-scale-line {
-    /* Transparent, so the bar reads as part of the map rather than a card laid
-       on it. A plate was doing the legibility work, so the mark has to do it
-       itself now: a white halo on the glyphs and a white outer edge on the
-       bracket, which keep both readable over dark tiles, forest green and the
-       route's own colours without hiding any of them. */
-    background: none;
-    border: 2px solid #374151;
-    border-top: none;
-    border-radius: 0 0 3px 3px;
-    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
-    color: #1f2937;
-    font-size: 0.72rem;
-    font-weight: 700;
+/* Scale and map credit are marks on the map, not cards laid on it: no plate, no
+   frame. A halo in the opposite tone keeps them readable over any tile. */
+.leaflet-bottom.leaflet-left :is(.leaflet-control-scale-line, .leaflet-control-attribution) {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    color: var(--map-mark-ink);
+    font-size: 11px;
     line-height: 1.2;
-    padding: 1px 6px 2px;
-    text-shadow:
-        -1px -1px 0 rgba(255, 255, 255, 0.9), 1px -1px 0 rgba(255, 255, 255, 0.9),
-        -1px 1px 0 rgba(255, 255, 255, 0.9), 1px 1px 0 rgba(255, 255, 255, 0.9),
-        0 0 3px rgba(255, 255, 255, 0.95);
+    text-shadow: 0 0 2px var(--map-mark-halo), 0 0 2px var(--map-mark-halo), 0 0 4px var(--map-mark-halo);
 }
+/* A ruler: one line with short end ticks, the length centred above it. */
+.leaflet-bottom.leaflet-left .leaflet-control-scale-line {
+    padding-bottom: 8px;
+    background:
+        linear-gradient(var(--map-mark-ink), var(--map-mark-ink)) left bottom / 2px 7px,
+        linear-gradient(var(--map-mark-ink), var(--map-mark-ink)) right bottom / 2px 7px,
+        linear-gradient(var(--map-mark-ink), var(--map-mark-ink)) left bottom / 100% 2px;
+    background-repeat: no-repeat;
+    filter: drop-shadow(0 0 1px var(--map-mark-halo));
+    font-weight: 700;
+    text-align: center;
+}
+.leaflet-bottom.leaflet-left .leaflet-control-attribution { background: none; }
+.leaflet-bottom.leaflet-left .leaflet-control-attribution a { color: inherit; }
 
 /* --- embedded 3D relief preview (relief-preview.js) ----------------------- */
 /* A docked companion window, NOT a modal: no backdrop, map and stripe stay

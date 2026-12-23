@@ -75,13 +75,4 @@
             feedback.href = branding.feedback.cabForm;
         }
     }
-
-    const infoContent = document.querySelector('#infoModal .info-modal-content');
-    const attributionSection = window.__transitProviderAttribution?.section(
-        city.attributions,
-        i18n?.currentLanguage === 'hr' ? 'Izvori i licence' : 'Sources and licences',
-    );
-    if (infoContent && attributionSection && !infoContent.querySelector('[data-provider-attributions]')) {
-        infoContent.insertAdjacentHTML('beforeend', attributionSection);
-    }
 })();

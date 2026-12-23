@@ -88,6 +88,25 @@ test('legend lives in Map symbols accordion and switches Structure, Grade, and f
   await expect(key).toBeHidden();
 });
 
+test('map keeps only the basemap credit beside the scale; the gear panel lists version and every source', async ({ page }) => {
+  await openPlanner(page);
+  const credit = page.locator('.leaflet-control-attribution');
+  await expect(credit).toHaveText('© OpenStreetMap contributors');
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [scale, text] = await Promise.all([page.locator('.leaflet-control-scale').boundingBox(), credit.boundingBox()]);
+    expect(scale.x).toBeGreaterThanOrEqual(12);
+    expect(text.x).toBeGreaterThan(scale.x + scale.width);
+    expect(text.x + text.width).toBeLessThanOrEqual(width);
+  }
+  await page.locator('#openSettingsPanel').click();
+  const about = page.locator('#settingsAbout');
+  await expect(about.locator('.b-settings-value')).toHaveText(/^\d+\.\d+\.\d+ · .*20\d\d/);
+  await expect(about).toContainText('OpenStreetMap');
+  await expect(about).toContainText('Državna geodetska uprava');
+  await expect(about).toContainText('Leaflet');
+});
+
 test('Croatian station details fetch parcels on inspection and change units locally', async ({ page }) => {
   let calls = 0;
   page.on('request', request => {

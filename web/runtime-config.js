@@ -66,6 +66,8 @@
                 || fallbackApiBaseUrl)
             : null,
         externalExplorerBaseUrl,
+        // { version, date } of this build, shown in the settings panel.
+        release: override.release || null,
         // Cesium ion token override hook: lets the token be rotated via config
         // (window.__TRANSIT_APP_CONFIG__) instead of editing source. null means
         // "no override" — the Station3D consumer keeps its

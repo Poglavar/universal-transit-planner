@@ -767,7 +767,30 @@
   themeRow.append(make('span', 'b-settings-row-label', ui('Theme', 'Tema')), themeSwitch);
   prefsCard.append(prefsTitle, langRow, themeRow);
 
-  settingsPanel.append(actionsCard, prefsCard);
+  // Version and credits. OpenStreetMap is also credited on the map itself.
+  const aboutCard = make('section', 'b-settings-card');
+  aboutCard.id = 'settingsAbout';
+  aboutCard.append(make('h4', 'b-settings-title', ui('About', 'O planeru')));
+  const { release, city } = window.__TRANSIT_RUNTIME_CONFIG__ || {};
+  if (release?.version) {
+    const versionRow = make('div', 'b-settings-row');
+    const versionValue = make('span', 'b-settings-value');
+    const date = release.date && new Intl.DateTimeFormat(ui('en-GB', 'hr-HR'), { dateStyle: 'long', timeZone: 'UTC' })
+      .format(new Date(`${release.date}T00:00:00Z`));
+    versionValue.textContent = [release.version, date].filter(Boolean).join(' · ');
+    versionRow.append(make('span', 'b-settings-row-label', ui('Version', 'Verzija')), versionValue);
+    aboutCard.append(versionRow);
+  }
+  const credits = window.__transitProviderAttribution.formatAll([
+    ...(city?.attributions || []),
+    { name: 'Leaflet', url: 'https://leafletjs.com/', license: 'BSD-2-Clause', licenseUrl: 'https://github.com/Leaflet/Leaflet/blob/main/LICENSE' },
+  ]);
+  aboutCard.append(
+    make('h4', 'b-settings-title', ui('Sources and licences', 'Izvori i licence')),
+    make('ul', 'b-settings-credits', credits.map(credit => `<li>${credit}</li>`).join('')),
+  );
+
+  settingsPanel.append(actionsCard, prefsCard, aboutCard);
   window.__utpTheme?.syncControls();
 
   let activeSidebarMode = 'design'; // 'design' | 'fund' | 'settings'

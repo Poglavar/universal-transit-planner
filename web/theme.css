@@ -558,18 +558,9 @@
 :root[data-resolved-theme="dark"] .toast a {
     color: var(--accent-primary);
 }
-:root[data-resolved-theme="dark"] .leaflet-control-scale-line {
-    background: rgba(15, 23, 42, 0.9);
-    color: var(--text-primary);
-    border-color: var(--border-strong);
-    text-shadow: none;
-}
-:root[data-resolved-theme="dark"] .leaflet-control-attribution {
-    background: rgba(15, 23, 42, 0.82) !important;
-    color: var(--text-muted) !important;
-}
-:root[data-resolved-theme="dark"] .leaflet-control-attribution a {
-    color: var(--accent-primary) !important;
+:root[data-resolved-theme="dark"] .leaflet-bottom.leaflet-left {
+    --map-mark-ink: #e2e8f0;
+    --map-mark-halo: rgba(2, 6, 23, 0.95);
 }
 
 /* Floating map popups & labels */
@@ -1360,6 +1351,24 @@
 #controls .theme-switch button:hover:not(.active) {
     color: var(--b-blue);
 }
+#controls .b-settings-value {
+    font-size: 13px;
+    color: var(--b-gray);
+    text-align: right;
+}
+#controls .b-settings-credits {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--b-gray);
+    overflow-wrap: anywhere;
+}
+#controls .b-settings-credits a { color: var(--b-blue); }
 #controls .b-settings-feedback {
     display: flex;
     align-items: center;

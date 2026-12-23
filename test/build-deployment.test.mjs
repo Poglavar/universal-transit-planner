@@ -77,6 +77,11 @@ test('Zagreb deployment build emits branded metadata and isolated asset base', a
         assert.deepEqual(ld.breadcrumb.itemListElement.map(item => item.item), ['https://zagreb.lol/', 'https://zagreb.lol/prijevoz/']);
         assert.match(deployment, /"apiBaseUrl": "\/prijevoz\/api"/);
         assert.match(deployment, /"externalExplorerBaseUrl": "\/sloboda\/"/);
+        const app = {};
+        runInNewContext(deployment, { window: app });
+        const planner = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+        assert.equal(app.__TRANSIT_APP_CONFIG__.release.version, planner.version);
+        assert.match(app.__TRANSIT_APP_CONFIG__.release.date, /^\d{4}-\d{2}-\d{2}$/);
         assert.match(cityConfig, /"logoUrl": "city-pack\/zagreb-prijevoz-logo\.svg"/);
         const window = {};
         runInNewContext(cityConfig, { window });

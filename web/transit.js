@@ -24,9 +24,10 @@ const DEFAULT_MAP_ZOOM = Number.isFinite(Number(CITY_CONFIG.zoom)) ? Number(CITY
 // drag still pans, so this just removes a redundant input path.
 const map = L.map('map', { zoomControl: false, keyboard: false, zoomSnap: 0 })
     .setView(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM);
-if (CAPABILITIES.terrain && CITY_CONFIG.providerLabels?.terrainAttribution) {
-    map.attributionControl.addAttribution(CITY_CONFIG.providerLabels.terrainAttribution);
-}
+// Only the basemap's own credit stays on the map (OpenStreetMap's tile policy
+// forbids hiding it behind a toggle), beside the scale, where the sidebar never
+// covers it. Every other credit is listed in the sidebar's settings panel.
+map.attributionControl.setPrefix(false).setPosition('bottomleft');
 // A ?st3d= / cab link opens a 3D world and never shows the planner. Painting
 // the map for it cost about five seconds of a map nobody asked for and 29 tile
 // requests competing with the world build, so the basemap is not added at all
@@ -4668,7 +4669,7 @@ function addTrackLevelLegend() {
 L.control.scale({
     position: 'bottomleft',
     imperial: false,
-    maxWidth: 160,
+    maxWidth: 120,
     updateWhenIdle: false,
 }).addTo(map);
 
@@ -10220,7 +10221,6 @@ function ensureTerrainMapLayer() {
             maxNativeZoom: 17,
             maxZoom: 19,
             crossOrigin: true,
-            attribution: CITY_CONFIG.providerLabels?.terrainAttribution || 'Elevation data',
         });
         terrainMapLayer.on('tileerror', () => {
             if (terrainMapTileErrorShown || !terrainMapVisible) return;

@@ -56,6 +56,22 @@ const deployment = Object.freeze({
     externalExplorerBaseUrl: optionalUrl('TRANSIT_EXTERNAL_EXPLORER_URL', { allowPath: true }),
 });
 
+// The settings panel names the running release: package version plus the date of
+// the built commit, so rebuilding one commit gives the same page.
+function commitDate() {
+    try {
+        return execFileSync('git', ['log', '-1', '--format=%cs'], {
+            cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+        }).trim() || null;
+    } catch {
+        return null; // built from an archive without git history
+    }
+}
+const release = {
+    version: JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version,
+    date: commitDate(),
+};
+
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 const excludedSourcePaths = new Set([
@@ -108,6 +124,7 @@ writeFileSync(
             apiBaseUrl: deployment.apiBaseUrl,
             valhallaIsochroneUrl: deployment.valhallaIsochroneUrl,
             externalExplorerBaseUrl: deployment.externalExplorerBaseUrl,
+            release,
         }, null, 2)});\n`,
 );
 

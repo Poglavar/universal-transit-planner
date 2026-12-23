@@ -39,15 +39,7 @@
         return [...new Set(records.map(format).filter(Boolean))];
     }
 
-    function section(records, heading) {
-        const entries = formatAll(records);
-        if (!entries.length) return '';
-        return `<section data-provider-attributions><h4>${escapeHtml(heading)}</h4><ul>`
-            + entries.map(entry => `<li>${entry}</li>`).join('')
-            + '</ul></section>';
-    }
-
-    const api = Object.freeze({ format, formatAll, section });
+    const api = Object.freeze({ format, formatAll });
     root.__transitProviderAttribution = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
