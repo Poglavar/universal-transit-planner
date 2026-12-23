@@ -17,6 +17,50 @@
         return effects?.planCid === cid && Array.isArray(effects.buildings) ? { effects } : { error: 'unavailable' };
     }
 
+    // The city's part of a plot, less the land it had already sold there as cadastral parcels.
+    function cityShareOf(plot, soldParcels, turf) {
+        let share = plot.land?.cityShare || 0;
+        for (const { geometry } of share ? soldParcels : []) {
+            if (geometry) share -= overlapM2(plot.geometry, geometry, turf) / plot.areaM2;
+        }
+        return share > 0.01 ? share : 0;
+    }
+
+    function overlapM2(a, b, turf) {
+        const shared = turf.booleanIntersects(a, b) ? turf.intersect(turf.featureCollection([turf.feature(a), turf.feature(b)])) : null;
+        return shared ? turf.area(shared) : 0;
+    }
+
+    // What the city can sell in the plan: its part of every plot whose price with the plan is known.
+    function cityPlots(effects, soldParcels, turf) {
+        return effects.plots.filter(plot => plot.land?.planEur > 0).map(plot => {
+            const share = cityShareOf(plot, soldParcels, turf);
+            return { key: plot.key, geometry: plot.geometry, share, areaM2: Math.round(plot.areaM2 * share),
+                todayEur: Math.round((plot.land.todayEur || 0) * share), priceEur: Math.round(plot.land.planEur * share) };
+        }).filter(plot => plot.priceEur > 0);
+    }
+
+    // The plan's months once land sales are counted: nothing is built on a city plot, and nothing on
+    // it is cleared, before the month of its sale. `soldMonths`: plot key -> month, for the city's plots;
+    // an unsold one has none. Other owners build when the plan says.
+    function timeline(effects, plots, soldMonths) {
+        const waits = new Map(plots.map(({ key }) => [key, soldMonths.get(key) ?? Infinity]));
+        const from = (month, key) => Math.max(month, waits.get(key) ?? 0);
+        const buildings = effects.buildings.map(item => {
+            const startMonth = from(item.startMonth, item.plotKey);
+            return { ...item, startMonth, endMonth: startMonth + item.endMonth - item.startMonth };
+        });
+        const cleared = (effects.cleared || []).map(item => ({ ...item, startMonth: item.plotKeys?.length
+            ? Math.min(...item.plotKeys.map(key => from(item.startMonth, key))) : item.startMonth }));
+        return { ...effects, buildings, cleared };
+    }
+
+    // Development charges due by a month: a plot pays when its first building starts.
+    function chargesDue(effects, month) {
+        const started = new Set(effects.buildings.filter(item => month >= item.startMonth).map(item => item.plotKey));
+        return effects.plots.reduce((sum, plot) => sum + (started.has(plot.key) ? plot.land?.chargeEur || 0 : 0), 0);
+    }
+
     const phase = (item, month) => (month >= item.endMonth ? 'standing' : month >= item.startMonth ? 'construction' : 'planned');
 
     // Which buildings a walking area reaches does not change with time; remember it per area.
@@ -52,7 +96,8 @@
         const month = days / DAYS_PER_MONTH;
         const count = { standing: 0, construction: 0, planned: 0 };
         for (const building of effects.buildings) count[phase(building, month)] += 1;
-        return { month, ...count, ...change(effects, month), yearsLeft: Math.max(0, (effects.totals.months - month) / 12) };
+        return { month, ...count, ...change(effects, month),
+            yearsLeft: Math.max(0, ...effects.buildings.filter(item => Number.isFinite(item.endMonth)).map(item => (item.endMonth - month) / 12)) };
     }
 
     // The same buildings, each once, over all the stations' areas.
@@ -66,5 +111,5 @@
         return change({ buildings: [...buildings], cleared: [...cleared] }, month);
     }
 
-    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, phase, reach, change, progress, reachedByAny });
+    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, phase, reach, change, progress, reachedByAny });
 })(globalThis);

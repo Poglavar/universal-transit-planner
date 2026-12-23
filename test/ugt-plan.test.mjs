@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import * as turf from '@turf/turf';
 import '../web/ugt-plan.js';
 
-const { cidOf, load, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
+const { cidOf, load, cityPlots, timeline, chargesDue, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
 const CID = 'bafkreidtlz224gw5vcjptgk4txkb532fkfhwmj4nwweon2eiing26bn7hy';
 const square = (x, y, size) => turf.polygon([[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]).geometry;
 const effects = {
@@ -60,4 +60,41 @@ test('the plan\'s residents and jobs travel like today\'s', async () => {
     const today = dailyDepartures({ catchmentPopulation: 1000, catchmentJobs: 200 });
     assert.equal(dailyDepartures({ catchmentPopulation: 600, catchmentJobs: 150, plannedPopulation: 400, plannedJobs: 50 }), today);
     assert.equal(dailyDepartures({ catchmentPopulation: 5, catchmentJobs: 0, plannedPopulation: -9 }), 0);
+});
+
+const plot = (key, geometry, land) => ({ key, geometry, areaM2: Math.round(turf.area(turf.feature(geometry))), land });
+const landPlan = {
+    ...effects,
+    plots: [
+        plot('city', square(0, 0, 1), { cityShare: 1, todayEur: 100, planEur: 300, chargeEur: 20 }),
+        plot('half', square(2, 0, 1), { cityShare: 0.5, todayEur: 100, planEur: 400, chargeEur: 30 }),
+        plot('private', square(9, 9, 1), { cityShare: 0, todayEur: 100, planEur: 500, chargeEur: 7 }),
+        plot('empty', square(5, 5, 1), { cityShare: 1, todayEur: 100, planEur: null, chargeEur: 0 }),
+    ],
+    buildings: [
+        { ...effects.buildings[0], plotKey: 'city' }, { ...effects.buildings[1], plotKey: 'half' }, { ...effects.buildings[2], plotKey: 'private' },
+    ],
+    cleared: [{ ...effects.cleared[0], plotKeys: ['city'] }],
+};
+
+test('the city sells only its own part of a plot, less what it sold there before', () => {
+    const prices = sold => cityPlots(landPlan, sold, turf).map(({ key, todayEur, priceEur }) => [key, todayEur, priceEur]);
+    assert.deepEqual(prices([]), [['city', 100, 300], ['half', 50, 200]]);
+    assert.deepEqual(prices([{ geometry: square(-1, -1, 3) }, { geometry: null }]), [['half', 50, 200]]);
+});
+
+test('nothing is built or cleared on a city plot before it is sold; other owners build by themselves', () => {
+    const plots = cityPlots(landPlan, [], turf);
+    const unsold = timeline(landPlan, plots, new Map());
+    assert.deepEqual(change(unsold, 1000), { people: 0, jobs: 0 });
+    assert.deepEqual([progress(unsold, 36500).standing, progress(unsold, 36500).yearsLeft], [1, 0]);
+    const sold = timeline(landPlan, plots, new Map([['city', 24], ['half', 1]]));
+    assert.deepEqual(sold.buildings.map(({ startMonth, endMonth }) => [startMonth, endMonth]), [[24, 36], [30, 60], [0, 12]]);
+    assert.equal(sold.cleared[0].startMonth, 24);
+    assert.deepEqual(timeline(effects, [], new Map()).buildings, effects.buildings);
+});
+
+test('a plot owes its development charge when building starts', () => {
+    const sold = timeline(landPlan, cityPlots(landPlan, [], turf), new Map([['city', 24]]));
+    assert.deepEqual([0, 23, 24, 900].map(month => chargesDue(sold, month)), [7, 7, 27, 27]);
 });

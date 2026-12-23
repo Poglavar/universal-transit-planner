@@ -292,3 +292,26 @@ test('an object made again keeps what was paid for it, and trains have a price',
     assert.equal(cash(), 200);
     for (const gauge of ['g1000', 'g1435', 'monorail']) assert.ok(finance.VEHICLE_PRICE_EUR[gauge] > 1e6);
 });
+
+test('plots of a UGT plan are sold once, its charges received once, and both are saved with the project', () => {
+    const plain = value => JSON.parse(JSON.stringify(value));
+    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
+    const plots = [{ key: 'a#0', areaM2: 500, priceEur: 300_000 }, { key: 'a#1', areaM2: 400, priceEur: 200_000 }, { key: 'a#2', areaM2: 9, priceEur: 0 }];
+    assert.deepEqual(plain(ctrl.sellPlanPlots('plan', [plots[0]])), { ok: true, count: 1, totalEur: 300_000 });
+    assert.deepEqual(plain(ctrl.sellPlanPlots('plan', plots)), { ok: true, count: 1, totalEur: 200_000 });
+    assert.equal(ctrl.sellPlanPlots('plan', plots).ok, false);
+    assert.equal(ctrl.collectPlanCharges('plan', 50_000), 50_000);
+    assert.equal(ctrl.collectPlanCharges('plan', 50_000), 0);
+    assert.equal(ctrl.collectPlanCharges('plan', 20_000), 0);
+    assert.equal(ctrl.collectPlanCharges('plan', 70_000), 20_000);
+    const { cashEur, landSalesEur, planChargesEur } = ctrl.getState();
+    assert.deepEqual([cashEur, landSalesEur, planChargesEur], [20_570_000, 500_000, 70_000]);
+
+    const saved = plain(ctrl.serializeForProject());
+    const again = finance.createController(saved);
+    assert.deepEqual(plain(again.getState().soldPlots), plain(ctrl.getState().soldPlots));
+    assert.equal(again.collectPlanCharges('plan', 70_000), 0);
+    const hostile = finance.createController({ ...saved, soldPlots: [null, { planCid: 1, key: 'x' }, { planCid: 'p', key: 'x', priceEur: '9' }], planCharges: 'no' });
+    assert.deepEqual(plain(hostile.getState().soldPlots), [{ planCid: 'p', key: 'x', areaM2: 0, priceEur: 0, soldAtDay: 0 }]);
+    assert.equal(ctrl.reset().soldPlots.length, 0);
+});

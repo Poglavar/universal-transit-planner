@@ -484,6 +484,16 @@
           <div class="b-fund-row"><span>${ui('Jobs', 'Radna mjesta')}</span><strong data-plan-field="jobs"></strong></div>
           <div class="b-fund-row is-total"><span>${ui('Reached by your stations', 'U dosegu vaših stanica')}</span><strong data-plan-field="reached"></strong></div>
         </div>
+        <div class="b-fund-rows" data-plan-land hidden>
+          <div class="b-fund-row"><span>${ui('City land in the plan', 'Gradsko zemljište u planu')}</span><strong data-plan-field="land"></strong></div>
+          <div class="b-fund-row"><span>${ui('Worth today', 'Vrijednost danas')}</span><strong data-plan-field="landToday"></strong></div>
+          <div class="b-fund-row"><span>${ui('Worth with the plan', 'Vrijednost uz plan')}</span><strong data-plan-field="landPlan"></strong></div>
+          <div class="b-fund-row"><span>${ui('Sold', 'Prodano')}</span><strong data-plan-field="landSold"></strong></div>
+        </div>
+        <div class="b-fund-plan-sale" data-plan-sale hidden>
+          <button type="button" class="b-fund-btn is-primary" data-plan-sell></button>
+          <p class="b-fund-note">${ui('Building on a city plot starts once it is sold. Click a plot on the map to sell it alone. Other owners build by themselves.', 'Gradnja na gradskoj parceli počinje nakon prodaje. Pojedinu parcelu prodajte klikom na karti. Drugi vlasnici grade sami.')}</p>
+        </div>
         <div class="b-fund-footer-actions b-fund-plan-actions">
           <button type="button" class="b-fund-btn" data-plan-show>${ui('Show on map', 'Prikaži na karti')}</button>
           <button type="button" class="b-fund-btn" data-plan-remove>${ui('Remove plan', 'Ukloni plan')}</button>
@@ -505,6 +515,7 @@
           <div class="b-fund-row"><span>${ui('Operating costs', 'Operativni troškovi')}</span><strong data-fund-field="opCost">0 EUR</strong></div>
           <div class="b-fund-row"><span>${ui('City budget transfers (20M/yr)', 'Gradski prijenosi (20 mil./god.)')}</span><strong data-fund-field="transfers">+0 EUR</strong></div>
           <div class="b-fund-row"><span>${ui('City land sales', 'Prodaja gradskog zemljišta')}</span><strong data-fund-field="landSales">+0 EUR</strong></div>
+          <div class="b-fund-row" data-fund-row="planCharges" hidden><span>${ui('Development charges', 'Komunalni doprinos')}</span><strong data-fund-field="planCharges">—</strong></div>
           <div class="b-fund-row" data-fund-row="borrowed" hidden><span>${ui('Loans taken', 'Podignuti krediti')}</span><strong data-fund-field="borrowed">—</strong></div>
           <div class="b-fund-row" data-fund-row="debtPaid" hidden><span>${ui('Loan payments', 'Otplata kredita')}</span><strong data-fund-field="debtPaid">—</strong></div>
           <div class="b-fund-row" data-fund-row="expropSpend" hidden><span>${ui('Expropriations', 'Izvlaštenja')}</span><strong data-fund-field="expropSpend">—</strong></div>
@@ -611,6 +622,7 @@
     void window.ugtPlanView.add(planForm.elements.plan.value);
   });
   planCard.querySelector('[data-plan-show]').addEventListener('click', () => window.ugtPlanView.show());
+  planCard.querySelector('[data-plan-sell]').addEventListener('click', () => window.ugtPlanView.sellAll());
   planCard.querySelector('[data-plan-remove]').addEventListener('click', () => {
     planForm.reset();
     window.ugtPlanView.remove();
@@ -627,16 +639,31 @@
     if (plan.href && title.href !== plan.href) title.href = plan.href;
     planCard.querySelector('[data-plan-rows]').hidden = !plan.progress;
     planCard.querySelector('[data-plan-show]').hidden = !plan.progress;
+    const land = plan.land;
+    planCard.querySelector('[data-plan-land]').hidden = !land;
+    planCard.querySelector('[data-plan-sale]').hidden = !land?.unsold;
+    // Land sold with a plan is built by that plan, so the plan stays until the budget starts again.
+    const remove = planCard.querySelector('[data-plan-remove]');
+    remove.disabled = Boolean(land?.sold);
+    remove.title = land?.sold ? ui('Its land has been sold. Reset the budget to remove the plan.', 'Zemljište je prodano. Za uklanjanje plana resetirajte proračun.') : '';
     if (!plan.progress) {
       text(planField('message'), plan.loading ? ui('Loading the plan…', 'Učitavanje plana…')
         : ui('The plan could not be loaded.', 'Plan nije učitan.'));
       return;
     }
     const { totals, progress, reached } = plan;
+    if (land) {
+      text(planField('land'), ui(`${formatNumber(land.plots)} plots · ${formatNumber(land.areaM2)} m²`, `${formatNumber(land.plots)} parcela · ${formatNumber(land.areaM2)} m²`));
+      text(planField('landToday'), formatCost(land.todayEur));
+      text(planField('landPlan'), formatCost(land.planEur));
+      text(planField('landSold'), `${formatNumber(land.sold)} / ${formatNumber(land.plots)} · ${formatCost(land.soldEur)}`);
+      text(planCard.querySelector('[data-plan-sell]'), ui(`Sell all ${formatNumber(land.unsold)} plots (+${formatCost(land.unsoldEur)})`, `Prodaj sve parcele: ${formatNumber(land.unsold)} (+${formatCost(land.unsoldEur)})`));
+    }
     const years = Math.ceil(progress.yearsLeft);
     text(planField('message'), years > 0
       ? ui(`Built up over about ${years} more ${years === 1 ? 'year' : 'years'}.`, `Do kraja izgradnje još oko ${years} god.`)
-      : ui('The whole plan is built.', 'Cijeli je plan izgrađen.'));
+      : land?.unsold ? ui('Waiting for the city to sell its plots.', 'Čeka se prodaja gradskih parcela.')
+        : ui('The whole plan is built.', 'Cijeli je plan izgrađen.'));
     text(planField('buildings'), `${formatNumber(progress.standing)} / ${formatNumber(totals.buildings)}`);
     text(planField('construction'), formatNumber(progress.construction));
     text(planField('people'), `${formatNumber(progress.people)} / ${formatNumber(totals.people - (totals.clearedPeople || 0))}`);
@@ -677,7 +704,7 @@
     if (st.annualDebtServiceEur > 0) text(fundEls.debtService, `−${fmt(st.annualDebtServiceEur)}`);
     // With the rows above, these add up to the balance.
     for (const [name, eur] of [
-      ['borrowed', st.borrowedEur], ['debtPaid', -st.debtServicePaidEur],
+      ['planCharges', st.planChargesEur], ['borrowed', st.borrowedEur], ['debtPaid', -st.debtServicePaidEur],
       ['expropSpend', -st.expropriationSpendEur], ['buildSpend', -st.buildSpendEur],
     ]) {
       fundPanel.querySelector(`[data-fund-row="${name}"]`).hidden = !eur;

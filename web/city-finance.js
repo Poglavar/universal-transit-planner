@@ -91,6 +91,7 @@
             operatingCostsEur: 0,
             cityTransfersEur: INITIAL_BUDGET_EUR,
             landSalesEur: 0,
+            planChargesEur: 0,
             borrowedEur: 0,
             debtServicePaidEur: 0,
             buildSpendEur: 0,
@@ -99,6 +100,8 @@
             nextExpropriationId: 1,
             loans: [],
             soldParcels: [],
+            soldPlots: [], // plots of UGT plans: { planCid, key, areaM2, priceEur, soldAtDay }
+            planCharges: [], // development charges received: { planCid, paidEur }
             expropriations: [],
         };
     }
@@ -141,6 +144,12 @@
             marketValueEur: positive(source.marketValueEur),
             soldAtDay: positive(source.soldAtDay),
         }));
+        const named = item => typeof item.planCid === 'string' && item.planCid.length <= 80;
+        state.soldPlots = records(raw.soldPlots).filter(item => named(item) && typeof item.key === 'string').map(item => ({
+            planCid: item.planCid, key: item.key.slice(0, 100), areaM2: positive(item.areaM2),
+            priceEur: positive(item.priceEur), soldAtDay: positive(item.soldAtDay),
+        }));
+        state.planCharges = records(raw.planCharges).filter(named).map(item => ({ planCid: item.planCid, paidEur: positive(item.paidEur) }));
         state.expropriations = parcels(raw.expropriations).map(({ source, ...parcel }, index) => ({
             id: index + 1,
             ...parcel,
@@ -157,7 +166,7 @@
 
     // The balance is these sums together; the Fund panel lists each of them.
     function explainedCashEur(state) {
-        return state.cityTransfersEur + state.simEarningsEur + state.landSalesEur + state.borrowedEur
+        return state.cityTransfersEur + state.simEarningsEur + state.landSalesEur + state.planChargesEur + state.borrowedEur
             - state.operatingCostsEur - state.debtServicePaidEur - state.expropriationSpendEur - state.buildSpendEur;
     }
 
@@ -300,6 +309,8 @@
         function hasSavedActivity() {
             return (
                 state.soldParcels.length > 0 ||
+                state.soldPlots.length > 0 ||
+                state.planChargesEur > 0 ||
                 state.expropriations.length > 0 ||
                 state.loans.length > 0 ||
                 state.buildSpendEur > 0 ||
@@ -529,6 +540,35 @@
             return { ok: true, sale };
         }
 
+        // The city's part of plots in a UGT plan, at their price with the plan's building rights.
+        function sellPlanPlots(planCid, plots) {
+            const sold = new Set(state.soldPlots.filter(plot => plot.planCid === planCid).map(plot => plot.key));
+            const sales = plots.filter(plot => !sold.has(plot.key) && plot.priceEur > 0).map(plot => ({
+                planCid, key: plot.key, areaM2: plot.areaM2, priceEur: plot.priceEur, soldAtDay: state.simDaysElapsed,
+            }));
+            const totalEur = sales.reduce((sum, sale) => sum + sale.priceEur, 0);
+            if (!sales.length) return { ok: false, count: 0, totalEur };
+            state.soldPlots.push(...sales);
+            state.cashEur += totalEur;
+            state.landSalesEur += totalEur;
+            emit();
+            return { ok: true, count: sales.length, totalEur };
+        }
+
+        // Development charges a plan owes by now. Each euro is received once, also when the plan is
+        // taken off the project and added again.
+        function collectPlanCharges(planCid, dueEur) {
+            let entry = state.planCharges.find(item => item.planCid === planCid);
+            const owedEur = dueEur - (entry?.paidEur || 0);
+            if (!(owedEur > 0)) return 0;
+            if (!entry) state.planCharges.push(entry = { planCid, paidEur: 0 });
+            entry.paidEur += owedEur;
+            state.cashEur += owedEur;
+            state.planChargesEur += owedEur;
+            emit('tick');
+            return owedEur;
+        }
+
         function startExpropriation(parcel) {
             if (!parcel || !Number.isFinite(Number(parcel.parcel_id))) {
                 return { ok: false, reason: 'invalid-parcel' };
@@ -594,6 +634,8 @@
             isParcelSold,
             getParcelExpropriation,
             sellCityParcel,
+            sellPlanPlots,
+            collectPlanCharges,
             startExpropriation,
             reset,
         };

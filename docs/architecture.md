@@ -70,6 +70,11 @@ UGT's `GET /plans/<cid>/effects` gives its buildings, residents, jobs and
 cleared buildings by month; `web/ugt-plan.js` runs them along the budget
 calendar, and finished buildings add to the demand of the stations that
 reach them. The project saves only the plan's id and the days passed.
+Where the plan prices its plots (Zagreb), the city sells its own part of
+each at the value the plan gives it; nothing is built or cleared on that
+plot before the sale, while other owners build when the plan says. A plot
+pays its development charge when its first building starts. The budget
+keeps the sold plots and the charges received (`web/city-finance.js`).
 Saved totals and rankings keep counting today's residents and jobs.
 
 The first standalone provider slice lives in `server/terrain/`: a reusable

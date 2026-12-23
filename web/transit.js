@@ -346,7 +346,7 @@ window.resetBuildBudget = resetBuildBudget;
 // ─── Neighbourhood plan (UGT) ───────────────────────────────────────────────
 // One published plan. Its months count on the budget calendar from the day it was added.
 const UGT_API_URL = CITY_CONFIG.providers?.ugtApiUrl || null;
-let ugtPlan = null; // { cid, startDay, effects, layers }
+let ugtPlan = null; // { cid, startDay, effects, layers, cityPlots, timeline }
 let ugtPlanRequest = 0;
 let ugtPlanFromUrl = window.UgtPlan.cidOf(new URLSearchParams(window.location.search).get('ugtPlan'));
 const budgetDay = () => window.cityFinance?.getState().simDaysElapsed ?? 0;
@@ -361,13 +361,11 @@ function clearUgtPlan() {
 
 function drawUgtPlan({ plots, publicLand, buildings }) {
     const shape = (item, className) => L.geoJSON(item.geometry, { pane: UGT_PLAN_PANE, interactive: false, style: { className } });
-    const layers = L.layerGroup([
-        ...publicLand.map(item => shape(item, `ugt-plan-land is-${item.kind}`)),
-        ...plots.map(item => shape(item, 'ugt-plan-plot')),
-    ]).addTo(map);
+    const layers = L.layerGroup(publicLand.map(item => shape(item, `ugt-plan-land is-${item.kind}`))).addTo(map);
+    for (const plot of plots) ugtPlan.plotLayers.set(plot.key, shape(plot, 'ugt-plan-plot').addTo(layers));
     for (const building of buildings) {
         const layer = shape(building, 'ugt-plan-building').addTo(layers);
-        ugtPlan.buildingLayers.push({ building, layer, phase: null });
+        ugtPlan.buildingLayers.push({ layer, phase: null });
     }
     return layers;
 }
@@ -382,7 +380,7 @@ async function openUgtPlan(cid, days = 0) {
     if (!UGT_API_URL || !cid) return false;
     const request = ugtPlanRequest;
     // Known from the start, so a project saved before the answer arrives keeps its plan.
-    ugtPlan = { cid, startDay: budgetDay() - days, effects: null, buildingLayers: [], layers: null };
+    ugtPlan = { cid, startDay: budgetDay() - days, effects: null, buildingLayers: [], plotLayers: new Map(), layers: null };
     window.refreshFundPanel?.();
     const { effects, error } = await window.UgtPlan.load(UGT_API_URL, cid).catch(() => ({ error: 'unavailable' }));
     if (request !== ugtPlanRequest) return false;
@@ -400,9 +398,29 @@ async function openUgtPlan(cid, days = 0) {
     return true;
 }
 
+// The city's plots and the building months, brought up to date when land is sold.
+function syncUgtPlanSales() {
+    const { soldPlots, soldParcels } = window.cityFinance.getState();
+    const sold = soldPlots.filter(plot => plot.planCid === ugtPlan.cid);
+    const salesKey = `${ugtPlan.startDay}|${sold.length}|${soldParcels.length}`;
+    if (salesKey === ugtPlan.salesKey) return;
+    ugtPlan.salesKey = salesKey;
+    const soldAt = new Map(sold.map(plot => [plot.key, plot]));
+    // Land sold with the plan stays the plan's, whatever parcels were sold beside it.
+    const before = window.UgtPlan.cityPlots(ugtPlan.effects, soldParcels, turf);
+    ugtPlan.cityPlots = before.map(plot => ({ ...plot, sale: soldAt.get(plot.key) || null }));
+    ugtPlan.timeline = window.UgtPlan.timeline(ugtPlan.effects, ugtPlan.cityPlots,
+        new Map(sold.map(plot => [plot.key, (plot.soldAtDay - ugtPlan.startDay) / window.UgtPlan.DAYS_PER_MONTH])));
+    const forSale = new Set(ugtPlan.cityPlots.filter(plot => !plot.sale).map(plot => plot.key));
+    for (const [key, layer] of ugtPlan.plotLayers) {
+        layer.eachLayer(path => path.getElement()?.classList.toggle('is-for-sale', forSale.has(key)));
+    }
+}
+
 // Bring the stations, the map and the panel to the plan's present day.
 function syncUgtPlan() {
-    const effects = ugtPlan?.effects;
+    if (ugtPlan?.effects) syncUgtPlanSales();
+    const effects = ugtPlan?.timeline;
     const month = effects ? ugtPlanDays() / window.UgtPlan.DAYS_PER_MONTH : 0;
     let changed = false;
     for (const station of project.stations) {
@@ -413,10 +431,11 @@ function syncUgtPlan() {
         station.plannedJobs = jobs;
         changed = true;
     }
+    if (effects) window.cityFinance.collectPlanCharges(ugtPlan.cid, window.UgtPlan.chargesDue(effects, month));
     if (changed && typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
     if (changed && selectedObject?.type === 'station') refreshSelectedObjectDetails();
-    for (const entry of ugtPlan?.buildingLayers || []) {
-        const phase = window.UgtPlan.phase(entry.building, month);
+    for (const [index, entry] of (ugtPlan?.buildingLayers || []).entries()) {
+        const phase = window.UgtPlan.phase(effects.buildings[index], month);
         if (phase === entry.phase) continue;
         entry.layer.eachLayer(path => {
             path.getElement()?.classList.remove(`is-${entry.phase}`);
@@ -425,6 +444,21 @@ function syncUgtPlan() {
         entry.phase = phase;
     }
     window.refreshFundPanel?.();
+}
+
+function sellUgtPlots(plots) {
+    const { ok, count, totalEur } = window.cityFinance.sellPlanPlots(ugtPlan.cid, plots);
+    if (!ok) return;
+    syncUgtPlan();
+    markProjectDirty();
+    setStatusMessage(count === 1
+        ? ui(`Plot sold for ${formatCost(totalEur)}. Building can start.`, `Parcela prodana za ${formatCost(totalEur)}. Gradnja može početi.`)
+        : ui(`${count} plots sold for ${formatCost(totalEur)}. Building can start.`, `Prodano parcela: ${count}, za ${formatCost(totalEur)}. Gradnja može početi.`));
+}
+
+function ugtPlotAt(latlng) {
+    const point = turf.point([latlng.lng, latlng.lat]);
+    return ugtPlan?.timeline?.plots.find(plot => turf.booleanPointInPolygon(point, plot.geometry)) || null;
 }
 
 window.ugtPlanView = {
@@ -441,6 +475,7 @@ window.ugtPlanView = {
         } else if (ugtPlan?.error) clearUgtPlan();
     },
     show: showUgtPlanOnMap,
+    sellAll: () => sellUgtPlots(ugtPlan.cityPlots),
     remove() {
         clearUgtPlan();
         markProjectDirty();
@@ -450,9 +485,15 @@ window.ugtPlanView = {
         const { cid, effects, error } = ugtPlan;
         const href = CITY_CONFIG.providers?.ugtUrl ? new URL(`plans/${cid}`, CITY_CONFIG.providers.ugtUrl).href : null;
         if (!effects) return { cid, href, error, loading: !error };
-        const progress = window.UgtPlan.progress(effects, ugtPlanDays());
-        return { cid, href, title: effects.title, totals: effects.totals, progress,
-            reached: window.UgtPlan.reachedByAny(effects, project.stations.map(station => station.catchmentPolygon).filter(Boolean), progress.month, turf) };
+        const progress = window.UgtPlan.progress(ugtPlan.timeline, ugtPlanDays());
+        const sum = (plots, field) => plots.reduce((total, plot) => total + plot[field], 0);
+        const sold = ugtPlan.cityPlots.filter(plot => plot.sale), unsold = ugtPlan.cityPlots.filter(plot => !plot.sale);
+        const land = ugtPlan.cityPlots.length ? { plots: ugtPlan.cityPlots.length, areaM2: sum(ugtPlan.cityPlots, 'areaM2'),
+            todayEur: sum(ugtPlan.cityPlots, 'todayEur'), planEur: sum(ugtPlan.cityPlots, 'priceEur'),
+            sold: sold.length, soldEur: sold.reduce((total, plot) => total + plot.sale.priceEur, 0),
+            unsold: unsold.length, unsoldEur: sum(unsold, 'priceEur') } : null;
+        return { cid, href, title: effects.title, totals: effects.totals, progress, land,
+            reached: window.UgtPlan.reachedByAny(ugtPlan.timeline, project.stations.map(station => station.catchmentPolygon).filter(Boolean), progress.month, turf) };
     },
 };
 
@@ -12396,6 +12437,26 @@ function buildSelectionHTML(type, ref) {
                 extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-ugt-plan" type="button">${ui('Draft plan (UGT)', 'Izradi plan (UGT)')}</button>`;
             }
         }
+    } else if (type === 'ugtPlot') {
+        const cityPlot = ugtPlan?.cityPlots?.find(plot => plot.key === ref.key);
+        const planned = ref.land?.planEur != null ? formatCost(ref.land.planEur) : '—';
+        const homes = ugtPlan?.effects.buildings.filter(building => building.plotKey === ref.key).reduce((sum, building) => sum + (building.homes || 0), 0);
+        const row = (label, value) => `<div class="sel-row"><span class="sel-label">${label}:</span><span class="sel-value">${value}</span></div>`;
+        const owner = !ref.land ? '—' : !cityPlot ? (ref.land.cityShare > 0 ? ui('City (not for sale)', 'Gradsko (nije za prodaju)') : ui('Others', 'Drugi vlasnici'))
+            : cityPlot.share > 0.99 ? ui('City-owned', 'Gradsko') : ui(`City owns ${Math.round(cityPlot.share * 100)}%`, `Grad ima ${Math.round(cityPlot.share * 100)} %`);
+        titleText = ui('Plot in the plan', 'Parcela u planu');
+        isEditable = false;
+        showDelete = false;
+        detailsHTML = row(ui('Ownership', 'Vlasništvo'), owner)
+            + row(ui('Area', 'Površina'), `${formatNumber(ref.areaM2)} m²`)
+            + (homes ? row(ui('Homes in the plan', 'Stanova u planu'), formatNumber(homes)) : '')
+            + row(ui('Worth today', 'Vrijednost danas'), ref.land?.todayEur ? formatCost(ref.land.todayEur) : '—')
+            + row(ui('Worth with the plan', 'Vrijednost uz plan'), planned)
+            + (cityPlot?.sale ? row(ui('Status', 'Status'), ui(`Sold for ${formatCost(cityPlot.sale.priceEur)}`, `Prodano za ${formatCost(cityPlot.sale.priceEur)}`)) : '')
+            + (ref.land && !cityPlot && !ref.land.cityShare ? row(ui('Building', 'Gradnja'), ui('By its owners, without a sale', 'Grade vlasnici, bez prodaje')) : '');
+        if (cityPlot && !cityPlot.sale) {
+            extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell sel-popup-btn-sell-plot" type="button">${ui(`Sell (+${formatCost(cityPlot.priceEur)})`, `Prodaj (+${formatCost(cityPlot.priceEur)})`)}</button>`;
+        }
     } else if (type === 'transferLink') {
         const link = ref;
         const label = getTransferLinkLabel(link);
@@ -12545,9 +12606,13 @@ function attachSelectionHandlers(root) {
             parcelMode = btn.dataset.parcelMode;
             updateStationParcelRows();
             root.querySelector(`[data-parcel-mode="${parcelMode}"]`)?.focus({ preventScroll: true });
-        } else if (btn.classList.contains('sel-popup-btn-sell')) {
+        } else if (btn.classList.contains('sel-popup-btn-sell') && !btn.classList.contains('sel-popup-btn-sell-plot')) {
             if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
                 const parcel = selectedObject.ref;
+                if (parcel.geometry && ugtPlan?.timeline?.plots.some(plot => window.UgtPlan.overlapM2(plot.geometry, parcel.geometry, turf) > 1)) {
+                    setStatusMessage(ui('This parcel is part of the neighbourhood plan. Sell the plan’s plots instead.', 'Ova je čestica dio plana naselja. Umjesto nje prodajte parcele iz plana.'), true);
+                    return;
+                }
                 const res = window.cityFinance.sellCityParcel(parcel);
                 if (res.ok) {
                     markProjectDirty();
@@ -12559,6 +12624,12 @@ function attachSelectionHandlers(root) {
                         `Gradsko zemljište prodano za ${formatCost(res.sale.marketValueEur)}.`,
                     ));
                 }
+            }
+        } else if (btn.classList.contains('sel-popup-btn-sell-plot')) {
+            const plot = selectedObject?.type === 'ugtPlot' && ugtPlan?.cityPlots?.find(item => item.key === selectedObject.id);
+            if (plot) {
+                sellUgtPlots([plot]);
+                renderSelectionSheet();
             }
         } else if (btn.classList.contains('sel-popup-btn-exprop')) {
             if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
@@ -15459,6 +15530,11 @@ map.on('click', function (e) {
     // In Fund mode, clicking the map inspects the clicked parcel's valuation
     // and allows selling City-owned parcels or starting expropriations.
     if (currentMode === 'explore' && typeof window.isFundModeActive === 'function' && window.isFundModeActive()) {
+        const plot = ugtPlotAt(e.latlng);
+        if (plot) {
+            selectObject('ugtPlot', plot.key, plot, e.latlng);
+            return;
+        }
         void inspectParcelValuationAt(e.latlng);
         return;
     }
