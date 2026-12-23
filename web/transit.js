@@ -725,6 +725,11 @@ let previewStationDistanceLayer = null;
 let previewStationDistanceLineId = null;
 let previewStationSpacingSummary = null;
 let stationCatchmentRefreshToken = 0;
+// Raised when a load starts, when the project on screen is replaced and when it
+// is edited, so slower work (another load, a save) can tell what it still matches.
+let projectLoadToken = 0;
+let projectGeneration = 0;
+let projectRevision = 0;
 let heatmapRefreshTimer = null;
 let railStationsLayer = null;
 let railStationsLoading = false;
@@ -6763,6 +6768,7 @@ function stopStationTitleEdit(save) {
     if (!station) return;
 
     if (canSave) {
+        if (station.name !== nextName) markProjectDirty();
         station.name = nextName;
         // A chosen name locks out auto-naming; clearing it reverts to automatic
         // (nearest-road) naming on the next placement/reposition.
@@ -9503,7 +9509,9 @@ function showToast(message, isError = false, action = null) {
     const toast = document.createElement('div');
     const hasAction = Boolean(action?.label && typeof action.onClick === 'function');
     toast.className = `toast${isError ? ' toast-error' : ''}${hasAction ? ' toast-with-action' : ''}`;
-    toast.innerHTML = message;
+    // Messages carry link parameters, server errors and names typed by other
+    // people, so they are text, never markup. A link goes in `action`.
+    toast.textContent = message;
     if (hasAction) {
         const actionBtn = document.createElement('button');
         actionBtn.type = 'button';
@@ -9548,7 +9556,7 @@ document.addEventListener('pointerup', event => {
     if (button.matches('#downloadScreenshot, #copyScreenshot') && !savedProjectId) {
         reason = ui('Save the project first.', 'Najprije spremite projekt.');
     }
-    showToast(escapeHtml(reason || ui('Please wait for loading to finish.', 'Pričekajte da se učitavanje dovrši.')));
+    showToast(reason || ui('Please wait for loading to finish.', 'Pričekajte da se učitavanje dovrši.'));
 }, true);
 
 // Ephemeral top-centre banner after a project opens on the map: how to get
@@ -11258,39 +11266,47 @@ function afterTrackGeometryChange(track, { refetchCatchments = false } = {}) {
 // per-station token: overlapping runs (quick successive drags, a station drag
 // racing a vertex drag) would otherwise interleave writes and leave replaced
 // catchment layers orphaned on the map.
+// Whoever asks for a station's walking area last owns the answer. The returned
+// check fails once a newer request exists or the station has left the project.
+function claimStationCatchment(station) {
+    const request = (station._catchmentRefreshId || 0) + 1;
+    station._catchmentRefreshId = request;
+    return () => station._catchmentRefreshId === request && project.stations.includes(station);
+}
+
 async function refreshTrackStationCatchments(track) {
     const trackStations = project.stations.filter(s => s.trackId === track.id);
     if (trackStations.length === 0) return;
+    const walkMinutes = getCurrentWalkMinutes();
+    const owned = new Map();
     for (const station of trackStations) {
-        station._catchmentRefreshId = (station._catchmentRefreshId || 0) + 1;
+        owned.set(station, claimStationCatchment(station));
         if (station.catchmentLayer) {
             map.removeLayer(station.catchmentLayer);
             station.catchmentLayer = null;
         }
     }
-    const tokens = new Map(trackStations.map(s => [s, s._catchmentRefreshId]));
     beginCatchmentBusy();
     try {
         for (const station of trackStations) {
+            const isCurrent = owned.get(station);
+            if (!isCurrent()) continue;
+            let data = { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
             try {
-                const data = station.walkMinutes > 0
-                    ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], station.walkMinutes)
-                    : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
-                if (station._catchmentRefreshId !== tokens.get(station)) continue;
-                station.catchmentPolygon = data.catchmentPolygon;
-                station.catchmentPopulation = data.catchmentPopulation;
-                station.catchmentJobs = data.catchmentJobs;
-                station.catchmentLayer = createStationCatchmentLayer(data.catchmentPolygon);
-                syncSelectedStationCatchmentHighlight();
+                if (walkMinutes > 0) {
+                    data = await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
+                }
             } catch (err) {
-                if (station._catchmentRefreshId !== tokens.get(station)) continue;
-                station.catchmentPolygon = null;
-                station.catchmentPopulation = 0;
-                station.catchmentJobs = 0;
+                console.error('Station catchment refresh error:', err);
             }
+            if (!isCurrent()) continue;
+            applyStationCatchmentData(station, data, walkMinutes);
             if (selectedObject?.ref === station) refreshSelectedObjectDetails();
         }
-        updateProjectSummary();
+        // The edit that moved the stations already marked the project as changed.
+        if (trackStations.some(station => project.stations.includes(station))) {
+            updateProjectSummary({ markDirty: false });
+        }
     } finally {
         endCatchmentBusy();
     }
@@ -13124,9 +13140,9 @@ function syncExternalRailSnapTooltip(marker, snap, { direction = 'top', offset =
         if (el !== activeEl) el.remove();
     });
     if (marker.getTooltip()) {
-        marker.setTooltipContent(label);
+        marker.setTooltipContent(escapeHtml(label));
     } else {
-        marker.bindTooltip(label, {
+        marker.bindTooltip(escapeHtml(label), {
             permanent: true,
             direction,
             offset,
@@ -14618,7 +14634,7 @@ async function applyPlannerCab3DLink(options = {}) {
         train._cabRidden = false;
         throw new Error('Otvaranje kabine prijedloga nije uspjelo.');
     }
-    setStatusMessage(`Otvorena kabina na liniji ${escapeHtml(line.number ?? line.id)}.`);
+    setStatusMessage(`Otvorena kabina na liniji ${line.number ?? line.id}.`);
 }
 
 function getPlannerStationElevationMeters(station, { photoDatumM = null } = {}) {
@@ -16129,6 +16145,7 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
 
     const walkMinutes = getCurrentWalkMinutes();
     const refreshToken = ++stationCatchmentRefreshToken;
+    const owned = new Map(project.stations.map(station => [station, claimStationCatchment(station)]));
     const selectedStationId = selectedObject?.type === 'station' ? selectedObject.id : null;
 
     // Reorder stations so the priority station is processed first
@@ -16164,7 +16181,7 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
                     : window.__networkReach.original(priorityStation, walkMinutes)
                         || await fetchCachedStationCatchment(priorityStation.latlng[0], priorityStation.latlng[1], walkMinutes);
                 if (refreshToken !== stationCatchmentRefreshToken) return;
-                applyStationCatchmentData(priorityStation, data, walkMinutes);
+                if (owned.get(priorityStation)()) applyStationCatchmentData(priorityStation, data, walkMinutes);
                 if (selectedStationId === priorityStationId) refreshSelectedObjectDetails();
                 remaining = stations.filter(s => s.id !== priorityStationId);
             }
@@ -16180,7 +16197,9 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
                     || fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
             }));
             if (refreshToken !== stationCatchmentRefreshToken) return;
-            remaining.forEach((station, i) => applyStationCatchmentData(station, results[i], walkMinutes));
+            remaining.forEach((station, i) => {
+                if (owned.get(station)()) applyStationCatchmentData(station, results[i], walkMinutes);
+            });
         }
 
         if (refreshToken !== stationCatchmentRefreshToken) return;
@@ -16279,6 +16298,8 @@ async function handleStationClick(e, stationType = 'normal') {
                 : Promise.resolve({ catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 }),
             stationType === 'depot' ? Promise.resolve(null) : nearestNamedRoadName(latlng.lat, latlng.lng),
         ]);
+        // Another project was opened, or the track deleted, while this one waited.
+        if (!project.tracks.includes(track)) return;
 
         // Clear preview
         clearPreviewCatchment();
@@ -16843,6 +16864,7 @@ const COVERAGE_DEBOUNCE_MS = 800;
 function markProjectDirty() {
     if (!projectLifecyclePolicy().canEdit) return;
     projectDirty = true;
+    projectRevision += 1;
     // Every save is a POST that creates a new project/version. Dirtying a
     // loaded project disables sharing its old URL and enables that save path.
     // Tracks alone are saveable: the API only requires one valid track,
@@ -16868,11 +16890,11 @@ function applyCoverageStats(coverageStats, totalCost) {
     sumCostPerJobEl.textContent = coverageStats.uniqueJobs > 0 ? formatCost(totalCost / coverageStats.uniqueJobs) : '—';
 }
 
-function updateProjectSummary({ pricesOnly = false } = {}) {
+function updateProjectSummary({ pricesOnly = false, markDirty = !pricesOnly } = {}) {
     const hasData = project.tracks.length > 0 || project.stations.length > 0;
     projectSummaryDiv.classList.toggle('hidden', !hasData);
     // A price scenario does not change the saved network or walking areas.
-    if (!pricesOnly) markProjectDirty();
+    if (markDirty) markProjectDirty();
 
     const totalLength = project.tracks.reduce((sum, t) => sum + t.lengthKm, 0);
     const trackCost = project.tracks.reduce((sum, t) => sum + (t.cost || 0), 0);
@@ -16954,7 +16976,7 @@ function currentProjectFile() {
         if (savedProjectId) stored.corridorSource = { ...stored.corridorSource, projectId: savedProjectId };
         return new File([JSON.stringify(stored, null, 2) + '\n'], 'transit-project.json', { type: 'application/json' });
     } catch (error) {
-        setStatusMessage(escapeHtml(error.message), true);
+        setStatusMessage(error.message, true);
     }
 }
 
@@ -17004,7 +17026,7 @@ importProjectFile?.addEventListener('change', async () => {
             return;
         }
         console.error(error);
-        setStatusMessage(`${ui('Import failed.', 'Uvoz nije uspio.')} ${escapeHtml(error.message)}`, true);
+        setStatusMessage(`${ui('Import failed.', 'Uvoz nije uspio.')} ${error.message}`, true);
     }
 });
 
@@ -17500,10 +17522,6 @@ saveBtn.onclick = () => {
         setStatusMessage('Pričekajte prije ponovnog spremanja.');
         return;
     }
-    if (project.lines.length === 0) {
-        setStatusMessage('Dodajte barem jednu liniju prije spremanja (grupirajte stanice u liniju).', true);
-        return;
-    }
     closeSharePopup();
     authorInput.value = '';
     saveModalError.textContent = '';
@@ -17527,6 +17545,7 @@ discardChangesBtn.onclick = async () => {
     });
     if (!confirmed) return;
     discardingChanges = true;
+    if (!saved) PRICING_API.clearObjectCosts(PRICING_API.objectCostScope(null));
     if (saved) window.location.href = preserveWorldParams(`?project=${encodeURIComponent(savedProjectId)}`);
     else startFreshProjectInLocation(getProjectLocationId());
 };
@@ -17726,9 +17745,14 @@ modalConfirm.onclick = async () => {
     modalConfirm.disabled = true;
 
     const projectData = buildCanonicalProjectData();
+    // The project stays unsaved until the server answers, so leaving still asks.
+    // What was edited or opened meanwhile decides what the answer applies to.
+    const savedRevision = projectRevision;
+    const savedGeneration = projectGeneration;
+    const savedObjectCosts = PRICING_API.getObjectCosts(currentObjectCostScope());
+    const wasDraft = !savedProjectId;
 
     saveBtn.disabled = true;
-    projectDirty = false;
     updateShareActionAvailability();
     setStatusMessage('Spremam projekt...');
 
@@ -17747,6 +17771,18 @@ modalConfirm.onclick = async () => {
             throw new Error(body.error || `Greska: ${resp.status}`);
         }
         const result = await resp.json();
+        // Each version owns its prices: the new one starts with those it was saved with.
+        for (const [key, eur] of Object.entries(savedObjectCosts)) {
+            PRICING_API.setObjectCost(PRICING_API.objectCostScope(result.id), key, eur);
+        }
+        if (savedGeneration !== projectGeneration) {
+            leaderboardDialog.invalidate();
+            modalConfirm.disabled = false;
+            setStatusMessage(ui(`Project saved as #${result.id}.`, `Projekt spremljen kao #${result.id}.`));
+            return;
+        }
+        if (wasDraft) PRICING_API.clearObjectCosts(PRICING_API.objectCostScope(null));
+        projectDirty = projectRevision !== savedRevision;
         if (loadedParentId) {
             showAncestorLink(loadedParentId, loadedParentAuthorName);
         }
@@ -17765,26 +17801,30 @@ modalConfirm.onclick = async () => {
         syncMapActionButtons();
         updateLeaderboardNavLink();
         history.replaceState(null, '', preserveWorldParams(`?project=${encodeURIComponent(result.id)}`));
-        // A newly saved version owns a separate object-price scope.
         applyPricingOverrides();
         if (isCivilObjectsPanelOpen()) {
             renderCivilObjectsPanel();
             syncCivilObjectsLink();
         }
         const connectionResult = await persistPendingRailConnections(result.id);
+        const stillOpen = savedGeneration === projectGeneration;
         const metricsPending = result.metrics_status === 'pending' || result.metrics_status === 'processing';
         const savedMessage = metricsPending
-            ? `Projekt spremljen kao nova verzija #${escapeHtml(String(result.id))}; poveznica radi odmah. `
-                + 'Pokazatelji dosega čekaju Valhallu i API će ih automatski izračunati kad ponovno bude dostupna. '
-                + 'Projekt će se tada pojaviti na ljestvici.'
-            : `Projekt spremljen kao nova verzija #${escapeHtml(String(result.id))}. `
-                + 'Za drugi preglednik upotrijebite trenutačnu adresu. '
-                + '<a href="leaderboard.html" data-open-leaderboard>Pogledaj ljestvicu</a>';
+            ? ui(
+                `Project saved as new version #${result.id}; its link works right away. `
+                    + 'Walking-area figures are calculated in the background, and the project then joins the leaderboard.',
+                `Projekt spremljen kao nova verzija #${result.id}; poveznica radi odmah. `
+                    + 'Pokazatelji dosega računaju se u pozadini, a projekt se zatim pojavljuje na ljestvici.',
+            )
+            : ui(
+                `Project saved as new version #${result.id}. Use the current address in another browser.`,
+                `Projekt spremljen kao nova verzija #${result.id}. Za drugi preglednik upotrijebite trenutačnu adresu.`,
+            );
         const connectionMessage = connectionResult.saved > 0
             ? ` Spremljeno spojeva: ${connectionResult.saved}.`
             : '';
         const connectionError = connectionResult.failed.length > 0
-            ? ` Spoj nije spremljen: ${escapeHtml(connectionResult.failed.join('; '))}`
+            ? ` Spoj nije spremljen: ${connectionResult.failed.join('; ')}`
             : '';
         // Broken geometry no longer blocks an edit, so saving is the one moment
         // that says out loud how much of it is being carried along.
@@ -17795,15 +17835,22 @@ modalConfirm.onclick = async () => {
         setStatusMessage(
             savedMessage + connectionMessage + problemMessage + connectionError,
             connectionResult.failed.length > 0,
+            metricsPending ? null : { label: ui('View leaderboard', 'Pogledaj ljestvicu'), onClick: () => leaderboardDialog.open() },
         );
+        modalConfirm.disabled = false;
+        if (!stillOpen) return;
         shareBtn.classList.remove('hidden');
         updateShareActionAvailability();
         closeSharePopup();
-        modalConfirm.disabled = false;
         saveDisabledUntil = Date.now() + 10000;
         setTimeout(() => { saveBtn.disabled = !projectDirty; }, 10000);
     } catch (err) {
         console.error(err);
+        if (savedGeneration !== projectGeneration) {
+            modalConfirm.disabled = false;
+            setStatusMessage(ui('The previous project was not saved.', 'Prethodni projekt nije spremljen.'), true);
+            return;
+        }
         projectDirty = true;
         saveBtn.disabled = false;
         updateShareActionAvailability();
@@ -17886,6 +17933,7 @@ copyScreenshotBtn.onclick = () => runShareImageAction(
 // ─── Load Saved Project ─────────────────────────────────────────────────────
 const demandLabelLayers = new Map(); // stationId -> L.marker
 function clearExistingProject() {
+    projectGeneration += 1;
     stationCatchmentRefreshToken += 1;
     closeRailConnectionChoice();
 
@@ -17967,7 +18015,16 @@ function clearExistingProject() {
     if (projectNameLabel) projectNameLabel.textContent = '';
 }
 
+// True once the planner holds something the user made or opened, which a
+// project loaded on the page's own initiative must not replace.
+function plannerHoldsWork() {
+    return project.tracks.length > 0 || project.stations.length > 0
+        || projectDirty || hasDraftLine() || currentMode === 'drawLine';
+}
+
 async function loadSavedProject(projectId, importedData = null, options = {}) {
+    const loadToken = ++projectLoadToken;
+    const isLatestLoad = () => loadToken === projectLoadToken;
     const loadingTextEl = typeof document !== 'undefined' ? document.getElementById('loadingText') : null;
     if (loadingTextEl) {
         loadingTextEl.textContent = options.imported
@@ -17989,6 +18046,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Leaderboard and imported projects can arrive before the planning module.
         // Wait before replacing the draft or classifying any of its stations.
         await window.__stationContractReady;
+        if (!isLatestLoad() || (options.automatic && plannerHoldsWork())) return false;
         if (options.fromLeaderboard) {
             closeSidebarOnMobile();
             if (isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
@@ -17996,6 +18054,10 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             clearRouteEditUndoHistory();
             teardownElevationDock();
             ancestorLinkEl?.classList.add('hidden');
+        }
+        // Prices entered for a draft go with it, not on to the next draft.
+        if (options.imported || (!savedProjectId && project.tracks.length > 0)) {
+            PRICING_API.clearObjectCosts(PRICING_API.objectCostScope(null));
         }
         savedProjectId = projectId;
         clearExistingProject();
@@ -18029,8 +18091,11 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         const storedWalkTime = loadPersistedWalkTime();
         const effectiveWalkTime = normalizeWalkTimeValue(storedWalkTime || data.walkMinutes);
         const effectiveWalkMinutes = parseInt(effectiveWalkTime, 10);
+        // The API calculates walking areas at its own time and reports it in
+        // walk_time_minutes; project_data keeps the time the author chose.
+        const savedCatchmentMinutes = Number(saved.walk_time_minutes ?? saved?.project_data?.walkMinutes);
         const canReuseSavedCatchments = !savedMetricsPending
-            && Number(saved?.project_data?.walkMinutes) === effectiveWalkMinutes;
+            && savedCatchmentMinutes === effectiveWalkMinutes;
         const runtimeLineIds = [];
         const stationsNeedingCatchmentHydration = [];
 
@@ -18120,7 +18185,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
                 markerLayer,
             };
 
-            window.__networkReach.remember(station, Number(saved?.project_data?.walkMinutes), savedStation);
+            window.__networkReach.remember(station, savedCatchmentMinutes, savedStation);
             runtimeStationIds.push(station.id);
             project.stations.push(station);
             attachStationClickHandler(station);
@@ -18202,10 +18267,11 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             const hydrationToken = ++stationCatchmentRefreshToken;
             beginCatchmentBusy();
             Promise.allSettled(stationsNeedingCatchmentHydration.map(async station => {
+                const isCurrent = claimStationCatchment(station);
                 const derivedData = effectiveWalkMinutes > 0
                     ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], effectiveWalkMinutes)
                     : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
-                if (hydrationToken !== stationCatchmentRefreshToken) return;
+                if (hydrationToken !== stationCatchmentRefreshToken || !isCurrent()) return;
                 applyStationCatchmentData(station, derivedData, effectiveWalkMinutes);
                 if (selectedObject?.ref === station) refreshSelectedObjectDetails();
             })).then(hydrationResults => {
@@ -18215,7 +18281,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
                     }
                 });
                 if (hydrationToken === stationCatchmentRefreshToken) {
-                    updateProjectSummary();
+                    updateProjectSummary({ markDirty: false });
                 }
             }).finally(() => {
                 endCatchmentBusy();
@@ -18437,18 +18503,18 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         }
         if (savedMetricsPending) {
             setStatusMessage(
-                `Projekt "${escapeHtml(saved.author_name)}" učitan. `
+                `Projekt "${saved.author_name}" učitan. `
                 + 'Pokazatelji dosega još čekaju Valhallu; API će ih dopuniti automatski kad bude dostupna.',
             );
         } else {
-            setStatusMessage(`Projekt "${escapeHtml(saved.author_name)}" učitan.`);
+            setStatusMessage(`Projekt "${saved.author_name}" učitan.`);
         }
         return true;
     } catch (err) {
         console.error(err);
-        setStatusMessage(err.message, true);
+        if (isLatestLoad()) setStatusMessage(err.message, true);
     } finally {
-        loadingDiv.classList.add('hidden');
+        if (isLatestLoad()) loadingDiv.classList.add('hidden');
         // Here rather than beside the other post-load refreshes: this runs on every
         // load path, and the button's precondition — a saved project carrying a
         // solved profile — is only settled once the load has finished.
@@ -18567,8 +18633,10 @@ const initialProjectLoadPromise = (async () => {
         const projects = await window.__leaderboardApi.createClient({ apiBaseUrl: API_BASE_URL }).fetchLeaderboard();
         leaderboardCount = projects.length;
         updateLeaderboardNavLink();
-        if (!loadProjectId && !blankProjectRequested && !liveNetworkSceneRequested && !station3DDeepLinkRequested && projects[0]?.id) {
-            loadSavedProject(projects[0].id).then(showPlannerCabHint);
+        if (!loadProjectId && !blankProjectRequested && !liveNetworkSceneRequested && !station3DDeepLinkRequested && projects[0]?.id
+            && projectLoadToken === 0 && !plannerHoldsWork()) {
+            loadSavedProject(projects[0].id, null, { automatic: true })
+                .then(loaded => { if (loaded) showPlannerCabHint(); });
         }
     } catch {
         // silently ignore
