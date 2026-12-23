@@ -662,7 +662,7 @@
       text(planField('landToday'), formatCost(land.todayEur));
       text(planField('landPlan'), formatCost(land.planEur));
       text(planField('landSold'), `${formatNumber(land.sold)} / ${formatNumber(land.plots)} · ${formatCost(land.soldEur)}`);
-      text(planCard.querySelector('[data-plan-sell]'), ui(`Sell all ${formatNumber(land.unsold)} plots (+${formatCost(land.unsoldEur)})`, `Prodaj sve parcele: ${formatNumber(land.unsold)} (+${formatCost(land.unsoldEur)})`));
+      text(planCard.querySelector('[data-plan-sell]'), ui(`Sell all ${formatNumber(land.unsold)} plots (+${formatCostShort(land.unsoldEur)})`, `Prodaj sve parcele: ${formatNumber(land.unsold)} (+${formatCostShort(land.unsoldEur)})`));
     }
     if (plan.works) text(planField('works'), `${formatCost(plan.works.paidEur)} / ${formatCost(plan.works.totalEur)}`);
     const years = Math.ceil(progress.yearsLeft);

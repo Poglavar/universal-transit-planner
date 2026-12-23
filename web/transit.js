@@ -215,7 +215,7 @@ function clearFundParcelSelection() {
         map.removeLayer(fundSelectedParcelLayer);
         fundSelectedParcelLayer = null;
     }
-    if (selectedObject?.type === 'parcelValuation') {
+    if (selectedObject?.type === 'parcelValuation' || selectedObject?.type === 'ugtPlot') {
         deselectObject();
     }
 }
@@ -353,6 +353,7 @@ const budgetDay = () => window.cityFinance?.getState().simDaysElapsed ?? 0;
 const ugtPlanDays = () => Math.max(0, budgetDay() - ugtPlan.startDay);
 
 function clearUgtPlan() {
+    if (selectedObject?.type === 'ugtPlot') deselectObject();
     ugtPlanRequest += 1;
     ugtPlan?.layers?.remove();
     ugtPlan = null;
@@ -368,6 +369,13 @@ function drawUgtPlan({ plots, publicLand, buildings }) {
         ugtPlan.buildingLayers.push({ layer, phase: null });
     }
     return layers;
+}
+
+// The clicked plot's borders, above the plan's buildings.
+function highlightUgtPlot(plot) {
+    fundSelectedParcelLayer = L.geoJSON(plot.geometry, {
+        pane: UGT_PLAN_PANE, interactive: false, style: { className: 'ugt-plan-selected' },
+    }).addTo(map);
 }
 
 function showUgtPlanOnMap() {
@@ -6588,6 +6596,13 @@ function formatCost(eur) {
     return `${formatNumber(eur)} EUR`;
 }
 
+// Short enough for a button: 100,030 reads 100k.
+function formatCostShort(eur) {
+    const thousands = Math.round(eur / 1000);
+    if (thousands < 1) return formatCost(eur);
+    return thousands < 1000 ? `${thousands}k EUR` : formatCost(Math.max(eur, 1_000_000));
+}
+
 function formatDistanceMeters(distanceMeters) {
     if (distanceMeters >= 1000) {
         const kilometers = distanceMeters / 1000;
@@ -12443,7 +12458,8 @@ function buildSelectionHTML(type, ref) {
                 ${statusRow}
             `;
             if (parcel.is_sellable && !sold) {
-                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${valueText})`, `Prodaj gradsko zemljište (+${valueText})`)}</button>`;
+                const priceText = formatCostShort(parcel.market_value_eur);
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${priceText})`, `Prodaj gradsko zemljište (+${priceText})`)}</button>`;
             } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${valueText})`, `Pokreni izvlaštenje (~1 god., −${valueText})`)}</button>`;
             }
@@ -12469,7 +12485,7 @@ function buildSelectionHTML(type, ref) {
             + (cityPlot?.sale ? row(ui('Status', 'Status'), ui(`Sold for ${formatCost(cityPlot.sale.priceEur)}`, `Prodano za ${formatCost(cityPlot.sale.priceEur)}`)) : '')
             + (ref.land && !cityPlot && !ref.land.cityShare ? row(ui('Building', 'Gradnja'), ui('By its owners, without a sale', 'Grade vlasnici, bez prodaje')) : '');
         if (cityPlot && !cityPlot.sale) {
-            extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell sel-popup-btn-sell-plot" type="button">${ui(`Sell (+${formatCost(cityPlot.priceEur)})`, `Prodaj (+${formatCost(cityPlot.priceEur)})`)}</button>`;
+            extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell sel-popup-btn-sell-plot" type="button">${ui(`Sell (+${formatCostShort(cityPlot.priceEur)})`, `Prodaj (+${formatCostShort(cityPlot.priceEur)})`)}</button>`;
         }
     } else if (type === 'transferLink') {
         const link = ref;
@@ -12942,7 +12958,7 @@ function deselectObject({ keepMode = false } = {}) {
         if (catchmentLayer) { map.removeLayer(catchmentLayer); catchmentLayer = null; }
         if (catchmentMarker) { map.removeLayer(catchmentMarker); catchmentMarker = null; }
         closeMapContextMenu();
-    } else if (selectedObject.type === 'parcelValuation') {
+    } else if (selectedObject.type === 'parcelValuation' || selectedObject.type === 'ugtPlot') {
         if (fundSelectedParcelLayer) {
             map.removeLayer(fundSelectedParcelLayer);
             fundSelectedParcelLayer = null;
@@ -13018,6 +13034,8 @@ function selectObject(type, id, ref, clickLatLng) {
         }
     } else if (type === 'parcelValuation') {
         // Rendered via buildSelectionHTML() inside renderSelectionSheet() below.
+    } else if (type === 'ugtPlot') {
+        highlightUgtPlot(ref);
     } else if (type === 'transferLink') {
         const link = ref;
         if (link.layer) {

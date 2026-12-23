@@ -10,6 +10,7 @@
     --ugt-plan-paved: #94a3b8;
     --ugt-plan-water: #0ea5e9;
     --ugt-plan-sale: #facc15;
+    --ugt-plan-selected: #e11d48;
     color-scheme: light;
     --surface-page: #f5f7fb;
     --surface-panel: rgba(252, 253, 255, 0.97);
@@ -1494,6 +1495,11 @@
 .ugt-plan-plot.is-for-sale {
     fill: var(--ugt-plan-sale);
     fill-opacity: 0.35;
+}
+.ugt-plan-selected {
+    fill: none;
+    stroke: var(--ugt-plan-selected);
+    stroke-width: 4px;
 }
 .ugt-plan-building {
     fill: var(--ugt-plan-building);
