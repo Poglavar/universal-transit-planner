@@ -1,24 +1,48 @@
-// A wiring guard, not a behaviour test (the planner has no browser test setup of its own): the
-// three places where the author adds or deletes a train must mark the proposal as changed, or
-// Save stays closed after a change of the fleet alone. Opening the cab also adds a train where
-// a line has none, and must not mark anything. Checked in the page by hand on 2026-12-17.
+// The author's own change of the fleet must mark the proposal as changed, or Save stays closed
+// after it. Opening the cab also adds a train where a line has none, and must not mark anything.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import vm from 'node:vm';
 
 const planner = await readFile(new URL('../web/transit.js', import.meta.url), 'utf8');
 const count = pattern => (planner.match(pattern) || []).length;
 
-test('adding a train from the depot popup or the line sheet marks the proposal as changed', () => {
-    assert.equal(count(/if \(addTrainToLine\(line, depotOffset \|\| 0\)\) markProjectDirty\(\);/g), 1);
-    assert.equal(count(/if \(addTrainToLine\(line\)\) markProjectDirty\(\);/g), 1);
+function buyer({ affordable = true, added = true } = {}) {
+    const calls = [];
+    const context = vm.createContext({
+        trainPriceEur: () => 3.5e6, formatCost: String, ui: en => en, window: {},
+        canAffordBuild: eur => { calls.push(`afford ${eur}`); return affordable; },
+        addTrainToLine: (line, offset) => { calls.push(`add at ${offset}`); return added ? {} : null; },
+        settleBuildBudget: () => calls.push('settle'),
+        markProjectDirty: () => calls.push('changed'),
+        setStatusMessage: () => {},
+    });
+    const start = planner.indexOf('function buyTrain(');
+    vm.runInContext(planner.slice(start, planner.indexOf('\n}\n', start) + 3), context);
+    return { calls, buy: () => context.buyTrain({}, 40) };
+}
+
+test('buying a train pays for it and marks the proposal as changed', () => {
+    const { calls, buy } = buyer();
+    assert.equal(buy(), true);
+    assert.deepEqual(calls, ['afford 3500000', 'add at 40', 'settle', 'changed']);
 });
 
-test('deleting a train marks the proposal as changed', () => {
-    assert.equal(count(/removeTrainFromLine\(line, train\);\s+if \(\(line\.trains \|\| \[\]\)\.length < trainsBefore\) markProjectDirty\(\);/g), 1);
+test('a train that cannot be paid for or added changes nothing', () => {
+    const poor = buyer({ affordable: false });
+    assert.equal(poor.buy(), false);
+    assert.deepEqual(poor.calls, ['afford 3500000']);
+    const refused = buyer({ added: false });
+    assert.equal(refused.buy(), false);
+    assert.equal(refused.calls.includes('changed'), false);
 });
 
-test('no other call that adds a train marks the proposal (the cab puts one on an empty line)', () => {
-    assert.equal(count(/addTrainToLine\(/g), 5, 'the function, two author paths and two cab paths');
-    assert.equal(count(/addTrainToLine\([^)]*\)\) markProjectDirty\(\)/g), 2);
+test('the depot popup and the line sheet buy their trains, and only the cab adds one directly', () => {
+    assert.equal(count(/^ +buyTrain\(line(, depotOffset \|\| 0)?\);$/gm), 2);
+    assert.equal(count(/addTrainToLine\(/g), 4, 'the function, buyTrain and two cab paths');
+});
+
+test('deleting a train settles the budget and marks the proposal as changed', () => {
+    assert.equal(count(/removeTrainFromLine\(line, train\);\s+if \(\(line\.trains \|\| \[\]\)\.length < trainsBefore\) \{\s+settleBuildBudget\(\);\s+markProjectDirty\(\);/g), 1);
 });
