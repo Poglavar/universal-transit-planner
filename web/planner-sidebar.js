@@ -491,7 +491,7 @@
           <div class="b-fund-row"><span>${ui('Sold', 'Prodano')}</span><strong data-plan-field="landSold"></strong></div>
         </div>
         <div class="b-fund-rows" data-plan-works hidden>
-          <div class="b-fund-row"><span>${ui('Streets and parks, paid by the city', 'Ulice i parkovi, plaća Grad')}</span><strong data-plan-field="works"></strong></div>
+          <div class="b-fund-row"><span>${ui('Streets and parks', 'Ulice i parkovi')}</span><strong data-plan-field="works"></strong></div>
         </div>
         <div class="b-fund-plan-sale" data-plan-sale hidden>
           <button type="button" class="b-fund-btn is-primary" data-plan-sell></button>
