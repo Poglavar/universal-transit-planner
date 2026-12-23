@@ -402,6 +402,7 @@
         existing: ui('Existing', 'Postojeće'),
         funded: ui('With a budget', 'S proračunom'),
     });
+    tabFundedBtn?.prepend(`${TAB_LABELS.funded} `);
 
     function formatNumber(value) {
         return Math.round(value).toLocaleString(UI_LOCALE);
