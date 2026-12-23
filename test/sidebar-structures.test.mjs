@@ -33,8 +33,11 @@ function fixture() {
 }
 
 test('the sidebar and shared links open the same structures and elevation view', () => {
-    assert.match(source('planner-sidebar.js'), /files\.append\(viewer,ugt,chain,objects\)/);
-    assert.match(source('planner-sidebar.js'), /objects\.onclick\s*=\s*openSidebarStructures/);
+    const sidebar = source('planner-sidebar.js');
+    assert.ok(sidebar.indexOf("id('openChainage')") < sidebar.indexOf('nav.replaceChildren('),
+        'openChainage must be captured before nav.replaceChildren detaches it');
+    assert.match(sidebar, /files\.append\(viewer,ugt,chain,objects\)/);
+    assert.match(sidebar, /objects\.onclick\s*=\s*openSidebarStructures/);
     const deepLink=transit.slice(transit.indexOf("const structures = urlParams.get('structures')"));
     assert.match(deepLink,/openStructuresWithProfile\(track\)/);
     const {scope,calls,solved}=fixture();

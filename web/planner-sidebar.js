@@ -206,7 +206,7 @@
   new ResizeObserver(()=>{
     if (mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) syncViewportChrome();
   }).observe(id('elevationDock'));
-  files.append(...[viewer,ugt,chain,objects].filter(Boolean));
+  files.append(viewer,ugt,chain,objects);
   actionGrid.append(files);
   settingsHead.append(actionGrid);
 
