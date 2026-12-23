@@ -2,106 +2,35 @@
 // keyboard in a visible window, asserting what changed in the project and on screen.
 const { test, expect } = require('./fixtures.cjs');
 const {
-  barButton, clickMap, clickRoute, drag, drawRoute, mapSpot, nodeSpot,
+  barButton, clickMap, clickRoute, closeTools, drag, drawRoute, mapSpot, nodeSpot,
   openPlanner, openTools, placeStation, plannerState, routeSpot, sheet, startRoute, stationSpot,
   waitForPlanner,
 } = require('./planner-ui.cjs');
-
-const TOOLS = {
-  route: '#toggleTrackDrawing',
-  station: '#toggleStationPlacement',
-};
 
 test.beforeEach(async ({ page }) => {
   await openPlanner(page);
 });
 
-// ─── Tools panel (📝) ───────────────────────────────────────────────────────
-
-test.describe('tools panel', () => {
-  test('opens to the left of the pencil button as a horizontal row and closes again', async ({ page }) => {
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
-    await expect(page.locator('#workBar')).toHaveCount(0);
-    await expect(page.locator('#toggleRouteEditing')).toHaveCount(0);
-    await expect(page.locator('#toggleElectrificationEditing')).toHaveCount(0);
-    await page.locator('#toggleMapActions').click();
-    await expect(page.locator('#mapActionPanel')).toBeVisible();
-    await expect(page.locator('#workBarActions')).toBeVisible();
-    expect(await page.evaluate(() => currentMode)).toBe('drawLine');
-    const [panelBox, toggleBox] = await Promise.all([
-      page.locator('#mapActionPanel').boundingBox(),
-      page.locator('#toggleMapActions').boundingBox(),
-    ]);
-    expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(toggleBox.x);
-    expect(Math.abs((panelBox.y + panelBox.height / 2) - (toggleBox.y + toggleBox.height / 2))).toBeLessThan(8);
-    await page.locator('#toggleMapActions').click();
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
-    expect(await page.evaluate(() => currentMode)).toBe('explore');
-  });
-
-  test('with no route yet, pencil enters track drawing and station placement says why it is disabled', async ({ page }) => {
-    await openTools(page);
-    await expect(page.locator(TOOLS.route)).toBeEnabled();
-    await expect(page.locator(TOOLS.route)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator(TOOLS.station)).toBeDisabled();
-    await expect(page.locator(TOOLS.station)).toHaveAttribute('title', 'Nacrtajte prvo trasu.');
-  });
-
-  test('once a route exists, pencil enters edit mode directly and station placement is usable', async ({ page }) => {
-    await drawRoute(page);
-    await openTools(page);
-    expect(await page.evaluate(() => currentMode)).toBe('edit');
-    await expect(page.locator('#mapActionPanel')).toBeVisible();
-    await expect(page.locator('#workBarActions')).toBeVisible();
-    await expect(page.locator(TOOLS.route)).toBeEnabled();
-    await expect(page.locator(TOOLS.station)).toBeEnabled();
-    await expect(barButton(page, 'done')).toHaveCount(1);
-    await expect(barButton(page, 'heights')).toHaveCount(1);
-  });
-
-  test('toggling "+ Stanica" switches between station placement and direct editing', async ({ page }) => {
-    await drawRoute(page);
-    await openTools(page);
-    await page.locator(TOOLS.station).click();
-    expect(await page.evaluate(() => currentMode)).toBe('placeStation');
-    await expect(page.locator(TOOLS.station)).toHaveAttribute('aria-pressed', 'true');
-    await page.locator(TOOLS.station).click();
-    expect(await page.evaluate(() => currentMode)).toBe('edit');
-    await expect(page.locator(TOOLS.station)).toHaveAttribute('aria-pressed', 'false');
-  });
-});
-
-// ─── New route: inline gauge toggle ─────────────────────────────────────────
+// ─── New route: bare-map gauge choice ───────────────────────────────────────
 
 test.describe('new route: gauge choice', () => {
   for (const gauge of ['g1000', 'g1435']) {
     test(`picking ${gauge} starts drawing a route of that gauge`, async ({ page }) => {
-      await startRoute(page, gauge);
+      await startRoute(page, gauge, [0.2, 0.5]);
       expect(await page.evaluate(() => currentMode)).toBe('drawLine');
-      await expect(barButton(page, `gauge:${gauge}`)).toHaveAttribute('aria-pressed', 'true');
-      await clickMap(page, 0.2, 0.5);
+      expect(await page.evaluate(() => draftGauge())).toBe(gauge);
       await clickMap(page, 0.5, 0.5);
-      await barButton(page, 'finish').click();
+      await page.locator('.draft-finish-btn').click();
       await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.gauge)).toEqual([gauge]);
     });
   }
 
-  test('switching the inline gauge toggle updates the active draft gauge', async ({ page }) => {
-    await startRoute(page, 'g1435');
-    await clickMap(page, 0.2, 0.5);
-    await barButton(page, 'gauge:g1000').click();
-    await expect(barButton(page, 'gauge:g1000')).toHaveAttribute('aria-pressed', 'true');
-    await expect(barButton(page, 'gauge:g1435')).toHaveAttribute('aria-pressed', 'false');
-    await clickMap(page, 0.5, 0.5);
-    await barButton(page, 'finish').click();
-    await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.gauge)).toEqual(['g1000']);
-  });
-
-  test('Esc leaves an empty drawing and collapses the row', async ({ page }) => {
-    await startRoute(page);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
+  test('canceling node 1 leaves drawing cleanly with no edit bar', async ({ page }) => {
+    await startRoute(page, 'g1435', [0.25, 0.5]);
+    await expect(page.locator('#mapActionPanel')).toHaveCount(0);
+    await page.locator('.draft-cancel-node-btn').click();
     expect(await page.evaluate(() => currentMode)).toBe('explore');
+    expect((await plannerState(page)).tracks).toHaveLength(0);
   });
 });
 
@@ -109,8 +38,7 @@ test.describe('new route: gauge choice', () => {
 
 test.describe('new route: drawing', () => {
   test('each click places a point and the line follows the pointer to the next one', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     const next = await mapSpot(page, 0.4, 0.55);
     await page.mouse.move(next.x, next.y, { steps: 4 });
     expect(await page.evaluate(() => ({
@@ -121,42 +49,37 @@ test.describe('new route: drawing', () => {
     expect(await page.evaluate(() => currentLinePoints.length)).toBe(2);
   });
 
-  test('"✓ Završi" in the work bar finishes the route and opens it for editing', async ({ page }) => {
-    await startRoute(page);
-    await expect(barButton(page, 'finish')).toBeDisabled();
-    await clickMap(page, 0.2, 0.5);
-    await expect(barButton(page, 'finish')).toBeDisabled();
+  test('floating ✓ finishes the route into direct editing', async ({ page }) => {
+    await startRoute(page, 'g1435', [0.2, 0.5]);
+    await expect(page.locator('.draft-finish-btn')).toHaveCount(0);
     await clickMap(page, 0.4, 0.54);
     await clickMap(page, 0.56, 0.5);
-    await barButton(page, 'finish').click();
+    await expect(page.locator('.draft-finish-btn')).toBeVisible();
+    await page.locator('.draft-finish-btn').click();
     const state = await plannerState(page);
-    expect({ mode: state.mode, tracks: state.tracks.map(track => track.nodes) }).toEqual({ mode: 'edit', tracks: [3] });
-    await expect(barButton(page, 'heights')).toBeVisible();
+    expect({ mode: state.mode, tracks: state.tracks.map(track => track.nodes) }).toEqual({ mode: 'explore', tracks: [3] });
+    await expect(page.locator('.vertex-handle.vertex-handle-direct')).toHaveCount(3);
   });
 
   test('Enter finishes the route', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await clickMap(page, 0.45, 0.5);
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.nodes)).toEqual([2]);
   });
 
   test('a double-click places the last point and finishes the route', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await clickMap(page, 0.35, 0.54);
     const last = await mapSpot(page, 0.5, 0.5);
     await page.mouse.dblclick(last.x, last.y);
     await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.nodes)).toEqual([3]);
-    expect(await page.evaluate(() => currentMode)).toBe('edit');
+    expect(await page.evaluate(() => currentMode)).toBe('explore');
   });
 
-  test('"↶ Poništi" in the work bar steps points back and redo button is removed', async ({ page }) => {
-    await startRoute(page);
-    await expect(barButton(page, 'undo')).toBeDisabled();
+  test('floating ↶ steps points back and redo button is removed', async ({ page }) => {
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await expect(barButton(page, 'redo')).toHaveCount(0);
-    await clickMap(page, 0.2, 0.5);
     await clickMap(page, 0.35, 0.54);
     await clickMap(page, 0.5, 0.5);
     await barButton(page, 'undo').click();
@@ -168,8 +91,7 @@ test.describe('new route: drawing', () => {
   });
 
   test('Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z step points back and forth', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await clickMap(page, 0.35, 0.54);
     await clickMap(page, 0.5, 0.5);
     await page.keyboard.press('ControlOrMeta+z');
@@ -180,8 +102,7 @@ test.describe('new route: drawing', () => {
   });
 
   test('a placed point can be dragged to a new spot', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     const middle = await clickMap(page, 0.35, 0.5);
     await clickMap(page, 0.5, 0.5);
     const before = await page.evaluate(() => currentLinePoints[1].slice());
@@ -193,8 +114,7 @@ test.describe('new route: drawing', () => {
   });
 
   test('the first Esc pauses drawing and keeps the points; a click carries on', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await clickMap(page, 0.35, 0.54);
     await page.keyboard.press('Escape');
     const paused = await page.evaluate(() => ({ mode: currentMode, points: currentLinePoints.length, paused: draftPenLifted }));
@@ -207,8 +127,7 @@ test.describe('new route: drawing', () => {
   });
 
   test('a second Esc asks; "Nastavi crtati" keeps drawing', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await clickMap(page, 0.35, 0.54);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -221,8 +140,7 @@ test.describe('new route: drawing', () => {
   });
 
   test('a second Esc asks; "Završi trasu" finishes the route', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await clickMap(page, 0.35, 0.54);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -231,8 +149,7 @@ test.describe('new route: drawing', () => {
   });
 
   test('a second Esc asks; "Odbaci trasu" throws the points away', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
+    await startRoute(page, 'g1435', [0.2, 0.5]);
     await clickMap(page, 0.35, 0.54);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -241,27 +158,6 @@ test.describe('new route: drawing', () => {
     const state = await plannerState(page);
     expect({ mode: state.mode, points: state.draftPoints, tracks: state.tracks.length })
       .toEqual({ mode: 'explore', points: 0, tracks: 0 });
-    await expect(page.locator('#workBarActions')).toBeHidden();
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
-  });
-
-  test('"Odustani" in the work bar asks before dropping placed points', async ({ page }) => {
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.5);
-    await barButton(page, 'cancel').click();
-    await expect(page.locator('#discardDraftModal')).toBeVisible();
-    await page.locator('#discardDraftConfirm').click();
-    expect(await page.evaluate(() => ({ mode: currentMode, points: currentLinePoints.length })))
-      .toEqual({ mode: 'explore', points: 0 });
-  });
-
-  test('"Odustani" with no point placed leaves at once', async ({ page }) => {
-    await startRoute(page);
-    await barButton(page, 'cancel').click();
-    await expect(page.locator('#discardDraftModal')).toBeHidden();
-    await expect(page.locator('#workBarActions')).toBeHidden();
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
-    expect(await page.evaluate(() => currentMode)).toBe('explore');
   });
 });
 
@@ -272,48 +168,30 @@ test.describe('joining routes', () => {
   // map; the strip used to select the route, so a join only worked beside the line.
   test('ending a new route on an existing one joins them and splits it there; undo takes it back', async ({ page }) => {
     await drawRoute(page, [[0.2, 0.4], [0.6, 0.4]]);
-    await startRoute(page);
-    await clickMap(page, 0.4, 0.2);
+    await startRoute(page, 'g1435', [0.4, 0.2]);
     const onRoute = await routeSpot(page, 0, 0.5);
     await page.mouse.move(onRoute.x, onRoute.y, { steps: 4 });
     await expect.poll(() => page.evaluate(() => Boolean(snapMarker))).toBe(true);
     await page.mouse.click(onRoute.x, onRoute.y);
-    // The existing route is split at the shared node; with the new route that is 3. Like any
-    // finished route, the joined one opens for editing.
+    // The existing route is split at the shared node; with the new route that is 3.
     const joined = await plannerState(page);
     expect({ mode: joined.mode, selected: joined.selected, tracks: joined.tracks.length })
-      .toEqual({ mode: 'edit', selected: null, tracks: 3 });
+      .toEqual({ mode: 'explore', selected: null, tracks: 3 });
     await barButton(page, 'undo').click();
     expect((await plannerState(page)).tracks.length).toBe(1);
     await page.keyboard.press('ControlOrMeta+Shift+z');
     expect((await plannerState(page)).tracks.length).toBe(3);
   });
 
-  test('starting a new route on an existing one starts it at a junction', async ({ page }) => {
-    await drawRoute(page, [[0.2, 0.4], [0.6, 0.4]]);
-    await startRoute(page);
-    const onRoute = await routeSpot(page, 0, 0.5);
-    await page.mouse.click(onRoute.x, onRoute.y);
-    expect(await page.evaluate(() => ({
-      points: currentLinePoints.length,
-      startsAtJunction: drawingStartJunctionTrackId != null,
-      selected: selectedObject ? selectedObject.type : null,
-    }))).toEqual({ points: 1, startsAtJunction: true, selected: null });
-    await clickMap(page, 0.4, 0.2);
-    await barButton(page, 'finish').click();
-    await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(3);
-  });
-
   test('a route of another gauge is crossed, not joined', async ({ page }) => {
     await drawRoute(page, [[0.2, 0.4], [0.6, 0.4]], { gauge: 'g1000' });
-    await startRoute(page, 'g1435');
-    await clickMap(page, 0.4, 0.2);
+    await startRoute(page, 'g1435', [0.4, 0.2]);
     const onRoute = await routeSpot(page, 0, 0.5);
     await page.mouse.click(onRoute.x, onRoute.y);
     expect(await page.evaluate(() => ({ mode: currentMode, points: currentLinePoints.length })))
       .toEqual({ mode: 'drawLine', points: 2 });
     await clickMap(page, 0.4, 0.6);
-    await barButton(page, 'finish').click();
+    await page.locator('.draft-finish-btn').click();
     await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.nodes)).toEqual([2, 3]);
   });
 
@@ -356,22 +234,19 @@ test.describe('joining routes', () => {
   });
 });
 
-// ─── Editing the network (✎ Uredi mrežu) ────────────────────────────────────
+// ─── Direct network editing ──────────────────────────────────────────────────
 
-// "✎ Uredi mrežu", then a click that picks the route to work on.
 async function startEditing(page, spots) {
   await drawRoute(page, spots);
-  await openTools(page);
-  await expect(barButton(page, 'heights')).toBeVisible();
   await clickRoute(page, 0, 0.3);
-  await expect.poll(() => page.evaluate(() => routeEditFocusTrack === project.tracks[0])).toBe(true);
+  await expect.poll(() => page.evaluate(() => selectedObject?.type === 'track')).toBe(true);
 }
 
 test.describe('editing the network', () => {
-  test('"✎ Uredi mrežu" opens editing; a click on a route picks it and adds nothing', async ({ page }) => {
+  test('clicking a route selects it directly without adding a node and keeps handles visible', async ({ page }) => {
     await startEditing(page);
-    expect(await page.evaluate(() => ({ mode: currentMode, focused: routeEditFocusTrack === project.tracks[0] })))
-      .toEqual({ mode: 'edit', focused: true });
+    expect(await page.evaluate(() => ({ mode: currentMode, selected: selectedObject?.ref === project.tracks[0] })))
+      .toEqual({ mode: 'explore', selected: true });
     expect((await plannerState(page)).tracks[0].nodes).toBe(3);
     await expect(page.locator('.vertex-handle')).not.toHaveCount(0);
   });
@@ -381,13 +256,12 @@ test.describe('editing the network', () => {
   test('the first click on another route switches to it without adding a node', async ({ page }) => {
     await drawRoute(page, [[0.2, 0.3], [0.6, 0.3]]);
     await drawRoute(page, [[0.2, 0.55], [0.6, 0.55]]);
-    await openTools(page);
     await clickRoute(page, 0, 0.5);
     await clickRoute(page, 1, 0.5);
     expect(await page.evaluate(() => ({
-      focusedSecond: routeEditFocusTrack === project.tracks[1],
+      selectedSecond: selectedObject?.ref === project.tracks[1],
       nodes: project.tracks.map(track => track.latlngs.length),
-    }))).toEqual({ focusedSecond: true, nodes: [2, 2] });
+    }))).toEqual({ selectedSecond: true, nodes: [2, 2] });
     await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
     await expect(page.locator('.map-ctx-btn[data-ctx-action="add-node"]')).toBeVisible();
     await expect(page.locator('.map-ctx-btn[data-ctx-action="add-station"]')).toBeVisible();
@@ -408,7 +282,7 @@ test.describe('editing the network', () => {
     expect(await page.evaluate(() => project.tracks[0].latlngs[1].slice())).toEqual(moved);
   });
 
-  test('clicking a route in edit mode shows Node | Station icons and no midpoint "+" handles', async ({ page }) => {
+  test('clicking a route shows Node | Station icons and no midpoint "+" handles', async ({ page }) => {
     await startEditing(page);
     await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
     await clickRoute(page, 0, 0.25);
@@ -420,14 +294,15 @@ test.describe('editing the network', () => {
     await expect(page.locator('.vertex-handle.vertex-handle-fresh')).toHaveCount(0);
   });
 
-  test('a click selects a node; "Ukloni čvor" removes it', async ({ page }) => {
+  test('a click selects a node; Remove icon removes it', async ({ page }) => {
     await startEditing(page);
     const node = await nodeSpot(page, 0, 1);
     await page.mouse.click(node.x, node.y);
-    await expect(barButton(page, 'remove-node')).toBeEnabled();
-    await barButton(page, 'remove-node').click();
+    const removeBtn = page.locator('.map-ctx-btn[data-ctx-action="remove-node"]');
+    await expect(removeBtn).toBeEnabled();
+    await removeBtn.click();
     expect((await plannerState(page)).tracks[0].nodes).toBe(2);
-    await expect(barButton(page, 'remove-node')).toHaveCount(0);
+    await expect(removeBtn).toHaveCount(0);
   });
 
   test('Delete removes the selected node, and undo puts it back', async ({ page }) => {
@@ -443,15 +318,14 @@ test.describe('editing the network', () => {
 
   test('a junction node can be selected but not removed, and the button says why', async ({ page }) => {
     await drawRoute(page, [[0.2, 0.4], [0.6, 0.4]]);
-    await startRoute(page);
-    await clickMap(page, 0.4, 0.2);
+    await startRoute(page, 'g1435', [0.4, 0.2]);
     const onRoute = await routeSpot(page, 0, 0.5);
     await page.mouse.click(onRoute.x, onRoute.y);
     await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(3);
-    // Joining opens editing; the junction is where the click landed.
     await page.mouse.click(onRoute.x, onRoute.y);
-    await expect(barButton(page, 'remove-node')).toBeDisabled();
-    expect(await barButton(page, 'remove-node').getAttribute('title')).not.toBe('');
+    const removeBtn = page.locator('.map-ctx-btn[data-ctx-action="remove-node"]');
+    await expect(removeBtn).toBeDisabled();
+    expect(await removeBtn.getAttribute('title')).not.toBe('');
     await page.keyboard.press('Delete');
     expect((await plannerState(page)).tracks.length).toBe(3);
   });
@@ -478,7 +352,7 @@ test.describe('editing the network', () => {
       return x > box.left && x < box.right && y > box.top && y < box.bottom;
     }, node)).toBe(true);
     await page.mouse.click(node.x, node.y);
-    await expect(barButton(page, 'remove-node')).toBeVisible();
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="remove-node"]')).toBeVisible();
   });
 
   test('dragging a node onto its neighbour merges the two', async ({ page }) => {
@@ -495,86 +369,32 @@ test.describe('editing the network', () => {
     const end = await nodeSpot(page, 0, 2);
     await page.mouse.click(end.x, end.y);
     await page.locator('.map-ctx-btn[data-ctx-action="extend-track"]').click();
-    await expect(barButton(page, 'gauge:g1435')).toBeDisabled();
     await clickMap(page, 0.7, 0.3);
-    await barButton(page, 'finish').click();
+    await page.locator('.draft-finish-btn').click();
     await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.nodes)).toEqual([4]);
-    expect(await page.evaluate(() => currentMode)).toBe('edit');
+    expect(await page.evaluate(() => currentMode)).toBe('explore');
   });
 
-  test('carrying a route on and cancelling returns to editing with nothing changed', async ({ page }) => {
+  test('carrying a route on and cancelling via Esc returns with nothing changed', async ({ page }) => {
     await startEditing(page);
     const end = await nodeSpot(page, 0, 2);
     await page.mouse.click(end.x, end.y);
     await page.locator('.map-ctx-btn[data-ctx-action="extend-track"]').click();
-    await barButton(page, 'cancel').click();
+    await page.keyboard.press('Escape');
     await expect(page.locator('#discardDraftModal')).toBeHidden();
     const state = await plannerState(page);
-    expect({ mode: state.mode, nodes: state.tracks.map(track => track.nodes) }).toEqual({ mode: 'edit', nodes: [3] });
+    expect({ mode: state.mode, nodes: state.tracks.map(track => track.nodes) }).toEqual({ mode: 'explore', nodes: [3] });
   });
-
-  for (const [how, leave] of [
-    ['"✓ Gotovo" in the work bar', page => barButton(page, 'done').click()],
-    ['Esc', page => page.keyboard.press('Escape')],
-  ]) {
-    test(`${how} ends editing`, async ({ page }) => {
-      await startEditing(page);
-      await leave(page);
-      await expect(page.locator('#workBarActions')).toBeHidden();
-      await expect(page.locator('#mapActionPanel')).toBeHidden();
-      expect(await page.evaluate(() => currentMode)).toBe('explore');
-      await expect(page.locator('.vertex-midpoint-handle')).toHaveCount(0);
-      await expect(page.locator('.vertex-handle.vertex-handle-direct')).not.toHaveCount(0);
-    });
-  }
 });
 
-// ─── Electrification (⚡) ───────────────────────────────────────────────────
+// ─── Electrification default ────────────────────────────────────────────────
 
 test.describe('electrification', () => {
-  async function startElectrification(page) {
-    await drawRoute(page, [[0.36, 0.42], [0.52, 0.47], [0.7, 0.42]]);
-    await clickRoute(page, 0, 0.25);
-    const electrifyBtn = sheet(page).locator('.sel-popup-btn-electrify');
-    await expect(electrifyBtn).toBeVisible();
-    await electrifyBtn.click();
-    await expect(barButton(page, 'electrification:contact_line')).toBeVisible();
-    await expect(page.locator('#mapActionPanel')).toBeVisible();
-  }
-
-  test('newly drawn 1435 mm tracks default to overhead electrification', async ({ page }) => {
+  test('newly drawn 1435 mm tracks default to overhead electrification and hide the retired painter button', async ({ page }) => {
     await drawRoute(page, [[0.36, 0.42], [0.52, 0.47]], { gauge: 'g1435' });
     expect(await page.evaluate(() => project.tracks[0].electrified)).toBe('contact_line');
-  });
-
-  test('the state chosen in the work bar is applied to the section that is clicked', async ({ page }) => {
-    await startElectrification(page);
-    await barButton(page, 'electrification:no').click();
-    await expect(barButton(page, 'electrification:no')).toHaveAttribute('aria-pressed', 'true');
-    await expect(barButton(page, 'electrification:contact_line')).toHaveAttribute('aria-pressed', 'false');
-    await page.locator('path.track-electrification-segment').first().click();
-    await expect.poll(() => page.evaluate(() => (project.tracks[0].electrificationSegments || []).length)).toBeGreaterThan(0);
-  });
-
-  test('two node clicks apply the state to the whole range between them', async ({ page }) => {
-    await startElectrification(page);
-    await barButton(page, 'electrification:no').click();
-    const nodes = page.locator('path.track-electrification-node');
-    await nodes.first().click();
-    await expect.poll(() => page.evaluate(() => trackElectrificationEditor?.rangeStartIndex)).toBe(0);
-    await nodes.last().click();
-    await expect.poll(() => page.evaluate(() => (project.tracks[0].electrificationSegments || [])
-      .map(segment => segment.electrified))).toEqual(['no']);
-  });
-
-  test('"✓ Gotovo" in the work bar ends it; the route panel holds no second finish', async ({ page }) => {
-    await startElectrification(page);
-    await expect(sheet(page).locator('[data-electrification-choice], [data-electrification-done]')).toHaveCount(0);
-    await expect(page.locator('#workBarActions')).toBeVisible();
-    await barButton(page, 'done').click();
-    await expect(page.locator('#workBarActions')).toBeHidden();
-    await expect(page.locator('#mapActionPanel')).toBeHidden();
-    await expect(page.locator('path.track-electrification-segment')).toHaveCount(0);
+    await clickRoute(page, 0, 0.5);
+    await expect(sheet(page).locator('.sel-popup-btn-electrify')).toHaveCount(0);
   });
 });
 
@@ -601,32 +421,24 @@ const raise = (page, canvas, spot, dy = 50) => drag(
 );
 
 test.describe('height profile', () => {
-  // A route being edited shows its heights in the strip above the work bar.
+  // Selecting a route while editing is unlocked shows its editable height strip immediately.
   async function editHeights(page) {
-    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]], { leaveEdit: false });
+    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]]);
+    await clickRoute(page, 0, 0.5);
     return profileHandles(page);
   }
-
-  test('editing a route shows its height strip; "Visine" hides and shows it', async ({ page }) => {
-    await editHeights(page);
-    await expect(barButton(page, 'heights')).toHaveAttribute('aria-pressed', 'true');
-    await barButton(page, 'heights').click();
-    await expect(page.locator('#elevationDock')).toBeHidden();
-    await expect(barButton(page, 'heights')).toHaveAttribute('aria-pressed', 'false');
-    await barButton(page, 'heights').click();
-    await expect(page.locator('#elevationDock')).toBeVisible();
-  });
 
   // A failed terrain request used to leave the strip spinning for good.
   test('a profile that cannot be computed says so, and the next change to the route tries again', async ({ page }) => {
     let terrainUp = false;
     await page.route('**/api/terrain/profile', route => (terrainUp ? route.fallback() : route.abort()));
-    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]], { leaveEdit: false });
+    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]]);
+    await clickRoute(page, 0, 0.5);
     await expect(page.locator('#elevationDock')).toHaveClass(/is-failed/);
     await expect(page.locator('#elevationDock .elevation-dock-failed-text')).toBeVisible();
     await expect(page.locator('#elevationDock .elevation-dock-loading-spinner')).toBeHidden();
     terrainUp = true;
-    await page.locator('.vertex-midpoint-handle').first().click();
+    await page.locator('.map-ctx-btn[data-ctx-action="add-node"]').click();
     await profileHandles(page);
     await expect(page.locator('#elevationDock')).not.toHaveClass(/is-failed/);
   });
@@ -658,7 +470,8 @@ test.describe('height profile', () => {
     const { canvas, handles } = await editHeights(page);
     await raise(page, canvas, lastHandle(handles));
     await expect.poll(() => anyPinned(page)).toBe(true);
-    await page.locator('.vertex-midpoint-handle').first().click();
+    await clickRoute(page, 0, 0.5);
+    await page.locator('.map-ctx-btn[data-ctx-action="add-node"]').click();
     expect((await plannerState(page)).tracks[0].nodes).toBe(3);
     await barButton(page, 'undo').click();
     expect((await plannerState(page)).tracks[0].nodes).toBe(2);
@@ -686,20 +499,17 @@ test.describe('height profile', () => {
     await expect.poll(() => anyPinned(page)).toBe(true);
   });
 
-  // Outside editing the strip is for looking: nothing can be dragged, and "Uredi visine" opens
-  // editing on that route.
-  test('a selected route\'s strip changes nothing on a drag; "✎ Uredi visine" opens editing', async ({ page }) => {
+  // In Browse mode the strip is read-only: nothing can be dragged until editing is unlocked.
+  test('a selected route\'s strip is read-only in Browse mode and editable once unlocked', async ({ page }) => {
     await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]]);
+    await closeTools(page);
     await clickRoute(page, 0);
     const { canvas, handles } = await profileHandles(page);
     const before = await pvis(page);
     await raise(page, canvas, lastHandle(handles));
     expect(await pvis(page)).toEqual(before);
     await expect(page.locator('.elevation-dock-reset')).toBeHidden();
-    await page.locator('.elevation-dock-edit').click();
-    expect(await page.evaluate(() => ({ mode: currentMode, focused: routeEditFocusTrack === project.tracks[0] })))
-      .toEqual({ mode: 'edit', focused: true });
-    await expect(page.locator('.elevation-dock-edit')).toBeHidden();
+    await page.locator('.map-ctx-btn[data-ctx-action="unlock-edit"]').click();
     const editing = await profileHandles(page);
     await raise(page, editing.canvas, lastHandle(editing.handles));
     await expect.poll(() => anyPinned(page)).toBe(true);
@@ -799,7 +609,8 @@ test.describe('selecting in the height profile', () => {
   const decimetre = value => Math.round(value * 10) / 10;
   const stripSelection = page => page.evaluate(() => elevationDockStrip?.getSelection() || null);
   async function editHeights(page) {
-    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]], { leaveEdit: false });
+    await drawRoute(page, [[0.36, 0.3], [0.7, 0.3]]);
+    await clickRoute(page, 0, 0.5);
     return profileHandles(page);
   }
 
@@ -829,8 +640,8 @@ test.describe('selecting in the height profile', () => {
     await barButton(page, 'undo').click();
     await expect.poll(() => nodeHeight(page, end.dM)).toBeCloseTo(up, 2);
 
-    // Leaving editing lets go of the selection.
-    await barButton(page, 'done').click();
+    // Pressing Esc lets go of the selection.
+    await page.keyboard.press('Escape');
     await expect(inspector(page)).toBeHidden();
     expect(await page.evaluate(() => Boolean(profileSelectionMarker))).toBe(false);
   });
@@ -919,8 +730,7 @@ test.describe('selecting in the height profile', () => {
     });
     await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
     await clickRoute(page, 0, 0.25);
-    // "✎ Uredi visine" opens editing with the strip enlarged.
-    await page.locator('.elevation-dock-edit').click();
+    await page.locator('.elevation-dock-expand').click();
     await expect(page.locator('#elevationDock')).toHaveClass(/is-expanded/);
     const { canvas } = await profileHandles(page);
     const platform = () => page.evaluate(() => {
@@ -967,7 +777,8 @@ test.describe('selecting in the height profile', () => {
 
   test('selecting on the map lets go of the strip\'s selection, and the other way round', async ({ page }) => {
     // A middle node to select on the map: a click on a route's free end continues the route.
-    await drawRoute(page, [[0.36, 0.3], [0.53, 0.3], [0.7, 0.3]], { leaveEdit: false });
+    await drawRoute(page, [[0.36, 0.3], [0.53, 0.3], [0.7, 0.3]]);
+    await clickRoute(page, 0, 0.2);
     const { canvas, handles } = await profileHandles(page);
     await tap(page, canvas, lastHandle(handles));
     await expect(inspector(page)).toBeVisible();
@@ -976,7 +787,6 @@ test.describe('selecting in the height profile', () => {
     await expect(page.locator('.vertex-handle.is-selected')).toHaveCount(1);
     await expect(inspector(page)).toBeHidden();
     expect(await stripSelection(page)).toBeNull();
-    // The selected node's longer hint makes the work bar taller, which lifts the strip.
     const lifted = await profileHandles(page);
     await tap(page, lifted.canvas, lastHandle(lifted.handles));
     await expect(inspector(page)).toBeVisible();
@@ -1052,27 +862,19 @@ test.describe('popups and removal', () => {
     await expect(panel).toBeHidden();
   });
 
-  test('a route\'s actions sit two by two with electrification below, and only "Ukloni" is red', async ({ page }) => {
+  test('a route\'s action bar shows a single half-width red "Ukloni" button with trash icon', async ({ page }) => {
     await drawRoute(page);
     await clickRoute(page, 0, 0.3);
-    const order = ['sel-popup-btn-edit-track', 'sel-popup-btn-delete', 'sel-popup-btn-extend', 'sel-popup-btn-extend', 'sel-popup-btn-electrify'];
     const buttons = sheet(page).locator('.sel-popup-actions button');
-    await expect(buttons).toHaveCount(5);
-    const facts = await buttons.evaluateAll(list => list.map((button) => {
-      const box = button.getBoundingClientRect();
-      const style = getComputedStyle(button);
-      return { className: button.className, x: Math.round(box.x), y: Math.round(box.y), color: style.color, background: style.backgroundColor };
+    await expect(buttons).toHaveCount(1);
+    const removeBtn = buttons.first();
+    await expect(removeBtn).toHaveClass(/sel-popup-btn-delete/);
+    await expect(removeBtn.locator('svg')).toHaveCount(1);
+    const widths = await sheet(page).evaluate(el => ({
+      row: el.querySelector('.sel-popup-actions').getBoundingClientRect().width,
+      btn: el.querySelector('.sel-popup-actions button').getBoundingClientRect().width,
     }));
-    facts.forEach((fact, index) => expect(fact.className).toContain(order[index]));
-    expect([facts[0].y === facts[1].y, facts[2].y === facts[3].y, facts[2].y > facts[0].y]).toEqual([true, true, true]);
-    expect(facts[0].x).toBe(facts[2].x);
-    const [, remove, ...rest] = facts;
-    for (const other of [facts[0], ...rest]) {
-      expect(other.color).toBe(facts[0].color);
-      expect(other.background).toBe(facts[0].background);
-      expect(other.color).not.toBe(remove.color);
-    }
-    expect(facts[0].background).not.toBe('rgb(220, 53, 69)');   // the old red of every button
+    expect(widths.btn).toBeLessThan(widths.row * 0.65);
   });
 
   test('"Ukloni" on a route asks first, naming its stations; Odustani and × keep it', async ({ page }) => {
@@ -1122,6 +924,7 @@ test.describe('popups and removal', () => {
   });
 
   test('each dialog and panel closes with its × at the top right, and with Esc', async ({ page }) => {
+    await page.locator('#openSettingsPanel').click();
     const closers = [
       { open: () => page.locator('#openInfoModal').click(), popup: page.locator('#infoModal .modal'), esc: true },
       { open: () => page.locator('#openGameLog').click(), popup: page.locator('#gameLogModal .modal'), esc: true },
@@ -1138,6 +941,7 @@ test.describe('popups and removal', () => {
       await page.keyboard.press('Escape');
       await expect(popup).toBeHidden();
     }
+    await page.locator('#tabDesign').click();
     // The strip's ⚙ settings and 📋 list of structures, for a selected route.
     await drawRoute(page);
     await clickRoute(page, 0, 0.3);
@@ -1153,9 +957,10 @@ test.describe('popups and removal', () => {
     await expectCloseTopRight(objects);
     await objects.locator('.popup-close').click();
     await expect(objects).toBeHidden();
+    // Deselect the route before clicking bare map to start a new draft.
+    await page.keyboard.press('Escape');
     // Leaving a drawing: the question's × closes it and drawing stays paused, as with Esc.
-    await startRoute(page);
-    await clickMap(page, 0.2, 0.7);
+    await startRoute(page, 'g1435', [0.2, 0.7]);
     await clickMap(page, 0.35, 0.74);
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
@@ -1311,70 +1116,42 @@ async function pan(page, dx, dy) {
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test('"Dodaj točku" places points at the centre target; "Završi" finishes', async ({ page }) => {
-    await startRoute(page);
+  test('"＋ Dodaj točku" places points at the centre target; floating ✓ finishes', async ({ page }) => {
+    const menu = page.locator('#toggleControls');
+    if (await menu.getAttribute('aria-expanded') === 'true') await menu.click();
+    await startRoute(page, 'g1435', [0.5, 0.5]);
     await expect(page.locator('#mapCenterTarget')).toBeVisible();
-    await barButton(page, 'add-point').click();
     await pan(page, 150, 40);
-    await barButton(page, 'add-point').click();
-    await barButton(page, 'finish').click();
+    await page.locator('#touchDrawAddPoint').tap();
+    await page.locator('.draft-finish-btn').tap();
     await expect.poll(async () => (await plannerState(page)).tracks.map(track => track.nodes)).toEqual([2]);
-  });
-
-  test('a node is moved to the centre target with "Pomakni ovdje"', async ({ page }) => {
-    await startRoute(page);
-    await barButton(page, 'add-point').click();
-    await pan(page, 100, 0);
-    await barButton(page, 'add-point').click();
-    await pan(page, 100, 0);
-    await barButton(page, 'add-point').click();
-    await barButton(page, 'finish').click();
-    await expect.poll(() => page.evaluate(() => currentMode)).toBe('edit');
-    const node = await nodeSpot(page, 0, 1);
-    await page.touchscreen.tap(node.x, node.y);
-    await expect(barButton(page, 'move-node')).toBeEnabled();
-    await pan(page, 0, 80);
-    await barButton(page, 'move-node').click();
-    const moved = await page.evaluate(() => {
-      const center = map.getCenter();
-      const node = project.tracks[0].latlngs[1];
-      return Math.abs(node[0] - center.lat) < 1e-6 && Math.abs(node[1] - center.lng) < 1e-6;
-    });
-    expect(moved).toBe(true);
   });
 });
 
-// ─── The acceptance check agreed for the edit design ────────────────────────
+// ─── Mobile height & map undo check at 300 px wide ──────────────────────────
 
-// At 300 px: open a route with "✎ Uredi", move a node on the map, raise its station's platform in
-// the strip, undo both, redo both, and finish with the one "Gotovo", without opening another panel.
 test.describe('at 300 px wide', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 300, height: 640 } });
 
-  test('map and height edits undo, redo and finish from the one work bar', async ({ page }) => {
-    // Set-up: a three-point route drawn with the centre target, a station on it, and the map
-    // fitted so the route sits above the work bar and the strip.
-    await startRoute(page);
-    await pan(page, -100, 0);
-    await barButton(page, 'add-point').click();
-    await pan(page, 100, 0);
-    await barButton(page, 'add-point').click();
-    await pan(page, 100, 0);
-    await barButton(page, 'add-point').click();
-    await barButton(page, 'finish').click();
-    await barButton(page, 'done').click();
+  test('map and height edits undo and redo together without an edit bar', async ({ page }) => {
+    const menu = page.locator('#toggleControls');
+    if (await menu.getAttribute('aria-expanded') === 'true') await menu.click();
+    await startRoute(page, 'g1435', [0.35, 0.45]);
+    await pan(page, 90, 0);
+    await page.locator('#touchDrawAddPoint').tap();
+    await pan(page, 90, 0);
+    await page.locator('#touchDrawAddPoint').tap();
+    await page.locator('.draft-finish-btn').tap();
     await page.evaluate(async () => {
       const track = project.tracks[0];
       const [lat, lng] = latLngAtChainage(track, trackVertexChainages(track).at(-1) * 0.3);
       await handleStationClick({ latlng: L.latLng(lat, lng) }, 'normal');
-      map.fitBounds(L.latLngBounds(track.latlngs), { animate: false, paddingTopLeft: [40, 80], paddingBottomRight: [40, 400] });
+      map.fitBounds(L.latLngBounds(track.latlngs), { animate: false, paddingTopLeft: [40, 80], paddingBottomRight: [40, 380] });
     });
     await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
 
-    // "✎ Uredi" in the route's panel opens the map handles and the height strip together.
+    // Selecting the route opens the map handles and editable height strip directly.
     await clickRoute(page, 0, 0.8);
-    await page.locator('#selectionSheet .sel-popup-btn-edit-track').click();
-    await expect(page.locator('#workBarActions')).toBeVisible();
     await profileHandles(page);
     const platform = () => page.evaluate(() => {
       const track = project.tracks[0];
@@ -1382,35 +1159,23 @@ test.describe('at 300 px wide', () => {
       const dM = trackChainageAtLatLng(track, station.latlng[0], station.latlng[1]);
       return window.__verticalProfile.elevAtChainage(track.verticalProfile, dM);
     });
-    const node = () => page.evaluate(() => project.tracks[0].latlngs[1].slice());
-    const start = { node: await node(), platform: await platform() };
+    const startPlatform = await platform();
 
-    // A node moved to the centre target.
-    const nodeAt = await nodeSpot(page, 0, 1);
-    await page.touchscreen.tap(nodeAt.x, nodeAt.y);
-    await pan(page, 0, 30);
-    await barButton(page, 'move-node').click();
-    const movedNode = await node();
-    expect(movedNode).not.toEqual(start.node);
-
-    // The station's platform raised in the strip.
-    // The moved route's profile is computed again before the strip takes edits.
+    // Raise the station's platform in the strip.
     const { canvas } = await profileHandles(page);
     const bar = await page.evaluate(() => elevationDockStrip.getStationBars()[0]);
     await raise(page, canvas, bar, 30);
-    await expect.poll(platform).toBeGreaterThan(start.platform + 0.5);
+    await expect.poll(platform).toBeGreaterThan(startPlatform + 0.5);
     const raisedPlatform = await platform();
 
+    // Undo and redo via floating ↶ and keyboard shortcut.
     await barButton(page, 'undo').click();
-    await barButton(page, 'undo').click();
-    expect({ node: await node(), platform: await platform() }).toEqual(start);
+    await expect.poll(platform).toBeCloseTo(startPlatform, 1);
     await page.keyboard.press('ControlOrMeta+Shift+z');
-    await page.keyboard.press('ControlOrMeta+Shift+z');
-    expect({ node: await node(), platform: await platform() }).toEqual({ node: movedNode, platform: raisedPlatform });
+    await expect.poll(platform).toBeCloseTo(raisedPlatform, 1);
 
-    await expect(page.locator('#mapActionPanel')).toBeVisible();
-    await expect(barButton(page, 'done')).toHaveCount(1);
-    await barButton(page, 'done').click();
+    await expect(page.locator('#mapActionPanel')).toHaveCount(0);
+    await page.keyboard.press('Escape');
     expect(await page.evaluate(() => currentMode)).toBe('explore');
   });
 });

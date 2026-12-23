@@ -147,16 +147,16 @@ async function drag(page, from, to, steps = 8) {
 
 async function openTools(page) {
   if (!(await page.evaluate(() => isEditingUnlocked()))) {
-    await page.locator('#toggleMapActions').click();
+    await page.evaluate(() => setEditUnlocked(true));
   }
-  await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => page.evaluate(() => isEditingUnlocked())).toBe(true);
 }
 
 async function closeTools(page) {
   if (await page.evaluate(() => isEditingUnlocked())) {
-    await page.locator('#toggleMapActions').click();
+    await page.evaluate(() => setEditUnlocked(false));
   }
-  await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => page.evaluate(() => isEditingUnlocked())).toBe(false);
 }
 
 const barButton = (page, id) => (

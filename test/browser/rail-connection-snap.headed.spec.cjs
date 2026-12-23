@@ -129,16 +129,23 @@ test('does not snap 1000 mm tracks to a 1435 mm existing railway', async ({ page
 
 test('dragging a 1435 mm endpoint onto an existing railway connects it, and dragging away disconnects it', async ({ page }) => {
   const railFy = 0.25;
-  await installMockReferenceRail(page, { railFy });
+  const endpoints = await installMockReferenceRail(page, { railFy });
 
   // Draw a 1435 mm track above the elevation dock and stay in edit mode.
   await drawRoute(page, [[0.28, 0.45], [0.48, 0.45]], { gauge: 'g1435', leaveEdit: false });
   await waitForSnapGeometryLoaded(page);
   expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
 
-  // Drag the end handle onto the mocked M202 line.
+  // Drag the end handle onto the mocked M202 line (compute screen point from rail lat/lng
+  // so any auto-pan during bare-map track start does not shift the target off M202).
   const endBefore = await nodeSpot(page, 0, 1);
-  const railTarget = await mapSpot(page, 0.52, railFy + 0.008);
+  const railTarget = await page.evaluate(({ a, b }) => {
+    const rect = map.getContainer().getBoundingClientRect();
+    const lat = (a[1] + b[1]) / 2;
+    const lng = (a[0] + b[0]) / 2;
+    const pt = map.latLngToContainerPoint([lat, lng]);
+    return { x: rect.left + pt.x, y: rect.top + pt.y + 5 };
+  }, endpoints);
   await page.mouse.move(endBefore.x, endBefore.y);
   await page.mouse.down();
   await page.mouse.move(railTarget.x, railTarget.y, { steps: 10 });
@@ -206,13 +213,19 @@ async function installMockTramTracks(page, { tramFy = 0.25, name = 'Avenija' } =
 
 test('dragging a 1000 mm tram endpoint onto DB tram tracks snaps and applies a smooth turnout fillet', async ({ page }) => {
   const tramFy = 0.25;
-  await installMockTramTracks(page, { tramFy, name: 'Avenija' });
+  const endpoints = await installMockTramTracks(page, { tramFy, name: 'Avenija' });
 
   await drawRoute(page, [[0.35, 0.52], [0.48, 0.45]], { gauge: 'g1000', leaveEdit: false });
   await page.waitForFunction(() => Boolean(referenceTramSnapRequest?.collection?.features?.length));
 
   const endBefore = await nodeSpot(page, 0, 1);
-  const tramTarget = await mapSpot(page, 0.48, tramFy + 0.008);
+  const tramTarget = await page.evaluate(({ a, b }) => {
+    const rect = map.getContainer().getBoundingClientRect();
+    const lat = (a[1] + b[1]) / 2;
+    const lng = (a[0] + b[0]) / 2;
+    const pt = map.latLngToContainerPoint([lat, lng]);
+    return { x: rect.left + pt.x, y: rect.top + pt.y + 5 };
+  }, endpoints);
   await page.mouse.move(endBefore.x, endBefore.y);
   await page.mouse.down();
   await page.mouse.move(tramTarget.x, tramTarget.y, { steps: 10 });

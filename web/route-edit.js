@@ -1542,7 +1542,9 @@ async function requestTrackVertexRemoval(track, vertexIndex) {
         );
         if (!confirmed) return false;
     }
-    return removeTrackVertices(track, span);
+    const removed = removeTrackVertices(track, span);
+    if (removed && typeof closeMapContextMenu === 'function') closeMapContextMenu();
+    return removed;
 }
 
 // Removes any number of nodes in one edit. One path rather than two: a
@@ -1976,10 +1978,8 @@ function showTrackVertexHandles(track, { append = false } = {}) {
         handle.on('click', (e) => {
             L.DomEvent.stopPropagation(e);
             if (handleDragged) return;
-            if (currentMode === 'edit') {
+            if (currentMode === 'edit' || currentMode === 'explore') {
                 if (!isFreeEndpoint) selectTrackVertex(track, index);
-                showNodeContextMenu(track, index);
-            } else if (currentMode === 'explore') {
                 showNodeContextMenu(track, index);
             }
         });

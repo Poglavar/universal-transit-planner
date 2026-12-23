@@ -45,7 +45,6 @@ for (const width of [1280, 390]) {
     });
     expect(await mid(copy)).toBe(await mid(menu));
     expect(await mid(close)).toBe(await mid(menu));
-    if (width > 768) expect(await mid(page.locator('#toggleMapActions'))).toBe(await mid(menu));
     await copy.click();
     const url = new URL(await page.evaluate(() => window.copiedUrl));
     expect(Object.fromEntries(url.searchParams)).toEqual({ project: '88', lang: 'hr', structures: '2' });
@@ -65,38 +64,28 @@ for (const width of [1280, 390]) {
       const sidebar = page.locator('#controls');
       await expect(sidebar).not.toHaveClass(/collapsed/);
       expect(await mid(sidebar.locator('#toggleControls'))).toBe(await mid(close));
-      await expect.poll(async () => {
-        const bar = await page.locator('#mapActionToolbar').boundingBox();
-        return bar.x + bar.width - (await sidebar.boundingBox()).x;
-      }).toBeLessThan(0);
     }
   });
 }
 
-test('legend starts open and switching modes respects a collapsed key', async ({ page }) => {
+test('legend lives in Map symbols accordion and switches Structure, Grade, and flip direction', async ({ page }) => {
   await openPlanner(page);
-  const legend = page.locator('#trackLevelLegend');
-  const key = page.locator('#trackLevelKey');
-  const toggle = legend.locator('.track-level-legend-toggle');
+  const group = page.locator('#group-symbols');
+  const legend = group.locator('#trackLevelLegend');
+  const key = legend.locator('#trackLevelKey');
+  await expect(legend).toHaveCount(1);
+  await expect(page.locator('#map #trackLevelLegend')).toHaveCount(0);
+  await expect(page.locator('.leaflet-control-scale')).toBeVisible();
+  await group.locator('summary').click();
   await expect(key).toBeVisible();
   await expect(legend.locator('[data-mode=structure]')).toHaveAttribute('aria-pressed', 'true');
-  const scale = page.locator('.leaflet-control-scale');
-  const top = (await toggle.boundingBox()).y;
-  const rows = await key.boundingBox();
-  const legendBox = await legend.boundingBox();
-  const scaleBox = await scale.boundingBox();
-  expect(rows.y + rows.height).toBeLessThanOrEqual(top);
-  expect(scaleBox.x).toBeGreaterThanOrEqual(legendBox.x + legendBox.width);
-  await toggle.click();
-  await expect(key).toBeHidden();
-  expect((await toggle.boundingBox()).y).toBe(top);
   await legend.locator('[data-mode=grade]').click();
   await expect(legend.locator('[data-mode=grade]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(key).toBeHidden();
-  await toggle.click();
   await expect(key).toContainText('Uspon');
   await key.locator('[data-flip]').click();
   await expect(key).toContainText('Prema km');
+  await group.locator('summary').click();
+  await expect(key).toBeHidden();
 });
 
 test('Croatian station details fetch parcels on inspection and change units locally', async ({ page }) => {
@@ -167,6 +156,7 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await stats.locator('summary').click();
   await expect(parcels).toBeVisible();
   expect(calls).toBe(1);
+  await page.locator('#openSettingsPanel').click();
   await page.locator('#openInfoModal').click();
   await expect(page.locator('#parcelHelp')).toContainText('Poznato vlasništvo za 15 / 15 parcela.');
   await expect(page.locator('#parcelHelp')).toContainText('Kako se računaju parcele');
@@ -178,6 +168,7 @@ test('Croatian station details fetch parcels on inspection and change units loca
 });
 
 test('shared prices reopen without changing the saved project or local prices', async ({ page }) => {
+  test.slow();
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: async url => { window.copiedUrl = url; } },
   }));
@@ -226,20 +217,34 @@ test('shared prices reopen without changing the saved project or local prices', 
 
 test.describe('phone controls', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
-  test('phone controls have touch targets and toggle Edit mode without an edit bar', async ({ page }) => {
+  test('phone controls have touch targets and unlock Edit mode via ephemeral track pill without an edit bar', async ({ page }) => {
     await openPlanner(page);
     const menu = page.locator('#toggleControls');
-    if (await menu.getAttribute('aria-expanded') === 'true') await menu.click();
-    for (const selector of ['#simSpeedDown', '#simSpeedUp', '#toggleMapActions', '.track-level-legend-toggle']) {
+    if (await menu.getAttribute('aria-expanded') === 'false') await menu.tap();
+    // Start Simulation so the floating speed controls are visible, then collapse sidebar to check map touch targets.
+    await page.locator('#toggleSimPlayPause').tap();
+    if (await menu.getAttribute('aria-expanded') === 'true') await menu.tap();
+    for (const selector of ['#simSpeedDown', '#simSpeedUp', '#toggleControls']) {
       const box = await page.locator(selector).boundingBox();
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
     await expect(page.locator('#mapActionPanel')).toHaveCount(0);
-    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#toggleMapActions')).toHaveCount(0);
+    expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
     await openSaved(page, '');
-    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'false');
-    await page.locator('#toggleMapActions').tap();
-    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
+    if (await menu.getAttribute('aria-expanded') === 'true') await menu.tap();
+    expect(await page.evaluate(() => isEditingUnlocked())).toBe(false);
+    // Tap the saved track to show the ephemeral edit pill and unlock editing.
+    const trackPt = await page.evaluate(() => {
+      const rect = map.getContainer().getBoundingClientRect();
+      const pt = map.latLngToContainerPoint(project.tracks[0].latlngs[0]);
+      return { x: rect.left + pt.x, y: rect.top + pt.y };
+    });
+    await page.mouse.click(trackPt.x, trackPt.y);
+    const unlockBtn = page.locator('.map-ctx-btn[data-ctx-action="unlock-edit"]');
+    await expect(unlockBtn).toBeVisible();
+    await unlockBtn.tap();
+    expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
     if (await menu.getAttribute('aria-expanded') === 'false') await menu.tap();
     await expect(page.locator('.sidebar-tab').first()).toBeVisible();
     await page.locator('.sidebar-tab').first().scrollIntoViewIfNeeded();

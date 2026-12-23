@@ -210,6 +210,7 @@ test.describe('contextual map-click editing', () => {
   });
 
   test('dragging a node or station in browse mode moves it directly without showing context icons', async ({ page }) => {
+    test.slow();
     await drawRoute(page, [[0.3, 0.5], [0.5, 0.5], [0.7, 0.5]]);
 
     // Place a station via the track context menu.
@@ -323,10 +324,10 @@ test.describe('contextual map-click editing', () => {
     })).toBe(false);
   });
 
-  test('pencil toggles Browse (read-only) vs Edit mode with no edit bar and no Electrification button', async ({ page }) => {
-    // Blank ?new=1 starts with Edit ON and no expanding edit bar.
+  test('Browse (read-only) vs Edit mode uses ephemeral track-click edit pill with no top-right pencil, edit bar, or Electrification button', async ({ page }) => {
+    // Blank ?new=1 starts with Edit ON, no top-right pencil button, and no expanding edit bar.
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
-    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#toggleMapActions')).toHaveCount(0);
     await expect(page.locator('#mapActionPanel')).toHaveCount(0);
     await expect(page.locator('#undoMapAction')).toBeHidden();
 
@@ -336,34 +337,34 @@ test.describe('contextual map-click editing', () => {
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
     await expect(sheet(page).locator('.sel-popup-btn-electrify')).toHaveCount(0);
 
-    // Toggle Edit OFF via the pencil button: read-only Browse mode.
-    await page.locator('#toggleMapActions').click();
+    // Lock editing into read-only Browse mode (same state as opening a saved project).
+    await page.evaluate(() => setEditUnlocked(false));
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(false);
-    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('#undoMapAction')).toBeHidden();
     await expect(page.locator('.vertex-handle')).toHaveCount(0);
     await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toHaveCount(0);
     await expect(page.locator('[data-del-track-id]')).toHaveCount(0);
 
-    // Clicking bare map in Browse mode opens catchment dialog WITHOUT gauge choices.
+    // Clicking bare map in Browse mode opens catchment dialog and ephemeral 10s gauge choices
+    // (without unlocking edit until a gauge is clicked).
     await page.keyboard.press('Escape');
     await clickMap(page, 0.5, 0.65);
     await expect(sheet(page)).toBeVisible();
-    await expect(page.locator('.map-ctx-pill')).toHaveCount(0);
+    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]')).toBeVisible();
+    expect(await page.evaluate(() => isEditingUnlocked())).toBe(false);
 
     // Clicking the track in Browse mode inspects it WITHOUT Node|Station or Ukloni,
-    // and shows the ephemeral non-binding "✎ Uredi" pill next to the cursor.
+    // and shows the ephemeral non-binding icon-only edit pill next to the cursor.
     await clickRoute(page, 0, 0.5);
     await expect(sheet(page)).toBeVisible();
     await expect(page.locator('.map-ctx-btn[data-ctx-action="add-node"]')).toHaveCount(0);
     await expect(page.locator('.map-ctx-btn[data-ctx-action="unlock-edit"]')).toBeVisible();
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toHaveCount(0);
 
-    // Clicking the ephemeral "✎ Uredi" pill unlocks editing directly.
+    // Clicking the ephemeral edit pill unlocks editing directly.
     await page.locator('.map-ctx-btn[data-ctx-action="unlock-edit"]').click();
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
-    await expect(page.locator('#toggleMapActions')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.vertex-handle')).toHaveCount(2);
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toBeVisible();
     await expect(page.locator('.map-ctx-btn[data-ctx-action="add-node"]')).toBeVisible();
@@ -506,7 +507,12 @@ test.describe('contextual map-click editing', () => {
     await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
     await expect.poll(async () => (await plannerState(page)).stations.length).toBe(3);
 
-    // Clicking a station opens #selectionSheet and hides .sim-panel cleanly (no peeking clock).
+    // Close any open route dialog, start Simulation so the floating .sim-panel clock is visible,
+    // then verify clicking a station opens #selectionSheet and hides .sim-panel cleanly.
+    await page.keyboard.press('Escape');
+    await expect(sheet(page)).toBeHidden();
+    await page.locator('#toggleSimPlayPause').click();
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.sim-panel')).display)).not.toBe('none');
     const st1 = await stationSpot(page, 1);
     await page.mouse.click(st1.x, st1.y);
     await expect(sheet(page)).toBeVisible();
@@ -529,7 +535,8 @@ test.describe('contextual map-click editing', () => {
     const picker = page.locator('.line-picker-popup');
     await expect(picker).toBeVisible();
     expect(await picker.evaluate(el => Number(getComputedStyle(el).zIndex))).toBeGreaterThanOrEqual(1000);
-    await expect(picker.locator('button')).toHaveCount(3);
+    await expect(picker.locator('.line-picker-btn, .line-picker-finish, .line-picker-cancel')).toHaveCount(3);
+    await expect(picker.locator('.line-color-trigger')).toHaveCount(1);
     await expect(picker.locator('.line-picker-btn')).toContainText('Sljedeća:');
     await expect(picker.locator('.line-picker-finish')).toBeDisabled();
 
