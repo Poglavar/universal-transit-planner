@@ -73,8 +73,10 @@ reach them. The project saves only the plan's id and the days passed.
 Where the plan prices its plots (Zagreb), the city sells its own part of
 each at the value the plan gives it; nothing is built or cleared on that
 plot before the sale, while other owners build when the plan says. A plot
-pays its development charge when its first building starts. The budget
-keeps the sold plots and the charges received (`web/city-finance.js`).
+pays its development charge when its first building starts. The city pays for
+each street, park and square when work on it starts, and never before the
+plan's first building. The budget keeps the sold plots, the charges received
+and the works paid for (`web/city-finance.js`).
 Saved totals and the main ranking keep counting today's residents and jobs.
 A project whose budget paid for at least 90 % of it leaves that ranking for
 the "With a budget" tab, where the plan's residents and jobs count too.

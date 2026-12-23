@@ -42,7 +42,8 @@
 
     // The plan's months once land sales are counted: nothing is built on a city plot, and nothing on
     // it is cleared, before the month of its sale. `soldMonths`: plot key -> month, for the city's plots;
-    // an unsold one has none. Other owners build when the plan says.
+    // an unsold one has none. Other owners build when the plan says. Streets, parks and squares wait for
+    // the plan's first building: the city does not lay them out for a plan nobody builds.
     function timeline(effects, plots, soldMonths) {
         const waits = new Map(plots.map(({ key }) => [key, soldMonths.get(key) ?? Infinity]));
         const from = (month, key) => Math.max(month, waits.get(key) ?? 0);
@@ -52,13 +53,20 @@
         });
         const cleared = (effects.cleared || []).map(item => ({ ...item, startMonth: item.plotKeys?.length
             ? Math.min(...item.plotKeys.map(key => from(item.startMonth, key))) : item.startMonth }));
-        return { ...effects, buildings, cleared };
+        const firstMonth = buildings.length ? Math.min(...buildings.map(item => item.startMonth)) : 0;
+        const publicLand = (effects.publicLand || []).map(item => ({ ...item, startMonth: Math.max(item.startMonth, firstMonth) }));
+        return { ...effects, buildings, cleared, publicLand };
     }
 
     // Development charges due by a month: a plot pays when its first building starts.
     function chargesDue(effects, month) {
         const started = new Set(effects.buildings.filter(item => month >= item.startMonth).map(item => item.plotKey));
         return effects.plots.reduce((sum, plot) => sum + (started.has(plot.key) ? plot.land?.chargeEur || 0 : 0), 0);
+    }
+
+    // What the city owes by a month for the plan's streets, parks and squares: each when work on it starts.
+    function worksDue(effects, month) {
+        return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.costEur || 0 : 0), 0);
     }
 
     const phase = (item, month) => (month >= item.endMonth ? 'standing' : month >= item.startMonth ? 'construction' : 'planned');
@@ -111,5 +119,5 @@
         return change({ buildings: [...buildings], cleared: [...cleared] }, month);
     }
 
-    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, phase, reach, change, progress, reachedByAny });
+    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, worksDue, phase, reach, change, progress, reachedByAny });
 })(globalThis);

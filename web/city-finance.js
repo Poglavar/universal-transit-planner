@@ -92,6 +92,7 @@
             cityTransfersEur: INITIAL_BUDGET_EUR,
             landSalesEur: 0,
             planChargesEur: 0,
+            planWorksEur: 0,
             borrowedEur: 0,
             debtServicePaidEur: 0,
             buildSpendEur: 0,
@@ -101,7 +102,7 @@
             loans: [],
             soldParcels: [],
             soldPlots: [], // plots of UGT plans: { planCid, key, areaM2, priceEur, soldAtDay }
-            planCharges: [], // development charges received: { planCid, paidEur }
+            planCharges: [], // per UGT plan, development charges received and streets and parks paid for: { planCid, paidEur, worksEur }
             expropriations: [],
         };
     }
@@ -149,7 +150,9 @@
             planCid: item.planCid, key: item.key.slice(0, 100), areaM2: positive(item.areaM2),
             priceEur: positive(item.priceEur), soldAtDay: positive(item.soldAtDay),
         }));
-        state.planCharges = records(raw.planCharges).filter(named).map(item => ({ planCid: item.planCid, paidEur: positive(item.paidEur) }));
+        state.planCharges = records(raw.planCharges).filter(named).map(item => ({
+            planCid: item.planCid, paidEur: positive(item.paidEur), worksEur: positive(item.worksEur),
+        }));
         state.expropriations = parcels(raw.expropriations).map(({ source, ...parcel }, index) => ({
             id: index + 1,
             ...parcel,
@@ -167,7 +170,7 @@
     // The balance is these sums together; the Fund panel lists each of them.
     function explainedCashEur(state) {
         return state.cityTransfersEur + state.simEarningsEur + state.landSalesEur + state.planChargesEur + state.borrowedEur
-            - state.operatingCostsEur - state.debtServicePaidEur - state.expropriationSpendEur - state.buildSpendEur;
+            - state.planWorksEur - state.operatingCostsEur - state.debtServicePaidEur - state.expropriationSpendEur - state.buildSpendEur;
     }
 
     const MAX_SAVED_RECORDS = 2000;
@@ -311,6 +314,7 @@
                 state.soldParcels.length > 0 ||
                 state.soldPlots.length > 0 ||
                 state.planChargesEur > 0 ||
+                state.planWorksEur > 0 ||
                 state.expropriations.length > 0 ||
                 state.loans.length > 0 ||
                 state.buildSpendEur > 0 ||
@@ -555,16 +559,32 @@
             return { ok: true, count: sales.length, totalEur };
         }
 
-        // Development charges a plan owes by now. Each euro is received once, also when the plan is
-        // taken off the project and added again.
-        function collectPlanCharges(planCid, dueEur) {
+        // What a plan owes the city by now, or the city the plan. Each euro moves once, also when the
+        // plan is taken off the project and added again.
+        function settlePlan(planCid, field, dueEur) {
             let entry = state.planCharges.find(item => item.planCid === planCid);
-            const owedEur = dueEur - (entry?.paidEur || 0);
+            const owedEur = dueEur - (entry?.[field] || 0);
             if (!(owedEur > 0)) return 0;
-            if (!entry) state.planCharges.push(entry = { planCid, paidEur: 0 });
-            entry.paidEur += owedEur;
+            if (!entry) state.planCharges.push(entry = { planCid, paidEur: 0, worksEur: 0 });
+            entry[field] += owedEur;
+            return owedEur;
+        }
+
+        function collectPlanCharges(planCid, dueEur) {
+            const owedEur = settlePlan(planCid, 'paidEur', dueEur);
+            if (!owedEur) return 0;
             state.cashEur += owedEur;
             state.planChargesEur += owedEur;
+            emit('tick');
+            return owedEur;
+        }
+
+        // Streets, parks and squares are paid like running costs: the balance may go below zero.
+        function payPlanWorks(planCid, dueEur) {
+            const owedEur = settlePlan(planCid, 'worksEur', dueEur);
+            if (!owedEur) return 0;
+            state.cashEur -= owedEur;
+            state.planWorksEur += owedEur;
             emit('tick');
             return owedEur;
         }
@@ -636,6 +656,7 @@
             sellCityParcel,
             sellPlanPlots,
             collectPlanCharges,
+            payPlanWorks,
             startExpropriation,
             reset,
         };

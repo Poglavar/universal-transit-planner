@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import * as turf from '@turf/turf';
 import '../web/ugt-plan.js';
 
-const { cidOf, load, cityPlots, timeline, chargesDue, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
+const { cidOf, load, cityPlots, timeline, chargesDue, worksDue, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
 const CID = 'bafkreidtlz224gw5vcjptgk4txkb532fkfhwmj4nwweon2eiing26bn7hy';
 const square = (x, y, size) => turf.polygon([[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]).geometry;
 const effects = {
@@ -97,4 +97,16 @@ test('nothing is built or cleared on a city plot before it is sold; other owners
 test('a plot owes its development charge when building starts', () => {
     const sold = timeline(landPlan, cityPlots(landPlan, [], turf), new Map([['city', 24]]));
     assert.deepEqual([0, 23, 24, 900].map(month => chargesDue(sold, month)), [7, 7, 27, 27]);
+});
+
+test('the city pays for streets and parks when work starts, and not before the first building', () => {
+    const publicLand = [{ startMonth: 2, costEur: 100 }, { startMonth: 40, costEur: 10 }, { startMonth: 0, costEur: null }];
+    const cityOnly = { ...landPlan, publicLand, buildings: landPlan.buildings.slice(0, 2) };
+    const plots = cityPlots(cityOnly, [], turf);
+    const due = (sold, months) => months.map(month => worksDue(timeline(cityOnly, plots, new Map(sold)), month));
+    assert.deepEqual(due([], [0, 1000]), [0, 0]);
+    assert.deepEqual(due([['city', 24]], [23, 24, 39, 40]), [0, 100, 100, 110]);
+    assert.equal(worksDue(timeline({ ...landPlan, publicLand }, plots, new Map()), 2), 100);
+    assert.equal(worksDue(timeline({ ...cityOnly, buildings: [] }, [], new Map()), 2), 100);
+    assert.equal(worksDue(timeline(effects, [], new Map()), 900), 0);
 });

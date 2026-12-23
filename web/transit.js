@@ -431,7 +431,10 @@ function syncUgtPlan() {
         station.plannedJobs = jobs;
         changed = true;
     }
-    if (effects) window.cityFinance.collectPlanCharges(ugtPlan.cid, window.UgtPlan.chargesDue(effects, month));
+    if (effects) {
+        window.cityFinance.collectPlanCharges(ugtPlan.cid, window.UgtPlan.chargesDue(effects, month));
+        window.cityFinance.payPlanWorks(ugtPlan.cid, window.UgtPlan.worksDue(effects, month));
+    }
     if (changed && typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
     if (changed && selectedObject?.type === 'station') refreshSelectedObjectDetails();
     for (const [index, entry] of (ugtPlan?.buildingLayers || []).entries()) {
@@ -500,7 +503,10 @@ window.ugtPlanView = {
             todayEur: sum(ugtPlan.cityPlots, 'todayEur'), planEur: sum(ugtPlan.cityPlots, 'priceEur'),
             sold: sold.length, soldEur: sold.reduce((total, plot) => total + plot.sale.priceEur, 0),
             unsold: unsold.length, unsoldEur: sum(unsold, 'priceEur') } : null;
-        return { cid, href, title: effects.title, totals: effects.totals, progress, land,
+        const worksEur = (effects.publicLand || []).reduce((total, item) => total + (item.costEur || 0), 0);
+        const works = worksEur ? { totalEur: worksEur,
+            paidEur: window.cityFinance.getState().planCharges.find(item => item.planCid === cid)?.worksEur || 0 } : null;
+        return { cid, href, title: effects.title, totals: effects.totals, progress, land, works,
             reached: ugtPlanReached() };
     },
 };

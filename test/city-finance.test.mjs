@@ -315,3 +315,19 @@ test('plots of a UGT plan are sold once, its charges received once, and both are
     assert.deepEqual(plain(hostile.getState().soldPlots), [{ planCid: 'p', key: 'x', areaM2: 0, priceEur: 0, soldAtDay: 0 }]);
     assert.equal(ctrl.reset().soldPlots.length, 0);
 });
+
+test('streets and parks of a UGT plan are paid once, may overdraw the budget, and are saved apart from the charges', () => {
+    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
+    assert.equal(ctrl.collectPlanCharges('plan', 50_000), 50_000);
+    assert.equal(ctrl.payPlanWorks('plan', 30_000_000), 30_000_000);
+    assert.equal(ctrl.payPlanWorks('plan', 30_000_000), 0);
+    const { cashEur, planWorksEur, planChargesEur } = ctrl.getState();
+    assert.deepEqual([cashEur, planWorksEur, planChargesEur], [-9_950_000, 30_000_000, 50_000]);
+    const again = finance.createController(JSON.parse(JSON.stringify(ctrl.serializeForProject())));
+    assert.equal(again.getState().cashEur, -9_950_000);
+    assert.equal(again.payPlanWorks('plan', 31_000_000), 1_000_000);
+    assert.equal(again.collectPlanCharges('plan', 50_000), 0);
+    // Saved before the city paid for them: only the charges are on record.
+    const older = finance.createController({ ...ctrl.serialize(), planWorksEur: undefined, planCharges: [{ planCid: 'plan', paidEur: 50_000 }] });
+    assert.equal(older.payPlanWorks('plan', 5), 5);
+});
