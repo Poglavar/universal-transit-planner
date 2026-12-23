@@ -209,8 +209,5 @@ test('local terrain configuration declares source identity', () => {
     assert.equal(zagreb.station3d.worldProfile.terrain.source, 'dgu-dtm-20m');
     assert.equal(zagreb.station3d.worldProfile.terrain.detail.source, 'best-available');
     assert.equal(zagreb.station3d.loadingScreen.logoUrl, 'city-pack/zagreb-prijevoz-logo.svg');
-    assert.equal(
-        zagreb.attributions.find(attribution => attribution.name === 'Državna geodetska uprava')?.license,
-        'Use approved separately for this deployment',
-    );
+    assert.ok(zagreb.attributions.some(attribution => attribution.name === 'Državna geodetska uprava'));
 });

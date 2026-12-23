@@ -91,7 +91,7 @@ test('legend lives in Map symbols accordion and switches Structure, Grade, and f
 test('map keeps only the basemap credit beside the scale; the gear panel lists version and every source', async ({ page }) => {
   await openPlanner(page);
   const credit = page.locator('.leaflet-control-attribution');
-  await expect(credit).toHaveText('© OpenStreetMap contributors');
+  await expect(credit).toHaveText('© OpenStreetMap');
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const [scale, text] = await Promise.all([page.locator('.leaflet-control-scale').boundingBox(), credit.boundingBox()]);

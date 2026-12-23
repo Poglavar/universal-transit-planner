@@ -49,7 +49,7 @@
     "valhallaIsochroneUrl": null,
     "basemap": {
       "url": "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      "attribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>"
+      "attribution": "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>"
     },
     "routing": "valhalla",
     "terrain": ["best-available", "dgu-dtm-20m"],
@@ -186,15 +186,14 @@
   },
   "attributions": [
     {
-      "name": "OpenStreetMap contributors",
+      "name": "OpenStreetMap",
       "url": "https://www.openstreetmap.org/copyright",
       "license": "ODbL 1.0",
       "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/"
     },
     {
       "name": "Državna geodetska uprava",
-      "url": "https://dgu.gov.hr/",
-      "license": "Use approved separately for this deployment"
+      "url": "https://dgu.gov.hr/"
     },
     {
       "name": "Uređena zemlja – katastar i zemljišne knjige",
