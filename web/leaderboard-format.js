@@ -32,6 +32,7 @@
     ];
     const LEADERBOARD_TAB_QUERY = {
         ranked: 'ranked',
+        funded: 'funded',
         unranked: 'unranked',
         existing: 'existing',
     };
@@ -72,7 +73,7 @@
     function normalizeLeaderboardTab(value) {
         const normalized = String(value || '').trim().toLowerCase();
         if (['unranked', 'nerangirani'].includes(normalized)) return 'unranked';
-        if (normalized === 'existing') return 'existing';
+        if (['existing', 'funded'].includes(normalized)) return normalized;
         return 'ranked';
     }
 

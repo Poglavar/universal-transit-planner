@@ -102,6 +102,9 @@
                 const selectedSort = encodeURIComponent(String(sort || 'cost_per_person'));
                 return readPages('leaderboard?sort=' + selectedSort + '&view=summary');
             },
+            fetchFunded() {
+                return readPages('funded?view=summary');
+            },
             fetchUnranked() {
                 return readPages('unranked?view=summary');
             },

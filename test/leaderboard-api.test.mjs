@@ -83,6 +83,13 @@ test('unranked pagination keeps every row across page boundaries', async () => {
     assert.ok(calls.every(url => url.includes('view=summary&limit=100&offset=')));
 });
 
+test('budget projects are read page by page from their own list', async () => {
+    const calls = [];
+    const api = createClient({ apiBaseUrl: '/api', fetchImpl: async url => { calls.push(url); return json([{ id: 9 }]); } });
+    assert.deepEqual([...await api.fetchFunded()], [{ id: 9 }]);
+    assert.deepEqual(calls, ['/api/transit/funded?view=summary&limit=100&offset=0']);
+});
+
 test('unranked page failure rejects instead of returning a truncated list', async () => {
     let calls = 0;
     const api = createClient({ apiBaseUrl: '/api', fetchImpl: async () => (++calls === 1 ? json(Array.from({ length: 100 }, (_, id) => ({ id }))) : new Response('{}', { status: 503 })) });

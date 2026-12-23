@@ -109,7 +109,7 @@ test('heatmap activity and leaderboard loading/disabled values use named message
     assert.equal(en.t('comingSoon'), 'Coming soon');
     assert.equal(i18n('hr').t('comingSoon'), 'Uskoro');
     assert.equal((html.match(/data-i18n="loading"/g) || []).length, 2);
-    assert.equal((leaderboard.match(/i18n.t\('loading'\)/g) || []).length, 4);
+    assert.equal((leaderboard.match(/i18n.t\('loading'\)/g) || []).length, 5);
     assert.match(leaderboard, /const lockedValue = isFixed \? `×\$\{field.fixedValue\}` : i18n.t\('comingSoon'\)/);
 });
 

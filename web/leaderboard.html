@@ -131,6 +131,17 @@
             color: #94a3b8;
             margin-left: 4px;
         }
+        .board-rules {
+            max-width: var(--content-max-width);
+            margin: 0 auto 12px;
+            font-size: 0.85rem;
+            color: #64748b;
+        }
+        .planned-part {
+            display: block;
+            font-size: 0.75rem;
+            color: #64748b;
+        }
         .existing-ref {
             font-size: 0.8rem;
             color: #78716c;
@@ -799,6 +810,8 @@
     <div class="leaderboard-tabs" role="tablist">
         <a id="tabRanked" class="lb-tab active" href="?tab=ranked" role="tab"
             aria-selected="true">Rangirani <span class="lb-tab-count"></span></a>
+        <a id="tabFunded" class="lb-tab" href="?tab=funded" role="tab"
+            aria-selected="false"><span class="lb-tab-count"></span></a>
         <a id="tabUnranked" class="lb-tab" href="?tab=unranked" role="tab"
             aria-selected="false">Nerangirani <span class="lb-tab-count"></span></a>
         <!-- Reconstructed EXISTING lines stored as ordinary projects. Tabs are not

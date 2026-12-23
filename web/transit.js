@@ -456,6 +456,14 @@ function sellUgtPlots(plots) {
         : ui(`${count} plots sold for ${formatCost(totalEur)}. Building can start.`, `Prodano parcela: ${count}, za ${formatCost(totalEur)}. Gradnja može početi.`));
 }
 
+// The plan's finished residents and jobs that the project's stations reach.
+function ugtPlanReached() {
+    if (!ugtPlan?.timeline) return null;
+    const { people, jobs } = window.UgtPlan.reachedByAny(ugtPlan.timeline, project.stations.map(station => station.catchmentPolygon).filter(Boolean),
+        ugtPlanDays() / window.UgtPlan.DAYS_PER_MONTH, turf);
+    return { people, jobs };
+}
+
 function ugtPlotAt(latlng) {
     const point = turf.point([latlng.lng, latlng.lat]);
     return ugtPlan?.timeline?.plots.find(plot => turf.booleanPointInPolygon(point, plot.geometry)) || null;
@@ -493,7 +501,7 @@ window.ugtPlanView = {
             sold: sold.length, soldEur: sold.reduce((total, plot) => total + plot.sale.priceEur, 0),
             unsold: unsold.length, unsoldEur: sum(unsold, 'priceEur') } : null;
         return { cid, href, title: effects.title, totals: effects.totals, progress, land,
-            reached: window.UgtPlan.reachedByAny(ugtPlan.timeline, project.stations.map(station => station.catchmentPolygon).filter(Boolean), progress.month, turf) };
+            reached: ugtPlanReached() };
     },
 };
 
@@ -7037,7 +7045,7 @@ function buildCanonicalProjectData() {
         })),
         stations,
         transferLinks,
-        ...(ugtPlan ? { ugtPlan: { cid: ugtPlan.cid, days: Math.round(ugtPlanDays()) } } : {}),
+        ...(ugtPlan ? { ugtPlan: { cid: ugtPlan.cid, days: Math.round(ugtPlanDays()), ...ugtPlanReached() } } : {}),
         ...(window.cityFinance?.hasSavedActivity?.()
             ? { finance: {
                 ...window.cityFinance.serializeForProject(),
