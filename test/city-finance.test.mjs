@@ -3,15 +3,13 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const source = await readFile(new URL('../web/city-finance.js', import.meta.url), 'utf8');
-
-function loadFinance() {
-    const module = { exports: {} };
-    vm.runInNewContext(source, { module, globalThis: {} });
-    return module.exports;
-}
-
-const finance = loadFinance();
+const read = name => readFile(new URL(`../web/${name}`, import.meta.url), 'utf8');
+const page = vm.createContext({});
+page.window = page;
+vm.runInContext(await read('game-params.js'), page);
+vm.runInContext(await read('city-finance.js'), page);
+const finance = page.__cityFinance;
+const PARAMS = page.__gameParams;
 
 test('infiniteMoney defaults to ON (unconstrained) and budget constrains builds once Simulation is ON and infiniteMoney is OFF', () => {
     const ctrl = finance.createController();
@@ -44,9 +42,13 @@ test('infiniteMoney defaults to ON (unconstrained) and budget constrains builds 
 // Values from the vm's own realm, made comparable.
 const plain = value => JSON.parse(JSON.stringify(value));
 
+// A running game with a real budget.
+const game = (saved = {}) => finance.createController({ version: 3, simulationActive: true, infiniteMoney: false, ...saved });
+const parcelOf = (id, more = {}) => ({ parcel_id: id, parcel_number: `${id}/1`, district: 'CENTAR', area_m2: 500, is_sellable: true, ...more });
+
 function site() {
     const ledger = finance.createBuildLedger();
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false, cashEur: 200e6 });
+    const ctrl = game({ openingEur: 200e6 });
     const built = [];
     return {
         ledger, ctrl, built,
@@ -119,175 +121,176 @@ test('a split route, new unit prices and a reopened project keep what was alread
 });
 
 test('costs the cash cannot cover are owed, and stop new building', () => {
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false, cashEur: 1e6 });
-    ctrl.advanceOneYear({ annualOperatingCostEur: 51e6 });
-    assert.equal(Math.round(ctrl.getState().cashEur), -30e6);
+    const ctrl = game({ openingEur: 0 });
+    ctrl.advance(365, () => ({ annualOperatingCostEur: 51e6 }));
+    assert.equal(ctrl.getState().cashEur, -31e6);
     assert.equal(ctrl.canAfford(1).ok, false);
     assert.equal(ctrl.repayLoan(10e6).ok, false);
     ctrl.takeLoan(40e6);
     assert.equal(ctrl.canAfford(5e6).ok, true);
 });
 
-test('fares follow the budget calendar, and no money moves with infinite money', () => {
-    const daily = finance.createController({ simulationActive: true, infiniteMoney: false });
-    const yearly = finance.createController({ simulationActive: true, infiniteMoney: false });
-    for (let day = 0; day < 365; day += 1) daily.advanceSimDays(1, { annualFareEur: 7.3e6 });
-    yearly.advanceOneYear({ annualFareEur: 7.3e6 });
-    assert.equal(Math.round(daily.getState().simEarningsEur), 7.3e6);
-    assert.equal(Math.round(daily.getState().cashEur), Math.round(yearly.getState().cashEur));
-
-    const free = finance.createController({ simulationActive: true, infiniteMoney: true });
-    free.advanceOneYear({ annualFareEur: 7.3e6, annualOperatingCostEur: 90e6 });
-    assert.equal(free.getState().cashEur, 20e6);
-    assert.equal(free.getState().currentYear, 2);
-    assert.equal(free.serializeForProject(), null);
+test('a game comes out the same however fast its calendar runs', () => {
+    const play = steps => {
+        const ctrl = game();
+        ctrl.takeLoan(33e6);
+        // Riders grow with the months, as when a neighbourhood fills up.
+        const monthly = day => ({ annualFareEur: 1e6 + day * 1234.5, annualOperatingCostEur: 777_777, residents: day, jobs: 3, ridersPerDay: 9,
+            bills: [{ type: 'works', plan: 'p', items: day > 200 ? [{ key: 'road', eur: 4e6 }] : [] },
+                { type: 'charge', plan: 'p', items: Array.from({ length: Math.floor(day / 90) }, (_, index) => ({ key: `plot ${index}`, eur: 1000 * index })) }] });
+        for (const days of steps) ctrl.advance(days, monthly);
+        return plain(ctrl.serialize());
+    };
+    const slow = play(Array(7300).fill(0.5));
+    assert.deepEqual(play([3650]), slow);
+    assert.deepEqual(play(Array(50).fill(73)), slow);
+    assert.equal(slow.months.length, 120);
+    assert.ok(slow.entries.every(entry => Number.isInteger(entry.eur)) && slow.months.flat().every(Number.isInteger));
 });
 
-test('a saved budget is read field by field, whatever it contains', () => {
-    const hostile = '"><img src=x onerror=alert(1)>';
-    const ctrl = finance.createController();
-    ctrl.loadSnapshot({
-        infiniteMoney: false, cashEur: 'lots', simDaysElapsed: -4, nextLoanId: hostile, extra: hostile,
-        loans: [{ id: hostile, remainingEur: 'NaN', annualPaymentEur: 2e6 }, null],
-        soldParcels: [{ parcelId: hostile }, { parcelId: 7, parcelNumber: {}, marketValueEur: 5e5, geometry: { type: 'Polygon', coordinates: 'no' } }],
-        expropriations: [{ id: hostile, parcelId: 8, costEur: 1e6, status: hostile }],
-    });
-    const state = ctrl.serialize();
-    assert.equal(JSON.stringify(state).includes('<img'), false);
-    assert.equal(state.cashEur, 20e6);
-    assert.equal(state.simDaysElapsed, 0);
-    assert.deepEqual(plain(state.soldParcels.map(p => [p.parcelId, p.parcelNumber, p.geometry])), [[7, null, null]]);
-    assert.deepEqual(plain(state.expropriations.map(p => [p.id, p.status, p.durationDays])), [[1, 'pending', 365]]);
-    assert.deepEqual(plain(finance.createController(state).serialize()), plain(state));
-});
-
-test('city parcel sales, loans, annual 20M transfer, and 1-year expropriations update budget accurately', () => {
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
-
-    // 1. Sell city-owned parcel at market value
-    const cityParcel = {
-        parcel_id: 101,
-        parcel_number: '50/1',
-        district: 'CENTAR',
-        area_m2: 2000,
-        is_city_owned: true,
-        is_public: true,
-        is_sellable: true,
-        market_value_eur: 1_200_000,
-    };
-    const sale = ctrl.sellCityParcel(cityParcel);
-    assert.equal(sale.ok, true);
-    assert.equal(ctrl.getState().cashEur, 21_200_000);
-    assert.equal(ctrl.getState().landSalesEur, 1_200_000);
-    // Cannot sell same parcel twice
-    assert.equal(ctrl.sellCityParcel(cityParcel).ok, false);
-
-    // 2. Municipal loan adds cash & respects debt limit
-    const loan = ctrl.takeLoan(25_000_000);
-    assert.equal(loan.ok, true);
-    assert.equal(ctrl.getState().totalDebtEur, 25_000_000);
-    assert.equal(ctrl.getState().cashEur, 46_200_000);
-    assert.equal(ctrl.takeLoan(200_000_000).ok, false);
-
-    // 3. Start 1-year expropriation on a private parcel
-    const privateParcel = {
-        parcel_id: 202,
-        parcel_number: '88/3',
-        district: 'WEST',
-        area_m2: 1500,
-        is_city_owned: false,
-        is_public: false,
-        is_sellable: false,
-        market_value_eur: 600_000,
-    };
-    const exprop = ctrl.startExpropriation(privateParcel);
-    assert.equal(exprop.ok, true);
-    assert.equal(exprop.expropriation.status, 'pending');
-    assert.equal(ctrl.getState().cashEur, 45_600_000);
-
-    // 4. Advance 1 full year: +20M city transfer, -annual loan payment, expropriation completes
-    const yearRes = ctrl.advanceOneYear();
-    assert.equal(Math.round(yearRes.transferEur), 20_000_000);
-    assert.equal(yearRes.completedExpropriations.length, 1);
-    assert.equal(ctrl.getParcelExpropriation(202).status, 'completed');
-    assert.ok(ctrl.getState().totalDebtEur < 25_000_000);
+test('no money moves with infinite money, and what fell due then stays free', () => {
+    const ctrl = game();
+    ctrl.takeLoan(1e6);
+    const { cashEur } = ctrl.setInfiniteMoney(true);
+    const owing = (...keys) => () => ({ annualFareEur: 7.3e6, annualOperatingCostEur: 90e6, residents: 500, bills: [{ type: 'works', plan: 'p', items: keys.map(key => ({ key, eur: 8e6 })) }] });
+    ctrl.advance(366, owing('road'));
+    assert.equal(ctrl.getState().cashEur, cashEur);
     assert.equal(ctrl.getState().currentYear, 2);
-
-    // 5. Early loan repayment reduces debt
-    const repay = ctrl.repayLoan(10_000_000);
-    assert.equal(repay.ok, true);
-    assert.ok(ctrl.getState().totalDebtEur < 15_000_000);
-});
-
-test('the city pays for the buildings on a parcel it expropriates, and sells its own at the land value', () => {
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
-    const parcel = { parcel_id: 1, area_m2: 500, market_value_eur: 100_000, buildings_value_eur: 75_000 };
-    assert.equal(ctrl.startExpropriation(parcel).expropriation.costEur, 175_000);
-    assert.equal(ctrl.sellCityParcel({ ...parcel, parcel_id: 2, is_sellable: true }).sale.marketValueEur, 100_000);
-    assert.equal(ctrl.getState().cashEur, 20_000_000 - 175_000 + 100_000);
-    assert.equal(ctrl.startExpropriation({ parcel_id: 3, market_value_eur: null, buildings_value_eur: 75_000 }).reason, 'no-valuation');
-});
-
-test('operating costs accrue for newly built infrastructure/vehicles and serialize into saved projects', () => {
-    const annualOp = finance.computeAnnualOperatingCostEur({
-        tracks: [{ id: 1, gauge: 'g1000', lengthKm: 5 }],
-        stations: [
-            { trackId: 1, stationType: 'depot' },
-            { trackId: 1, stationType: 'station' },
-            { trackId: 1, stationType: 'station' },
-        ],
-        lines: [{ gauge: 'g1000', vehicleCount: 3 }],
-    });
-    // 5*120k + 250k + 2*60k + 3*280k = 600k + 250k + 120k + 840k = 1,810,000
-    assert.equal(annualOp, 1_810_000);
-
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: true });
-    assert.equal(ctrl.hasSavedActivity(), false);
-    assert.equal(ctrl.serializeForProject(), null);
+    assert.equal(ctrl.getState().months.at(-1)[4], 500);
     ctrl.setInfiniteMoney(false);
-
-    const yr = ctrl.advanceOneYear({ annualOperatingCostEur: annualOp });
-    assert.equal(Math.round(yr.operatingCostEur), annualOp);
-    assert.equal(Math.round(ctrl.getState().operatingCostsEur), annualOp);
-    // Initial 20M + 20M transfer - 1.81M op cost = 38.19M
-    assert.equal(Math.round(ctrl.getState().cashEur), 38_190_000);
-
-    ctrl.sellCityParcel({
-        parcel_id: 777,
-        parcel_number: '12/1',
-        district: 'TEST',
-        area_m2: 1000,
-        is_city_owned: true,
-        is_public: true,
-        is_sellable: true,
-        market_value_eur: 500_000,
-    });
-    const saved = ctrl.serializeForProject();
-    assert.ok(saved);
-    assert.equal(saved.soldParcels.length, 1);
-    assert.equal(saved.soldParcels[0].parcelId, 777);
-
-    const restored = finance.createController();
-    restored.loadSnapshot(saved);
-    assert.equal(restored.isParcelSold(777), true);
-    assert.equal(Math.round(restored.getState().operatingCostsEur), annualOp);
+    ctrl.advance(31, owing('road', 'park'));
+    assert.equal(ctrl.getState().planWorksEur, 8e6);
+    assert.equal(ctrl.getState().standard, false);
 });
 
-test('the listed sums add up to the balance, also for a budget saved before loans were totalled', () => {
-    const sums = s => s.cityTransfersEur + s.simEarningsEur + s.landSalesEur + s.borrowedEur
-        - s.operatingCostsEur - s.debtServicePaidEur - s.expropriationSpendEur - s.buildSpendEur;
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
-    ctrl.takeLoan(50e6);
-    ctrl.startExpropriation({ parcel_id: 1, market_value_eur: 5e6 });
-    ctrl.setBuildSpend(12e6);
-    ctrl.advanceOneYear({ annualFareEur: 3e6, annualOperatingCostEur: 1.5e6 });
-    ctrl.repayLoan(10e6);
-    assert.equal(ctrl.getState().borrowedEur, 50e6);
-    assert.ok(Math.abs(sums(ctrl.getState()) - ctrl.getState().cashEur) < 1);
+test('a game starts with its budget, whatever was tried out before', () => {
+    const ctrl = finance.createController({ version: 3, simulationActive: true, infiniteMoney: true });
+    ctrl.advance(800, () => ({ bills: [{ type: 'works', plan: 'p', items: [{ key: 'road', eur: 8e6 }] }] }));
+    assert.equal(ctrl.hasSavedActivity(), false);
+    const { simDaysElapsed, cashEur, entries, standard } = ctrl.setInfiniteMoney(false);
+    assert.deepEqual([simDaysElapsed, cashEur, entries.length, standard], [0, 20e6, 0, true]);
+    ctrl.advance(400);
+    ctrl.setInfiniteMoney(true);
+    ctrl.takeLoan(1e6);
+    assert.ok(ctrl.setInfiniteMoney(false).simDaysElapsed >= 400);
+});
 
-    const { borrowedEur, ...older } = ctrl.serialize();
-    const reopened = finance.createController(older).getState();
-    assert.ok(Math.abs(reopened.borrowedEur - borrowedEur) < 1);
+test('a saved game is read field by field, whatever it contains', () => {
+    const hostile = '"><img src=x onerror=alert(1)>';
+    const state = plain(finance.createController({
+        version: 3, infiniteMoney: false, day: 1e9, openingEur: 'lots', extra: hostile, params: { fareEur: 99, landPrice: hostile, [hostile]: 1 },
+        months: [[1, 2, 3, -4, hostile], hostile], loans: [{ remainingEur: 'NaN' }, null, { remainingEur: 5e6, rate: 0.04, monthlyEur: 37e3 }],
+        entries: [{ type: hostile, eur: 9e9 }, { type: 'parcel', eur: 5e5, parcelId: hostile }, { type: 'works', plan: 'p', eur: 9e9 }, { type: 'parcel', eur: -5, parcelId: 1 },
+            { type: 'parcel', day: 3, eur: 5e5, parcelId: 7, parcelNumber: {}, geometry: { type: 'Polygon', coordinates: 'no' } }, { type: 'param', key: hostile, from: 1, value: 2 }],
+    }).serialize());
+    assert.equal(JSON.stringify(state).includes('<img'), false);
+    assert.deepEqual(state.params, { fareEur: 3 });
+    assert.deepEqual(state.months, [[1, 2, 3, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]]);
+    assert.ok(state.day < 92);
+    assert.deepEqual(state.entries, [{ day: 3, type: 'parcel', eur: 5e5, parcelId: 7, parcelNumber: null, district: null, areaM2: 0, geometry: null }]);
+    assert.deepEqual(state.loans, [{ remainingEur: 5e6, rate: 0.04, monthlyEur: 37e3 }]);
+    assert.deepEqual(plain(finance.createController(state).serialize()), state);
+});
+
+test('parcels are sold once, borrowing has a limit, and an expropriation takes a year', () => {
+    const ctrl = game();
+    assert.equal(ctrl.sellCityParcel(parcelOf(101), 1.2e6).ok, true);
+    assert.equal(ctrl.sellCityParcel(parcelOf(101), 1.2e6).reason, 'already-sold');
+    assert.equal(ctrl.sellCityParcel(parcelOf(102, { is_sellable: false }), 1e6).reason, 'not-sellable');
+    assert.equal(ctrl.sellCityParcel(parcelOf(103), null).reason, 'no-valuation');
+    assert.equal(ctrl.takeLoan(25e6).ok, true);
+    assert.equal(ctrl.takeLoan(200e6).reason, 'debt-limit');
+    assert.equal(ctrl.startExpropriation(parcelOf(202), 600_000).ok, true);
+    assert.equal(ctrl.startExpropriation(parcelOf(203), 900e6).reason, 'insufficient-cash');
+    assert.equal(ctrl.startExpropriation(parcelOf(204, { is_public: true }), 1).reason, 'already-public');
+    assert.equal(ctrl.getState().cashEur, 20e6 + 1.2e6 + 25e6 - 600_000);
+
+    assert.equal(ctrl.advance(300).completedExpropriations.length, 0);
+    assert.equal(ctrl.getParcelExpropriation(202).status, 'pending');
+    assert.equal(ctrl.advance(70).completedExpropriations.length, 1);
+    assert.equal(ctrl.getParcelExpropriation(202).status, 'completed');
+    assert.equal(ctrl.advance(400).completedExpropriations.length, 0);
+});
+
+test('a loan is cleared by its last instalment, interest first', () => {
+    const ctrl = game({ params: { transferEur: 0 }, openingEur: 100e6 });
+    ctrl.takeLoan(12e6);
+    const { annualDebtServiceEur } = ctrl.getState();
+    assert.ok(Math.abs(annualDebtServiceEur - 1_065_151) < 100, String(annualDebtServiceEur)); // 4 % over 15 years, paid monthly
+    ctrl.advance(365 * 14.9);
+    assert.ok(ctrl.getState().totalDebtEur > 0);
+    ctrl.advance(60);
+    assert.equal(ctrl.getState().totalDebtEur, 0);
+    assert.ok(Math.abs(ctrl.getState().debtServicePaidEur - annualDebtServiceEur * 15) < 200);
+});
+
+test('running costs follow what is built', () => {
+    assert.equal(finance.computeAnnualOperatingCostEur({
+        tracks: [{ id: 1, gauge: 'g1000', lengthKm: 5 }],
+        stations: [{ trackId: 1, stationType: 'depot' }, { trackId: 1, stationType: 'station' }, { trackId: 1, stationType: 'station' }],
+        lines: [{ gauge: 'g1000', vehicleCount: 3 }],
+    }), 5 * 120_000 + 250_000 + 2 * 60_000 + 3 * 280_000);
+});
+
+const listed = s => s.cityTransfersEur + s.simEarningsEur + s.landSalesEur + s.planChargesEur + s.borrowedEur
+    - s.planWorksEur - s.planPurchasesEur - s.operatingCostsEur - s.debtServicePaidEur - s.expropriationSpendEur - s.buildSpendEur;
+
+test('the balance is the sum of the list, also after saving', () => {
+    const ctrl = game();
+    ctrl.takeLoan(50e6);
+    ctrl.startExpropriation(parcelOf(1), 5e6);
+    ctrl.setBuildSpend(12e6);
+    ctrl.advance(365, () => ({ annualFareEur: 3e6, annualOperatingCostEur: 1.5e6 }));
+    ctrl.repayLoan(10e6);
+    ctrl.setBuildSpend(9e6); // something removed later
+    const state = ctrl.getState();
+    assert.equal(listed(state), state.cashEur);
+    const saved = plain(ctrl.serialize());
+    assert.equal(saved.openingEur + saved.entries.reduce((sum, { eur }) => sum + eur, 0) + saved.months.reduce((sum, [f, t, r, d]) => sum + f + t - r - d, 0), state.cashEur);
+    assert.equal(finance.createController(saved).getState().cashEur, state.cashEur);
+});
+
+test('a budget saved by planner 1.9.0 opens with the same balance, sales and loans', () => {
+    const older = { version: 2, infiniteMoney: false, cashEur: 20e6 + 5e6 + 10e6 + 1e6 - 2e6 - 3e6 - 4e6 + 30e6, simDaysElapsed: 200, simEarningsEur: 5e6, cityTransfersEur: 30e6,
+        landSalesEur: 1e6, operatingCostsEur: 2e6, debtServicePaidEur: 3e6, buildSpendEur: 4e6, expropriationSpendEur: 0,
+        loans: [{ remainingEur: 28e6, annualPaymentEur: 2.7e6, interestRate: 0.04 }], soldParcels: [{ parcelId: 5, marketValueEur: 1e6, soldAtDay: 90 }] };
+    for (const saved of [older, { ...older, borrowedEur: 30e6 }]) {
+        const state = finance.createController(saved).getState();
+        assert.equal(state.cashEur, older.cashEur);
+        assert.deepEqual([state.borrowedEur, state.totalDebtEur, state.soldParcels[0].soldAtDay], [30e6, 28e6, 90]);
+        assert.equal(Math.round(state.simDaysElapsed), 200);
+        assert.equal(listed(state), state.cashEur);
+    }
+});
+
+test('only a game at standard settings from its first day counts as standard', () => {
+    const ctrl = game();
+    ctrl.setParam('fareEur', 2);
+    assert.equal(ctrl.getState().standard, false);
+    ctrl.setParam('fareEur', 1); // tried out before anything happened
+    assert.equal(ctrl.getState().standard, true);
+    assert.equal(ctrl.setParam('openingEur', 50e6), true);
+    assert.equal(ctrl.getState().cashEur, 50e6);
+    ctrl.setParam('openingEur', 20e6);
+    ctrl.takeLoan(1e6);
+    ctrl.setParam('landPrice', 300);
+    ctrl.setParam('landPrice', 100); // back within the month
+    assert.equal(ctrl.getState().standard, true);
+    ctrl.setParam('landPrice', 300);
+    ctrl.advance(40);
+    ctrl.setParam('landPrice', 100);
+    assert.equal(ctrl.getState().standard, false);
+    assert.equal(finance.createController(plain(ctrl.serialize())).getState().standard, false);
+    ctrl.reset();
+    assert.equal(ctrl.getState().standard, true);
+});
+
+test('every setting has a slider that can hold its standard value', () => {
+    for (const { key, value, min, max } of PARAMS.LIST) {
+        assert.ok(min <= value && value <= max, key);
+        assert.equal(PARAMS.clamp(key, value), value, key);
+    }
+    assert.deepEqual(plain(PARAMS.changed({ fareEur: 1, loanRate: 4.6, landPrice: 1e9 })), { loanRate: 4.5, landPrice: 300 });
 });
 
 test('an object made again keeps what was paid for it, and trains have a price', () => {
@@ -302,46 +305,37 @@ test('an object made again keeps what was paid for it, and trains have a price',
     for (const gauge of ['g1000', 'g1435', 'monorail']) assert.ok(finance.VEHICLE_PRICE_EUR[gauge] > 1e6);
 });
 
-test('plots of a UGT plan are sold once, its charges received once, and both are saved with the project', () => {
-    const plain = value => JSON.parse(JSON.stringify(value));
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
+test('plots of a UGT plan are sold once and its bills move once, also over a save', () => {
+    const ctrl = game();
     const plots = [{ key: 'a#0', areaM2: 500, priceEur: 300_000 }, { key: 'a#1', areaM2: 400, priceEur: 200_000 }, { key: 'a#2', areaM2: 9, priceEur: 0 }];
     assert.deepEqual(plain(ctrl.sellPlanPlots('plan', [plots[0]])), { ok: true, count: 1, totalEur: 300_000 });
     assert.deepEqual(plain(ctrl.sellPlanPlots('plan', plots)), { ok: true, count: 1, totalEur: 200_000 });
     assert.equal(ctrl.sellPlanPlots('plan', plots).ok, false);
-    assert.equal(ctrl.collectPlanCharges('plan', 50_000), 50_000);
-    assert.equal(ctrl.collectPlanCharges('plan', 50_000), 0);
-    assert.equal(ctrl.collectPlanCharges('plan', 20_000), 0);
-    assert.equal(ctrl.collectPlanCharges('plan', 70_000), 20_000);
-    const { cashEur, landSalesEur, planChargesEur } = ctrl.getState();
-    assert.deepEqual([cashEur, landSalesEur, planChargesEur], [20_570_000, 500_000, 70_000]);
-
-    const saved = plain(ctrl.serializeForProject());
-    const again = finance.createController(saved);
-    assert.deepEqual(plain(again.getState().soldPlots), plain(ctrl.getState().soldPlots));
-    assert.equal(again.collectPlanCharges('plan', 70_000), 0);
-    const hostile = finance.createController({ ...saved, soldPlots: [null, { planCid: 1, key: 'x' }, { planCid: 'p', key: 'x', priceEur: '9' }], planCharges: 'no' });
-    assert.deepEqual(plain(hostile.getState().soldPlots), [{ planCid: 'p', key: 'x', areaM2: 0, priceEur: 0, soldAtDay: 0 }]);
-    assert.equal(ctrl.reset().soldPlots.length, 0);
+    assert.equal(ctrl.sellPlanPlots('other', plots).count, 2);
+    const items = prices => Object.entries(prices).map(([key, eur]) => ({ key, eur }));
+    const month = (target, charge, works, purchase) => target.advance(30.5, () => ({ bills: [{ type: 'charge', plan: 'plan', items: items(charge) },
+        { type: 'works', plan: 'plan', items: items(works) }, { type: 'purchase', plan: 'plan', items: items(purchase) }] }));
+    month(ctrl, { a: 50_000 }, { road: 40e6 }, {});
+    month(ctrl, { a: 90_000 }, { road: 80e6 }, { road: 2e6 }); // dearer now, but settled at that month's price
+    const again = finance.createController(plain(ctrl.serialize()));
+    month(again, { a: 90_000, b: 20_000 }, { road: 80e6, park: 1e6 }, { road: 2e6 });
+    const { planChargesEur, planWorksEur, planPurchasesEur, planCharges, soldPlots, cashEur } = again.getState();
+    assert.deepEqual([planChargesEur, planWorksEur, planPurchasesEur], [70_000, 41e6, 2e6]);
+    assert.deepEqual([planCharges.length, planCharges[0].planCid, planCharges[0].paidEur, planCharges[0].worksEur, planCharges[0].purchaseEur], [1, 'plan', 70_000, 41e6, 2e6]);
+    assert.deepEqual([...planCharges[0].settled.works], ['road', 'park']);
+    assert.equal(soldPlots.length, 4);
+    assert.ok(cashEur < 0); // streets may overdraw the budget
 });
 
-test('streets and parks of a UGT plan are paid once, may overdraw the budget, and are saved apart from the charges', () => {
-    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
-    assert.equal(ctrl.collectPlanCharges('plan', 50_000), 50_000);
-    assert.equal(ctrl.payPlanWorks('plan', 30_000_000), 30_000_000);
-    assert.equal(ctrl.payPlanWorks('plan', 30_000_000), 0);
-    const { cashEur, planWorksEur, planChargesEur } = ctrl.getState();
-    assert.deepEqual([cashEur, planWorksEur, planChargesEur], [-9_950_000, 30_000_000, 50_000]);
-    const again = finance.createController(JSON.parse(JSON.stringify(ctrl.serializeForProject())));
-    assert.equal(again.getState().cashEur, -9_950_000);
-    assert.equal(again.payPlanWorks('plan', 31_000_000), 1_000_000);
-    assert.equal(again.collectPlanCharges('plan', 50_000), 0);
-    assert.equal(again.payPlanPurchases('plan', 2_000_000), 2_000_000);
-    assert.equal(again.payPlanPurchases('plan', 2_000_000), 0);
-    assert.deepEqual([again.getState().cashEur, again.getState().planPurchasesEur], [-12_950_000, 2_000_000]);
-    const bought = finance.createController(JSON.parse(JSON.stringify(again.serializeForProject())));
-    assert.equal(bought.payPlanPurchases('plan', 2_000_000), 0);
-    // Saved before the city paid for them: only the charges are on record.
-    const older = finance.createController({ ...ctrl.serialize(), planWorksEur: undefined, planCharges: [{ planCid: 'plan', paidEur: 50_000 }] });
-    assert.equal(older.payPlanWorks('plan', 5), 5);
+test('what is built remembers its day through a split, an undo and a new price', () => {
+    let today = 40;
+    const ledger = finance.createBuildLedger({ today: () => today, priceOf: object => object.cost * 1.5 });
+    const track = { cost: 10e6, lengthKm: 2 };
+    assert.equal(ledger.settle([track], { charge: true }), 15e6);
+    today = 900;
+    const halves = [{ cost: 5e6, lengthKm: 1 }, { cost: 5e6, lengthKm: 1 }], late = { cost: 1e6 }, again = { cost: 5e6 };
+    ledger.split(track, halves);
+    ledger.carry(halves[0], again);
+    ledger.settle([again, halves[1], late], { charge: true });
+    assert.deepEqual([again, halves[1], late].map(ledger.dayOf), [40, 40, 900]);
 });

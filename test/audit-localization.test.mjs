@@ -138,7 +138,7 @@ test('no planner message exists only in Croatian', async () => {
     const { translateText } = i18n('en');
     const literal = /'[^'\n]*'|`[^`]*`/g;
     const croatianOnly = [];
-    for (const file of ['transit', 'route-edit', 'work-bar', 'planner-sidebar']) {
+    for (const file of ['transit', 'budget-game', 'game-replay', 'route-edit', 'work-bar', 'planner-sidebar']) {
         const code = (await read(`web/${file}.js`)).replace(/^\s*(?:\/\/|\*|<!--).*$/gm, '');
         // Take out ui(...) with everything inside it.
         let rest = '';

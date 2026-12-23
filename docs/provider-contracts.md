@@ -27,6 +27,7 @@ must observe the same operation and provenance contract.
 | `jobs` | aggregate(polygon, revision) | count or NoData, source year/revision, coverage |
 | `referenceTransit` | stops, routes, shapes; optional realtime | stable source IDs, geometry, service/data revision |
 | `referenceRail` | tracks, stations and optional authored projects | stable source IDs, geometry, data revision |
+| `landPrices` | price(shapes) | land price or NoData, how it was found, price of new flats, provider identity |
 | `persistence` | save, load, list, compare | city ID, project schema version, immutable project ID/revision |
 | `station3d` | world profile plus resolved network handoff | world/source revisions and the same terrain provenance used by the planner |
 
@@ -55,6 +56,34 @@ freshness hash.
 
 See [terrain-providers.md](terrain-providers.md) for the detailed metadata and
 vertical-reference requirements.
+
+## Land prices
+
+What land costs is one question asked of one service, so a city can bring its own. The planner posts to
+`providers.landPricesUrl`, by default `/land/prices` of its own API:
+
+```json
+{ "shapes": [{ "type": "Point", "coordinates": [15.98, 45.8] }] }
+```
+
+Shapes are GeoJSON points, polygons or multipolygons in WGS 84. The answer has one price per shape, in
+the same order:
+
+```json
+{ "provider": { "id": "hr-ppv", "name": "PPV", "url": "https://…" },
+  "currency": "EUR", "buildCostEurM2": 1649,
+  "prices": [{ "landEurM2": 1100, "basis": "assessed", "year": 2026, "newFlatEurM2": 3171 }] }
+```
+
+- `landEurM2`: the land by itself, per m² of plot, under today's rules. Null when there is no price.
+- `basis`: `assessed` for the shape's own area, `nearby` when taken from land around it, `estimate` when
+  modelled. The planner marks the last two.
+- `newFlatEurM2`: what new flats there sell for per m², without VAT; null when unknown.
+- `buildCostEurM2`: what an apartment building costs per m² of floor.
+
+`404` means the city has no such service: plans still add residents and jobs, and their land has no
+price. Who owns the land is a separate question, `POST /land/holdings`, always asked of the planner's own
+API. How the planner turns these prices into plot prices: [city-budget.md](city-budget.md).
 
 ## Adapter boundary
 

@@ -65,25 +65,16 @@ current project file, including unsaved edits, to the new tab over a one-use
 message port. UGT imports the tracks as local designs. The two tabs then
 work independently.
 
-**Neighbourhood plan** in the Fund tab reads one published UGT plan.
-UGT's `GET /plans/<cid>/effects` gives its buildings, residents, jobs and
-cleared buildings by month; `web/ugt-plan.js` runs them along the budget
-calendar, and finished buildings add to the demand of the stations that
-reach them. The project saves only the plan's id and the days passed.
-Where the plan prices its plots (Zagreb), the city sells its own part of
-each at the value the plan gives it; nothing is built or cleared on that
-plot before the sale, while other owners build when the plan says. A plot
-pays its development charge when its first building starts. The city pays for
-each street, park and square when work on it starts, and never before the
-plan's first building. With the works it buys the private land under them, at
-today's assessed value, and the buildings cleared there, except on parcels it
-already expropriated. The budget keeps the sold plots, the charges received,
-the works paid for and the property bought (`web/city-finance.js`).
-Expropriating a single parcel also pays for its buildings, while the city
-sells its own land without counting any.
-Saved totals and the main ranking keep counting today's residents and jobs.
-A project whose budget paid for at least 90 % of it leaves that ranking for
-the "With a budget" tab, where the plan's residents and jobs count too.
+**The budget game** in the Fund tab runs the project through years: fares and
+running costs, land sales, loans, expropriations, and published UGT plans that
+rise around the stations. UGT's `GET /plans/<cid>/effects` gives a plan's
+buildings, residents, jobs and cleared buildings by month, and no prices; the
+planner prices the land itself through a land price service. The whole game is
+saved with the project and can be replayed. [city-budget.md](city-budget.md)
+describes the rules, the numbers and the files. Saved totals and the main
+ranking keep counting today's residents and jobs. A project whose budget paid
+for at least 90 % of it at standard settings leaves that ranking for the
+"With a budget" tab, where the plans' residents and jobs count too.
 
 The first standalone provider slice lives in `server/terrain/`: a reusable
 Copernicus COG reader and HTTP handler. The development server mounts it under

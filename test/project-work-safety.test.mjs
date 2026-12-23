@@ -114,7 +114,7 @@ function catchments() {
     const summaries = [];
     const station = { trackId: 1, latlng: [45.8, 15.9], walkMinutes: 10 };
     const context = vm.createContext({
-        ugtPlan: null,
+        syncUgtPlans: noop,
         project: { stations: [station] }, minutes: 10, selectedObject: null, PassengerDemand: undefined,
         stationCatchmentRefreshToken: 0, sidebarOpen: false, _stationById: new Map(), window: { __networkReach: { original: () => null } },
         map: { removeLayer: noop }, beginCatchmentBusy: noop, endCatchmentBusy: noop, console: { error: noop },

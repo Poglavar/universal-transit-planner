@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import * as turf from '@turf/turf';
 import '../web/ugt-plan.js';
 
-const { cidOf, load, cityPlots, timeline, chargesDue, worksDue, withPurchases, purchasesDue, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
+const { cidOf, load, cityPlots, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
 const CID = 'bafkreidtlz224gw5vcjptgk4txkb532fkfhwmj4nwweon2eiing26bn7hy';
 const square = (x, y, size) => turf.polygon([[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]).geometry;
 const effects = {
@@ -63,6 +63,8 @@ test('the plan\'s residents and jobs travel like today\'s', async () => {
 });
 
 const plot = (key, geometry, land) => ({ key, geometry, areaM2: Math.round(turf.area(turf.feature(geometry))), land });
+// The sum of one kind of bill due by a month.
+const due = (type, plan, month) => bills({ publicLand: [], plots: [], ...plan }, 'plan', month).find(bill => bill.type === type).items.reduce((sum, { eur }) => sum + eur, 0);
 const landPlan = {
     ...effects,
     plots: [
@@ -96,29 +98,36 @@ test('nothing is built or cleared on a city plot before it is sold; other owners
 
 test('a plot owes its development charge when building starts', () => {
     const sold = timeline(landPlan, cityPlots(landPlan, [], turf), new Map([['city', 24]]));
-    assert.deepEqual([0, 23, 24, 900].map(month => chargesDue(sold, month)), [7, 7, 27, 27]);
+    assert.deepEqual([0, 23, 24, 900].map(month => due('charge', sold, month)), [7, 7, 27, 27]);
 });
 
 test('the city pays for streets and parks when work starts, and not before the first building', () => {
-    const publicLand = [{ startMonth: 2, costEur: 100 }, { startMonth: 40, costEur: 10 }, { startMonth: 0, costEur: null }];
+    const publicLand = [{ key: 'road', startMonth: 2, costEur: 100 }, { key: 'park', startMonth: 40, costEur: 10 }, { key: 'lake', startMonth: 0, costEur: null }];
     const cityOnly = { ...landPlan, publicLand, buildings: landPlan.buildings.slice(0, 2) };
     const plots = cityPlots(cityOnly, [], turf);
-    const due = (sold, months) => months.map(month => worksDue(timeline(cityOnly, plots, new Map(sold)), month));
-    assert.deepEqual(due([], [0, 1000]), [0, 0]);
-    assert.deepEqual(due([['city', 24]], [23, 24, 39, 40]), [0, 100, 100, 110]);
-    assert.equal(worksDue(timeline({ ...landPlan, publicLand }, plots, new Map()), 2), 100);
-    assert.equal(worksDue(timeline({ ...cityOnly, buildings: [] }, [], new Map()), 2), 100);
-    assert.equal(worksDue(timeline(effects, [], new Map()), 900), 0);
+    const owed = (sold, months) => months.map(month => due('works', timeline(cityOnly, plots, new Map(sold)), month));
+    assert.deepEqual(owed([], [0, 1000]), [0, 0]);
+    assert.deepEqual(owed([['city', 24]], [23, 24, 39, 40]), [0, 100, 100, 110]);
+    assert.equal(due('works', timeline({ ...landPlan, publicLand }, plots, new Map()), 2), 100);
+    assert.equal(due('works', timeline({ ...cityOnly, buildings: [] }, [], new Map()), 2), 100);
+    assert.equal(due('works', timeline(effects, [], new Map()), 900), 0);
 });
 
 test('the city buys the private land and buildings under streets and parks when work starts', () => {
-    const publicLand = [{ geometry: square(0, 0, 1), startMonth: 2, purchases: [{ parcelId: 1, landEur: 1000, buildingsEur: 500 }, { parcelId: 2, landEur: 0, buildingsEur: 30 }] },
+    const publicLand = [{ key: 'a', geometry: square(0, 0, 1), startMonth: 2, purchases: [{ parcelId: 1, landEur: 1000, buildingsEur: 500 }, { parcelId: 2, landEur: 0, buildingsEur: 30 }] },
         { geometry: square(3, 0, 1), startMonth: 40, purchases: [] }, { geometry: square(6, 0, 1), startMonth: 0, purchases: null }];
-    const due = (sold, taken, month) => purchasesDue(timeline(withPurchases({ ...effects, publicLand }, sold, taken, turf), [], new Map()), month);
-    assert.deepEqual([1, 2, 900].map(month => due([], [], month)), [0, 1530, 1530]);
-    assert.equal(due([], [{ parcelId: 1, costEur: 9999 }, { parcelId: 77 }], 900), 30);
+    const owed = (sold, taken, month) => due('purchase', timeline(withPurchases({ ...effects, publicLand }, sold, taken, turf), [], new Map()), month);
+    assert.deepEqual([1, 2, 900].map(month => owed([], [], month)), [0, 1530, 1530]);
+    assert.equal(owed([], [{ parcelId: 1, costEur: 9999 }, { parcelId: 77 }], 900), 30);
     // Half of a city parcel sold there before is bought back at half the price it fetched.
     const half = turf.polygon([[[3.5, 0], [4.5, 0], [4.5, 1], [3.5, 1], [3.5, 0]]]).geometry;
-    assert.equal(due([{ geometry: half, marketValueEur: 80 }, { geometry: null, marketValueEur: 9 }], [], 900), 1570);
-    assert.equal(purchasesDue(timeline(withPurchases(effects, [], [], turf), [], new Map()), 900), 0);
+    assert.equal(owed([{ geometry: half, marketValueEur: 80 }, { geometry: null, marketValueEur: 9 }], [], 900), 1570);
+    assert.equal(due('purchase', timeline(withPurchases(effects, [], [], turf), [], new Map()), 900), 0);
+});
+
+test('two plans on the same land are told apart from neighbours', () => {
+    const at = x => ({ plots: [{ geometry: square(x, 0, 0.001) }], publicLand: [], buildings: [] });
+    assert.equal(overlap(at(0), at(0.0005), turf), true);
+    assert.equal(overlap(at(0), at(0.001), turf), false);
+    assert.equal(overlap(at(0), at(3), turf), false);
 });

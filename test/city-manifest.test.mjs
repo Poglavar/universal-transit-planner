@@ -129,9 +129,11 @@ test('the optional UGT destination must use HTTPS', () => {
     const invalid = structuredClone(example);
     invalid.providers.ugtUrl = 'http://map.test/';
     invalid.providers.ugtApiUrl = 'http://api.test/';
+    invalid.providers.landPricesUrl = 'http://prices.test/';
     const errors = validateCityManifest(invalid);
     assert.ok(errors.some(error => error.includes('providers.ugtUrl')));
     assert.ok(errors.some(error => error.includes('providers.ugtApiUrl')));
+    assert.ok(errors.some(error => error.includes('providers.landPricesUrl')));
 });
 
 test('optional companion tool paths cannot escape the selected build', () => {

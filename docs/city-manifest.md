@@ -90,10 +90,13 @@ can receive the current project. For a local pair of servers, set
 `TRANSIT_UGT_URL` at build time to the local UGT address and serve the
 planner at the origin UGT configures for it.
 
-`providers.ugtApiUrl` names UGT's API and enables **Neighbourhood plan** in
-the Fund tab: a published UGT plan's buildings, residents and jobs join the
-stations as the budget calendar passes. `TRANSIT_UGT_API_URL` replaces it at
-build time.
+`providers.ugtApiUrl` names UGT's API and enables **Neighbourhood plans** in
+the Fund tab: the buildings, residents and jobs of published UGT plans join
+the stations as the budget calendar passes. `TRANSIT_UGT_API_URL` replaces it
+at build time.
+
+`providers.landPricesUrl` names another land price service than the planner's
+own API, over HTTPS ([contract](provider-contracts.md#land-prices)).
 
 Deployment builds can set `TRANSIT_ASSET_BASE_PATH`, `TRANSIT_PUBLIC_URL`,
 `TRANSIT_API_BASE_URL`, `TRANSIT_VALHALLA_ISOCHRONE_URL` and

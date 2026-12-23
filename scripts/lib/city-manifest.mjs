@@ -150,7 +150,7 @@ export function validateCityManifest(city, expectedId = null) {
     if (city.country !== undefined && !/^[A-Z]{2}$/.test(city.country)) {
         add('country must be a two-letter ISO 3166-1 code such as HR');
     }
-    for (const key of ['ugtUrl', 'ugtApiUrl']) {
+    for (const key of ['ugtUrl', 'ugtApiUrl', 'landPricesUrl']) {
         if (city.providers?.[key] !== undefined && URL.parse(city.providers[key])?.protocol !== 'https:') {
             add(`providers.${key} must be an HTTPS URL`);
         }

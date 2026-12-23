@@ -58,15 +58,15 @@
         return { ...effects, buildings, cleared, publicLand };
     }
 
-    // Development charges due by a month: a plot pays when its first building starts.
-    function chargesDue(effects, month) {
+    // What has fallen due by a month, each thing by its key: a plot's development charge when its first building
+    // starts, a street, park or square and the property bought for it when work on it starts.
+    function bills(effects, plan, month) {
         const started = new Set(effects.buildings.filter(item => month >= item.startMonth).map(item => item.plotKey));
-        return effects.plots.reduce((sum, plot) => sum + (started.has(plot.key) ? plot.land?.chargeEur || 0 : 0), 0);
-    }
-
-    // What the city owes by a month for the plan's streets, parks and squares: each when work on it starts.
-    function worksDue(effects, month) {
-        return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.costEur || 0 : 0), 0);
+        const works = effects.publicLand.filter(item => month >= item.startMonth);
+        const items = (list, eurOf) => list.map(item => ({ key: item.key, eur: eurOf(item) })).filter(({ eur }) => Number.isFinite(eur));
+        return [{ type: 'charge', plan, items: items(effects.plots.filter(plot => started.has(plot.key)), plot => plot.land?.chargeEur) },
+            { type: 'works', plan, items: items(works, item => item.costEur) },
+            { type: 'purchase', plan, items: items(works, item => item.purchaseEur || undefined) }];
     }
 
     // What the city buys for the plan's streets, parks and squares: the private land under them and the
@@ -81,9 +81,12 @@
                 .reduce((sum, { landEur, buildingsEur }) => sum + landEur + buildingsEur, boughtBack(item))) } : item)) };
     }
 
-    // What the city owes by a month for those purchases: each street, park or square's when work on it starts.
-    function purchasesDue(effects, month) {
-        return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.purchaseEur || 0 : 0), 0);
+    // Two plans cannot stand on the same land.
+    function overlap(a, b, turf) {
+        const boxed = effects => [...effects.plots, ...effects.publicLand, ...effects.buildings].map(({ geometry }) => ({ geometry, box: turf.bbox(geometry) }));
+        const others = boxed(b);
+        return boxed(a).some(one => others.some(two => one.box[0] < two.box[2] && two.box[0] < one.box[2] && one.box[1] < two.box[3] && two.box[1] < one.box[3]
+            && overlapM2(one.geometry, two.geometry, turf) > 1));
     }
 
     const phase = (item, month) => (month >= item.endMonth ? 'standing' : month >= item.startMonth ? 'construction' : 'planned');
@@ -136,5 +139,5 @@
         return change({ buildings: [...buildings], cleared: [...cleared] }, month);
     }
 
-    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, worksDue, withPurchases, purchasesDue, phase, reach, change, progress, reachedByAny });
+    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny });
 })(globalThis);

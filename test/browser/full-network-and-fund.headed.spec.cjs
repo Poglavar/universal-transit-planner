@@ -296,10 +296,10 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await page.locator('#selectionSheet .sel-popup-btn-sell').click();
     await expect(page.locator('#selectionSheet .sel-parcel-badge')).toHaveText('Privatno (prodano)');
     const soldCheck = await page.evaluate(() => ({
-      overlayFill: financeParcelOverlaysLayer?.getLayers?.()[0]?.getLayers?.()[0]?.options?.fillColor,
-      savedSoldIds: buildCanonicalProjectData().finance?.soldParcels?.map(p => p.parcelId),
+      overlay: document.querySelectorAll('path.fund-parcel.is-sold').length,
+      savedSoldIds: buildCanonicalProjectData().game?.entries.filter(entry => entry.type === 'parcel').map(entry => entry.parcelId),
     }));
-    expect(soldCheck.overlayFill).toBe('#fb7185');
+    expect(soldCheck.overlay).toBe(1);
     expect(soldCheck.savedSoldIds).toContain(501);
 
     // Inspect private parcel -> start expropriation -> verify bar fills live without replacing button DOM

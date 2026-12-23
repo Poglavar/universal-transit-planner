@@ -467,43 +467,26 @@
       <p class="b-fund-note" data-fund-field="infiniteHint">${ui('Turn off to manage the tracked-transport build budget, loans, and land sales.', 'Isključite za upravljanje proračunom, kreditima i prodajom zemljišta.')}</p>
     </section>
 
-    <section class="b-fund-card" id="fundPlanCard" hidden>
-      <h4 class="b-settings-title">${ui('Neighbourhood plan (UGT)', 'Plan naselja (UGT)')}</h4>
-      <form class="b-fund-plan-form" data-plan-form>
-        <p class="b-fund-note">${ui('Add a published UGT plan. Its buildings rise as the years pass, and their residents and jobs join your stations.', 'Dodajte objavljeni UGT plan. Zgrade se grade kako prolaze godine, a njihovi stanovnici i radna mjesta dolaze na vaše stanice.')}</p>
-        <input type="text" name="plan" aria-label="${ui('Plan link', 'Poveznica plana')}" placeholder="urbangametheory.xyz/plans/…" autocomplete="off" required>
-        <button type="submit" class="b-fund-btn is-primary">${ui('Add plan', 'Dodaj plan')}</button>
-      </form>
-      <div data-plan-view hidden>
-        <p class="b-fund-plan-title"><a data-plan-field="title" target="_blank" rel="noopener"></a></p>
-        <p class="b-fund-note" data-plan-field="message" role="status"></p>
-        <div class="b-fund-rows" data-plan-rows>
-          <div class="b-fund-row"><span>${ui('Buildings finished', 'Dovršene zgrade')}</span><strong data-plan-field="buildings"></strong></div>
-          <div class="b-fund-row"><span>${ui('Under construction', 'U gradnji')}</span><strong data-plan-field="construction"></strong></div>
-          <div class="b-fund-row"><span>${ui('Residents', 'Stanovnici')}</span><strong data-plan-field="people"></strong></div>
-          <div class="b-fund-row"><span>${ui('Jobs', 'Radna mjesta')}</span><strong data-plan-field="jobs"></strong></div>
-          <div class="b-fund-row is-total"><span>${ui('Reached by your stations', 'U dosegu vaših stanica')}</span><strong data-plan-field="reached"></strong></div>
+    <section class="b-fund-card">
+      <h4 class="b-settings-title" data-fund-field="date">—</h4>
+      <div class="b-fund-calendar">
+        <span id="fundYearLabel">${ui('A year in', 'Godina u')}</span>
+        <div class="b-fund-speeds" role="group" aria-labelledby="fundYearLabel">
+          ${window.gameCalendar.SPEEDS.map(({ secondsPerYear }, index) => `<button type="button" class="b-fund-btn" data-fund-speed="${index}">${secondsPerYear < 60 ? `${secondsPerYear} s` : `${secondsPerYear / 60} min`}</button>`).join('')}
         </div>
-        <div class="b-fund-rows" data-plan-land hidden>
-          <div class="b-fund-row"><span>${ui('City land in the plan', 'Gradsko zemljište u planu')}</span><strong data-plan-field="land"></strong></div>
-          <div class="b-fund-row"><span>${ui('Worth today', 'Vrijednost danas')}</span><strong data-plan-field="landToday"></strong></div>
-          <div class="b-fund-row"><span>${ui('Worth with the plan', 'Vrijednost uz plan')}</span><strong data-plan-field="landPlan"></strong></div>
-          <div class="b-fund-row"><span>${ui('Sold', 'Prodano')}</span><strong data-plan-field="landSold"></strong></div>
-        </div>
-        <div class="b-fund-rows" data-plan-works hidden>
-          <div class="b-fund-row"><span>${ui('Streets and parks', 'Ulice i parkovi')}</span><strong data-plan-field="works"></strong></div>
-        </div>
-        <div class="b-fund-rows" data-plan-purchase hidden>
-          <div class="b-fund-row"><span>${ui('Property bought', 'Otkup nekretnina')}</span><strong data-plan-field="purchase"></strong></div>
-        </div>
-        <div class="b-fund-plan-sale" data-plan-sale hidden>
-          <button type="button" class="b-fund-btn is-primary" data-plan-sell></button>
-          <p class="b-fund-note">${ui('Building on a city plot starts once it is sold. Click a plot on the map to sell it alone. Other owners build by themselves.', 'Gradnja na gradskoj parceli počinje nakon prodaje. Pojedinu parcelu prodajte klikom na karti. Drugi vlasnici grade sami.')}</p>
-        </div>
-        <div class="b-fund-footer-actions b-fund-plan-actions">
-          <button type="button" class="b-fund-btn" data-plan-show>${ui('Show on map', 'Prikaži na karti')}</button>
-          <button type="button" class="b-fund-btn" data-plan-remove>${ui('Remove plan', 'Ukloni plan')}</button>
-        </div>
+        <button type="button" class="b-fund-btn" data-fund-action="pause-calendar"></button>
+      </div>
+      <label class="compact-toggle" for="toggleGameVehicles">
+        <span class="compact-toggle-switch">
+          <input id="toggleGameVehicles" class="compact-toggle-input" type="checkbox" checked>
+          <span class="compact-toggle-track" aria-hidden="true"></span>
+        </span>
+        <span class="compact-toggle-label">${ui('Show vehicles', 'Prikaži vozila')}</span>
+      </label>
+      <p class="b-fund-note" data-fund-field="vehiclesHint" hidden>${ui('Hidden while a year takes less than a minute. Earnings do not depend on them.', 'Skrivena dok godina traje kraće od minute. Prihodi ne ovise o njima.')}</p>
+      <div class="b-fund-footer-actions">
+        <button type="button" class="b-fund-btn" data-fund-action="advance-year">${ui('Skip a year', 'Preskoči godinu')}</button>
+        <button type="button" class="b-fund-btn" data-fund-action="replay">${ui('Replay', 'Reprodukcija')}</button>
       </div>
     </section>
 
@@ -514,15 +497,14 @@
             <h4 class="b-settings-title">${ui('Tracked transport build budget', 'Proračun za tračnički promet')}</h4>
           </div>
           <div class="b-fund-amount" id="fundCashBalance">—</div>
-          <div class="b-fund-meta" data-fund-field="date">—</div>
         </div>
         <div class="b-fund-rows">
           <div class="b-fund-row"><span>${ui('Fare earnings', 'Prihod od karata')}</span><strong data-fund-field="fare">+0 EUR</strong></div>
           <div class="b-fund-row"><span>${ui('Operating costs', 'Operativni troškovi')}</span><strong data-fund-field="opCost">0 EUR</strong></div>
-          <div class="b-fund-row"><span>${ui('City budget transfers (20M/yr)', 'Gradski prijenosi (20 mil./god.)')}</span><strong data-fund-field="transfers">+0 EUR</strong></div>
+          <div class="b-fund-row"><span>${ui('From the city budget', 'Iz gradskog proračuna')}</span><strong data-fund-field="transfers">+0 EUR</strong></div>
           <div class="b-fund-row"><span>${ui('City land sales', 'Prodaja gradskog zemljišta')}</span><strong data-fund-field="landSales">+0 EUR</strong></div>
           <div class="b-fund-row" data-fund-row="planCharges" hidden><span>${ui('Development charges', 'Komunalni doprinos')}</span><strong data-fund-field="planCharges">—</strong></div>
-          <div class="b-fund-row" data-fund-row="planWorks" hidden><span>${ui('Streets and parks of the plan', 'Ulice i parkovi u planu')}</span><strong data-fund-field="planWorks">—</strong></div>
+          <div class="b-fund-row" data-fund-row="planWorks" hidden><span>${ui('Streets and parks in plans', 'Ulice i parkovi u planovima')}</span><strong data-fund-field="planWorks">—</strong></div>
           <div class="b-fund-row" data-fund-row="planPurchases" hidden><span>${ui('Property bought for them', 'Otkup nekretnina za njih')}</span><strong data-fund-field="planPurchases">—</strong></div>
           <div class="b-fund-row" data-fund-row="borrowed" hidden><span>${ui('Loans taken', 'Podignuti krediti')}</span><strong data-fund-field="borrowed">—</strong></div>
           <div class="b-fund-row" data-fund-row="debtPaid" hidden><span>${ui('Loan payments', 'Otplata kredita')}</span><strong data-fund-field="debtPaid">—</strong></div>
@@ -536,12 +518,59 @@
           <div class="b-fund-row is-total"><span>${ui('Lines earn', 'Linije zarađuju')}</span><strong data-fund-field="lineResult">—</strong></div>
           <div class="b-fund-row" data-fund-row="debtService" hidden><span>${ui('Loan payments', 'Otplata kredita')}</span><strong data-fund-field="debtService">—</strong></div>
         </div>
-        <button type="button" class="b-fund-btn is-primary" data-fund-action="advance-year">${ui('+1 fiscal year (+€20M transfer)', '+1 godina (+20 mil. EUR prijenos)')}</button>
-        <p class="b-fund-scope-note">${ui('Applies to newly built lines and trains only; a train costs €3.5M (tram), €6M (railway) or €4.5M (monorail). The existing public transit operator’s budget is separate.', 'Odnosi se samo na novoizgrađene pruge i vozila; vozilo stoji 3,5 mil. € (tramvaj), 6 mil. € (željeznica) ili 4,5 mil. € (monorail). Proračun postojećeg javnog prijevoznika je odvojen.')}</p>
+        <p class="b-fund-note" data-fund-field="ranked" role="status"></p>
+        <p class="b-fund-scope-note" data-fund-field="scope"></p>
       </section>
 
+    </div>
+
+    <section class="b-fund-card" id="fundPlanCard" hidden>
+      <h4 class="b-settings-title">${ui('Neighbourhood plans (UGT)', 'Planovi naselja (UGT)')}</h4>
+      <form class="b-fund-plan-form" data-plan-form>
+        <p class="b-fund-note">${ui('Add a published UGT plan. Its buildings rise as the years pass, and their residents and jobs join your stations.', 'Dodajte objavljeni UGT plan. Zgrade se grade kako prolaze godine, a njihovi stanovnici i radna mjesta dolaze na vaše stanice.')}</p>
+        <input type="text" name="plan" aria-label="${ui('Plan link', 'Poveznica plana')}" placeholder="urbangametheory.xyz/plans/…" autocomplete="off" required>
+        <button type="submit" class="b-fund-btn is-primary">${ui('Add plan', 'Dodaj plan')}</button>
+      </form>
+    </section>
+    <template id="fundPlanTemplate">
+      <section class="b-fund-card b-fund-plan">
+        <p class="b-fund-plan-title"><a data-plan-field="title" target="_blank" rel="noopener"></a></p>
+        <p class="b-fund-note" data-plan-field="message" role="status"></p>
+        <div class="b-fund-rows" data-plan-part="progress">
+          <div class="b-fund-row"><span>${ui('Buildings finished', 'Dovršene zgrade')}</span><strong data-plan-field="buildings"></strong></div>
+          <div class="b-fund-row"><span>${ui('Under construction', 'U gradnji')}</span><strong data-plan-field="construction"></strong></div>
+          <div class="b-fund-row"><span>${ui('Residents', 'Stanovnici')}</span><strong data-plan-field="people"></strong></div>
+          <div class="b-fund-row"><span>${ui('Jobs', 'Radna mjesta')}</span><strong data-plan-field="jobs"></strong></div>
+          <div class="b-fund-row is-total"><span>${ui('Reached by your stations', 'U dosegu vaših stanica')}</span><strong data-plan-field="reached"></strong></div>
+        </div>
+        <div class="b-fund-rows" data-plan-part="land">
+          <div class="b-fund-row"><span>${ui('City land in the plan', 'Gradsko zemljište u planu')}</span><strong data-plan-field="land"></strong></div>
+          <div class="b-fund-row"><span>${ui('Worth today', 'Vrijednost danas')}</span><strong data-plan-field="landToday"></strong></div>
+          <div class="b-fund-row"><span>${ui('Worth with the plan', 'Vrijednost uz plan')}</span><strong data-plan-field="landPlan"></strong></div>
+          <div class="b-fund-row"><span>${ui('Sold', 'Prodano')}</span><strong data-plan-field="landSold"></strong></div>
+        </div>
+        <div class="b-fund-rows" data-plan-part="works">
+          <div class="b-fund-row"><span>${ui('Streets and parks', 'Ulice i parkovi')}</span><strong data-plan-field="works"></strong></div>
+        </div>
+        <div class="b-fund-rows" data-plan-part="purchase">
+          <div class="b-fund-row"><span>${ui('Property bought', 'Otkup nekretnina')}</span><strong data-plan-field="purchase"></strong></div>
+        </div>
+        <p class="b-fund-note" data-plan-part="estimated">${ui('Some of this land has no assessed price; nearby prices stand in for it.', 'Dio zemljišta nema procijenjenu cijenu pa se računa prema okolnim cijenama.')}</p>
+        <div class="b-fund-plan-sale" data-plan-part="sale">
+          <button type="button" class="b-fund-btn is-primary" data-plan-action="sell"></button>
+          <p class="b-fund-note">${ui('Building on a city plot starts once it is sold. Click a plot on the map to sell it alone. Other owners build by themselves.', 'Gradnja na gradskoj parceli počinje nakon prodaje. Pojedinu parcelu prodajte klikom na karti. Drugi vlasnici grade sami.')}</p>
+        </div>
+        <div class="b-fund-footer-actions b-fund-plan-actions">
+          <button type="button" class="b-fund-btn" data-plan-action="show">${ui('Show on map', 'Prikaži na karti')}</button>
+          <button type="button" class="b-fund-btn" data-plan-action="remove">${ui('Remove plan', 'Ukloni plan')}</button>
+        </div>
+      </section>
+    </template>
+    <div class="b-fund-plans" data-plan-list></div>
+
+    <div class="b-fund-body" data-fund-more>
       <section class="b-fund-card">
-        <h4 class="b-settings-title">${ui('Municipal loans (4% · 15 yr)', 'Gradski krediti (4% · 15 god.)')}</h4>
+        <h4 class="b-settings-title" data-fund-field="loanTitle"></h4>
         <div class="b-fund-btn-grid">
           <button type="button" class="b-fund-btn" data-fund-loan="10000000">+10 mil. €</button>
           <button type="button" class="b-fund-btn" data-fund-loan="25000000">+25 mil. €</button>
@@ -560,6 +589,19 @@
         <div class="b-fund-list" data-fund-list="exprop" hidden></div>
       </section>
 
+      <details class="b-fund-card b-fund-params">
+        <summary class="b-settings-title">${ui('Prices and rules', 'Cijene i pravila')}</summary>
+        <p class="b-fund-note">${ui('A change applies from now on; what is already paid stays as it was. Only games played at the standard settings are ranked.', 'Promjena vrijedi od sada; plaćeno ostaje kako je bilo. Na ljestvicu ulaze samo igre odigrane na standardnim postavkama.')}</p>
+        ${window.__gameParams.GROUPS.map(group => `<fieldset class="b-fund-param-group">
+          <legend>${{ budget: ui('Budget', 'Proračun'), lines: ui('Lines', 'Linije'), land: ui('Land and buildings', 'Zemljište i zgrade') }[group]}</legend>
+          ${window.__gameParams.LIST.filter(param => param.group === group).map(param => `<label class="b-fund-param">
+            <span>${ui(param.en, param.hr)}</span><output data-param-value="${param.key}"></output>
+            <input type="range" data-param="${param.key}" min="${param.min}" max="${param.max}" step="${param.step}">
+          </label>`).join('')}
+        </fieldset>`).join('')}
+        <button type="button" class="b-fund-btn" data-fund-action="standard-params">${ui('Back to standard settings', 'Vrati standardne postavke')}</button>
+      </details>
+
       <section class="b-fund-card">
         <div class="b-fund-footer-actions">
           <button type="button" class="b-fund-btn" data-fund-action="open-objects">${ui('Structures & costs', 'Objekti i cijene')}</button>
@@ -572,8 +614,8 @@
   const fundEls = {
     infiniteToggle: fundPanel.querySelector('#toggleInfiniteMoney'),
     infiniteHint: fundPanel.querySelector('[data-fund-field="infiniteHint"]'),
-    body: fundPanel.querySelector('[data-fund-body]'),
-    bodyButtons: [...fundPanel.querySelectorAll('[data-fund-body] button')],
+    bodies: [...fundPanel.querySelectorAll('.b-fund-body')],
+    bodyButtons: [...fundPanel.querySelectorAll('.b-fund-body button')],
     cash: fundPanel.querySelector('#fundCashBalance'),
     date: fundPanel.querySelector('[data-fund-field="date"]'),
     fare: fundPanel.querySelector('[data-fund-field="fare"]'),
@@ -598,8 +640,7 @@
 
   fundEls.infiniteToggle.addEventListener('change', () => {
     const infinite = fundEls.infiniteToggle.checked;
-    window.cityFinance?.setInfiniteMoney(infinite);
-    if (typeof markProjectDirty === 'function') markProjectDirty();
+    setInfiniteMoney(infinite);
     const pubToggle = id('togglePublicLand');
     if (!infinite && activeSidebarMode === 'fund') {
       if (pubToggle && !pubToggle.checked && !pubToggle.disabled) {
@@ -623,51 +664,66 @@
 
   const planCard = fundPanel.querySelector('#fundPlanCard');
   const planForm = planCard.querySelector('[data-plan-form]');
-  const planView = planCard.querySelector('[data-plan-view]');
-  const planField = name => planCard.querySelector(`[data-plan-field="${name}"]`);
-  planForm.addEventListener('submit', event => {
+  const planList = fundPanel.querySelector('[data-plan-list]');
+  const planTemplate = fundPanel.querySelector('#fundPlanTemplate');
+  const planCards = new Map();
+  planForm.addEventListener('submit', async event => {
     event.preventDefault();
-    void window.ugtPlanView.add(planForm.elements.plan.value);
+    if (await window.ugtPlanView.add(planForm.elements.plan.value)) planForm.reset();
   });
-  planCard.querySelector('[data-plan-show]').addEventListener('click', () => window.ugtPlanView.show());
-  planCard.querySelector('[data-plan-sell]').addEventListener('click', () => window.ugtPlanView.sellAll());
-  planCard.querySelector('[data-plan-remove]').addEventListener('click', () => {
-    planForm.reset();
-    window.ugtPlanView.remove();
+  planList.addEventListener('click', event => {
+    const action = event.target.closest('[data-plan-action]')?.dataset.planAction;
+    const cid = event.target.closest('[data-plan]')?.dataset.plan;
+    if (action === 'show') window.ugtPlanView.show(cid);
+    else if (action === 'sell') window.ugtPlanView.sellAll(cid);
+    else if (action === 'remove') window.ugtPlanView.remove(cid);
   });
 
-  function renderPlanCard() {
-    const plan = window.ugtPlanView?.state();
-    planCard.hidden = !window.ugtPlanView?.available;
-    planForm.hidden = Boolean(plan);
-    planView.hidden = !plan;
-    if (!plan) return;
+  function renderPlans() {
+    planCard.hidden = !window.ugtPlanView.available();
+    const plans = window.ugtPlanView.list();
+    const present = new Set(plans.map(plan => plan.cid));
+    for (const [cid, card] of planCards) {
+      if (present.has(cid)) continue;
+      card.remove();
+      planCards.delete(cid);
+    }
+    for (const plan of plans) {
+      if (!planCards.has(plan.cid)) {
+        const card = planTemplate.content.firstElementChild.cloneNode(true);
+        card.dataset.plan = plan.cid;
+        planList.append(card);
+        planCards.set(plan.cid, card);
+      }
+      renderPlan(planCards.get(plan.cid), plan);
+    }
+  }
+
+  function renderPlan(card, plan) {
+    const planField = name => card.querySelector(`[data-plan-field="${name}"]`);
+    const { land, progress, reached, totals } = plan;
     const title = planField('title');
     text(title, plan.title || ui('UGT plan', 'UGT plan'));
     if (plan.href && title.href !== plan.href) title.href = plan.href;
-    planCard.querySelector('[data-plan-rows]').hidden = !plan.progress;
-    planCard.querySelector('[data-plan-show]').hidden = !plan.progress;
-    const land = plan.land;
-    planCard.querySelector('[data-plan-land]').hidden = !land;
-    planCard.querySelector('[data-plan-works]').hidden = !plan.works;
-    planCard.querySelector('[data-plan-purchase]').hidden = !plan.purchase;
-    planCard.querySelector('[data-plan-sale]').hidden = !land?.unsold;
+    for (const [part, present] of Object.entries({ progress, land, works: plan.works, purchase: plan.purchase, sale: land?.unsold, estimated: plan.estimated })) {
+      card.querySelector(`[data-plan-part="${part}"]`).hidden = !present;
+    }
+    card.querySelector('[data-plan-action="show"]').hidden = !progress;
     // Land sold with a plan is built by that plan, so the plan stays until the budget starts again.
-    const remove = planCard.querySelector('[data-plan-remove]');
+    const remove = card.querySelector('[data-plan-action="remove"]');
     remove.disabled = Boolean(land?.sold);
     remove.title = land?.sold ? ui('Its land has been sold. Reset the budget to remove the plan.', 'Zemljište je prodano. Za uklanjanje plana resetirajte proračun.') : '';
-    if (!plan.progress) {
+    if (!progress) {
       text(planField('message'), plan.loading ? ui('Loading the plan…', 'Učitavanje plana…')
         : ui('The plan could not be loaded.', 'Plan nije učitan.'));
       return;
     }
-    const { totals, progress, reached } = plan;
     if (land) {
       text(planField('land'), ui(`${formatNumber(land.plots)} plots · ${formatNumber(land.areaM2)} m²`, `${formatNumber(land.plots)} parcela · ${formatNumber(land.areaM2)} m²`));
       text(planField('landToday'), formatCost(land.todayEur));
       text(planField('landPlan'), formatCost(land.planEur));
       text(planField('landSold'), `${formatNumber(land.sold)} / ${formatNumber(land.plots)} · ${formatCost(land.soldEur)}`);
-      text(planCard.querySelector('[data-plan-sell]'), ui(`Sell all ${formatNumber(land.unsold)} plots (+${formatCostShort(land.unsoldEur)})`, `Prodaj sve parcele: ${formatNumber(land.unsold)} (+${formatCostShort(land.unsoldEur)})`));
+      text(card.querySelector('[data-plan-action="sell"]'), ui(`Sell all ${formatNumber(land.unsold)} plots (+${formatCostShort(land.unsoldEur)})`, `Prodaj sve parcele: ${formatNumber(land.unsold)} (+${formatCostShort(land.unsoldEur)})`));
     }
     if (plan.works) text(planField('works'), `${formatCost(plan.works.paidEur)} / ${formatCost(plan.works.totalEur)}`);
     if (plan.purchase) text(planField('purchase'), `${formatCost(plan.purchase.paidEur)} / ${formatCost(plan.purchase.totalEur)}`);
@@ -684,28 +740,80 @@
       `${formatNumber(reached.people)} stan. · ${formatNumber(reached.jobs)} r. mj.`));
   }
 
+  // The settings of the game: a slider shows its value while it moves and applies it when let go.
+  const paramText = (key, value) => {
+    const { unit, plus } = window.__gameParams.LIST.find(param => param.key === key);
+    if (unit === 'factor') return `${value} %`;
+    if (unit === 'percent') return `${plus ? '+' : ''}${I18N.formatDecimal(value, Number.isInteger(value) ? 0 : 1)} %`;
+    if (unit === 'years') return ui(`${value} years`, `${value} god.`);
+    if (unit === 'eurM3') return `${value} EUR/m³`;
+    return value < 1000 ? `${I18N.formatDecimal(value, 2)} EUR` : formatCost(value);
+  };
+  const paramInputs = [...fundPanel.querySelectorAll('[data-param]')];
+  const showParam = (key, value) => {
+    const output = fundPanel.querySelector(`[data-param-value="${key}"]`);
+    text(output, paramText(key, value));
+    output.classList.toggle('is-changed', value !== window.__gameParams.valueOf(null, key));
+  };
+  let draggedParam = null;
+  for (const input of paramInputs) {
+    input.addEventListener('input', () => {
+      draggedParam = input.dataset.param;
+      showParam(draggedParam, Number(input.value));
+    });
+    input.addEventListener('change', () => {
+      draggedParam = null;
+      setGameParam(input.dataset.param, Number(input.value));
+      renderFundPanel();
+    });
+  }
+  function renderParams(started) {
+    for (const input of paramInputs) {
+      const { param: key } = input.dataset;
+      if (key === draggedParam) continue;
+      const value = gameParam(key);
+      if (Number(input.value) !== value) input.value = String(value);
+      showParam(key, value);
+      if (key === 'openingEur') input.disabled = started;
+    }
+  }
+
+  fundPanel.querySelector('#toggleGameVehicles').addEventListener('change', event => window.gameCalendar.setVehiclesWanted(event.target.checked));
+  const speedButtons = [...fundPanel.querySelectorAll('[data-fund-speed]')];
+  function renderCalendar() {
+    const { gameCalendar: calendar } = window;
+    for (const button of speedButtons) button.setAttribute('aria-pressed', String(!calendar.paused() && Number(button.dataset.fundSpeed) === calendar.speed()));
+    text(fundPanel.querySelector('[data-fund-action="pause-calendar"]'), calendar.paused() ? ui('Resume', 'Nastavi') : ui('Pause', 'Pauziraj'));
+    const vehicles = fundPanel.querySelector('#toggleGameVehicles');
+    vehicles.disabled = !calendar.vehiclesFit() && !calendar.paused();
+    vehicles.checked = calendar.vehiclesShown();
+    fundPanel.querySelector('[data-fund-field="vehiclesHint"]').hidden = !vehicles.disabled;
+  }
+
   function renderFundPanel() {
-    renderPlanCard();
+    renderPlans();
+    renderCalendar();
     const ctrl = window.cityFinance;
     if (!ctrl) return;
     const st = ctrl.getState();
+    renderParams(st.started);
     const infinite = Boolean(st.infiniteMoney);
     const fmt = (eur) => typeof formatCost === 'function' ? formatCost(eur) : `${Math.round(eur)} EUR`;
-    const annualOpCost = typeof window.getNetworkAnnualOperatingCostEur === 'function'
-      ? window.getNetworkAnnualOperatingCostEur()
-      : 0;
+    const annualOpCost = getNetworkAnnualOperatingCostEur();
     const publicLandChecked = Boolean(id('togglePublicLand')?.checked);
 
     fundEls.infiniteToggle.checked = infinite;
     fundEls.infiniteHint.hidden = !infinite;
-    fundEls.body.classList.toggle('is-disabled', infinite);
-    fundEls.body.setAttribute('aria-disabled', String(infinite));
+    for (const part of fundEls.bodies) {
+      part.classList.toggle('is-disabled', infinite);
+      part.setAttribute('aria-disabled', String(infinite));
+    }
 
     text(fundEls.cash, fmt(st.cashEur));
-    text(fundEls.date, ui(`Year ${st.currentYear} · Day ${st.dayOfYear}`, `Godina ${st.currentYear}. · dan ${st.dayOfYear}.`));
+    text(fundEls.date, ui(`Year ${st.currentYear}, day ${st.dayOfYear}`, `${st.currentYear}. godina, ${st.dayOfYear}. dan`));
     text(fundEls.fare, `+${fmt(st.simEarningsEur)}`);
     text(fundEls.opCost, st.operatingCostsEur >= 1 ? `−${fmt(st.operatingCostsEur)}` : fmt(0));
-    const annualFare = window.getNetworkAnnualFareEur?.() ?? 0;
+    const annualFare = getNetworkAnnualFareEur();
     const signed = eur => (Math.round(eur) === 0 ? fmt(0) : `${eur < 0 ? '−' : '+'}${fmt(Math.abs(eur))}`);
     text(fundEls.fareRate, signed(annualFare));
     text(fundEls.opRate, signed(-annualOpCost));
@@ -734,6 +842,15 @@
       fundEls.repayBtn.disabled = st.cashEur < 1;
     }
     fundEls.repayBtn.hidden = !(st.totalDebtEur > 0);
+    text(fundPanel.querySelector('[data-fund-field="loanTitle"]'), ui(`Municipal loans (${paramText('loanRate', gameParam('loanRate'))} · ${paramText('loanYears', gameParam('loanYears'))})`,
+      `Gradski krediti (${paramText('loanRate', gameParam('loanRate'))} · ${paramText('loanYears', gameParam('loanYears'))})`));
+    const trainPrice = gauge => formatCost(window.__cityFinance.VEHICLE_PRICE_EUR[gauge] * gameFactor('trainCost'));
+    text(fundPanel.querySelector('[data-fund-field="scope"]'), ui(`Applies to newly built lines and trains only; a train costs ${trainPrice('g1000')} (tram), ${trainPrice('g1435')} (railway) or ${trainPrice('monorail')} (monorail). The existing public transit operator’s budget is separate.`,
+      `Odnosi se samo na novoizgrađene pruge i vozila; vozilo stoji ${trainPrice('g1000')} (tramvaj), ${trainPrice('g1435')} (željeznica) ili ${trainPrice('monorail')} (monorail). Proračun postojećeg javnog prijevoznika je odvojen.`));
+    text(fundPanel.querySelector('[data-fund-field="ranked"]'), st.standard ? ''
+      : ui('Not ranked: settings were changed or time passed without a budget. Reset the budget and settings to compete.',
+        'Izvan ljestvice: postavke su mijenjane ili je vrijeme prolazilo bez proračuna. Za ljestvicu resetirajte proračun i postavke.'));
+    fundPanel.querySelector('[data-fund-action="replay"]').disabled = st.simDaysElapsed < window.__cityFinance.DAYS_PER_MONTH;
     text(fundEls.borrowRoom, ui(`Owed: ${fmt(st.totalDebtEur)} · Borrowing room: ${fmt(st.remainingBorrowCapacityEur)}`, `Dug: ${fmt(st.totalDebtEur)} · Preostali kreditni prostor: ${fmt(st.remainingBorrowCapacityEur)}`));
     text(fundEls.publicLandBtn, publicLandChecked ? ui('Hide public land layer', 'Sakrij javno zemljište') : ui('Show public land layer', 'Prikaži javno zemljište'));
 
@@ -752,11 +869,11 @@
     fundEls.expropList.hidden = !hasExprop;
     if (hasExprop) {
       const ordered = st.expropriations.slice().reverse();
-      const structureKey = ordered.map(ex => `${ex.id}:${ex.parcelId}:${ex.status}`).join('|');
+      const structureKey = ordered.map(ex => `${ex.parcelId}:${ex.status}`).join('|');
       if (structureKey !== lastExpropStructureKey) {
         fundEls.expropList.innerHTML = ordered.map(ex => {
           const isDone = ex.status === 'completed';
-          return `<div class="b-fund-list-item b-fund-exprop-bar${isDone ? ' is-done' : ''}" data-exprop-id="${ex.id}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${isDone ? 100 : 0}">
+          return `<div class="b-fund-list-item b-fund-exprop-bar${isDone ? ' is-done' : ''}" data-exprop-id="${ex.parcelId}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${isDone ? 100 : 0}">
             <div class="b-fund-list-top"><span>k.č. ${escapeHtml(ex.parcelNumber || String(ex.parcelId))}${ex.district ? ` · ${escapeHtml(ex.district)}` : ''}</span><strong>−${escapeHtml(fmt(ex.costEur))}</strong></div>
             <div class="b-fund-exprop-meta"><span class="b-fund-meta">${formatNumber(Math.round(ex.areaM2 || 0))} m²</span><span class="b-fund-meta b-fund-exprop-status"></span></div>
           </div>`;
@@ -764,7 +881,7 @@
         lastExpropStructureKey = structureKey;
       }
       for (const ex of ordered) {
-        const barEl = fundEls.expropList.querySelector(`[data-exprop-id="${ex.id}"]`);
+        const barEl = fundEls.expropList.querySelector(`[data-exprop-id="${ex.parcelId}"]`);
         if (!barEl) continue;
         const isDone = ex.status === 'completed';
         const duration = Math.max(1, Number(ex.durationDays) || 365);
@@ -801,21 +918,24 @@
       renderFundPanel();
       return;
     }
+    const speedBtn = event.target.closest('[data-fund-speed]');
+    if (speedBtn) {
+      window.gameCalendar.setSpeed(Number(speedBtn.dataset.fundSpeed));
+      return;
+    }
     const actionBtn = event.target.closest('[data-fund-action]');
     if (!actionBtn) return;
     const action = actionBtn.dataset.fundAction;
     if (action === 'advance-year') {
-      const annualOp = typeof window.getNetworkAnnualOperatingCostEur === 'function'
-        ? window.getNetworkAnnualOperatingCostEur()
-        : 0;
-      const annualFareEur = window.getNetworkAnnualFareEur?.() ?? 0;
-      const res = window.cityFinance?.advanceOneYear({ annualFareEur, annualOperatingCostEur: annualOp });
-      if (typeof markProjectDirty === 'function') markProjectDirty();
-      const done = res?.completedExpropriations?.length || 0;
-      setStatusMessage(done > 0
-        ? ui(`Advanced 1 year (+€20M transfer; ${done} expropriation(s) completed).`, `Prošla je 1 godina (+20 mil. EUR; dovršeno izvlaštenja: ${done}).`)
-        : ui('Advanced 1 fiscal year (+€20M city transfer).', 'Prošla je 1 proračunska godina (+20 mil. EUR prijenos).'));
-      window.syncFinanceParcelOverlays?.();
+      advanceGame(window.__cityFinance.DAYS_PER_YEAR);
+      markProjectDirty();
+      renderFundPanel();
+    } else if (action === 'pause-calendar') {
+      window.gameCalendar.setPaused(!window.gameCalendar.paused());
+    } else if (action === 'replay') {
+      window.gameReplay.open();
+    } else if (action === 'standard-params') {
+      for (const { key, value } of window.__gameParams.LIST) if (key !== 'openingEur' || !window.cityFinance.getState().started) setGameParam(key, value);
       renderFundPanel();
     } else if (action === 'repay-loan') {
       const res = window.cityFinance?.repayLoan(10_000_000);
@@ -834,7 +954,7 @@
     } else if (action === 'open-objects') {
       openSidebarStructures();
     } else if (action === 'reset-budget') {
-      void window.resetBuildBudget?.();
+      void resetBuildBudget();
     }
   });
 

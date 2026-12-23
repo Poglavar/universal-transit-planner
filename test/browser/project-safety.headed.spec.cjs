@@ -108,7 +108,8 @@ test('tracks without a line save, keep their prices and stay unsaved until the s
 // The planner's budget, limited to this much cash. It counts while the simulation runs.
 const limitBudget = (page, cashEur) => page.evaluate(cash => {
   if (!document.getElementById('toggleTimeFlow').checked) document.getElementById('toggleTimeFlow').click();
-  cityFinance.loadSnapshot({ infiniteMoney: false, cashEur: cash }, { keepSimulationActive: true });
+  // The budget opens empty and earns this much on its first day.
+  cityFinance.loadSnapshot({ version: 3, infiniteMoney: false, openingEur: 0, entries: [{ type: 'fares', day: 0, eur: cash }] }, { keepSimulationActive: true });
 }, cashEur);
 const money = page => page.evaluate(() => {
   const { cashEur, buildSpendEur } = cityFinance.getState();
@@ -191,7 +192,7 @@ test('passing time can be saved, but a hidden tab does not skip years', async ({
 
   await page.evaluate(() => { projectDirty = false; savedBudgetDay = cityFinance.getState().simDaysElapsed; saveBtn.disabled = true; });
   expect(await page.evaluate(() => hasUnsavedWork())).toBe(false);
-  await page.evaluate(() => cityFinance.advanceSimDays(40));
+  await page.evaluate(() => advanceGame(40));
   await expect(page.locator('#saveProject')).toBeEnabled();
   expect(await page.evaluate(() => [hasUnsavedWork(), projectDirty])).toEqual([true, false]);
 });
@@ -212,7 +213,7 @@ test('a saved project opens with everything it was saved with', async ({ page })
   await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
   const read = () => page.evaluate(() => JSON.parse(JSON.stringify(buildCanonicalProjectData())));
   const saved = await read();
-  expect(saved.finance.builtPaid.tracks[0]).toBeGreaterThan(0);
+  expect(saved.game.built.tracks[0].paidEur).toBeGreaterThan(0);
   expect(saved.stations.map(station => station.autoNamed)).toEqual([true, false]);
 
   await serveProject(page, { ...savedProject(88), project_data: saved, computed_data: null });

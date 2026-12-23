@@ -1,0 +1,108 @@
+# The budget game
+
+The Fund tab plays a transit project through time: the lines earn and cost money, the city sells land,
+borrows and expropriates, and published UGT plans rise around the stations. This page says what each
+number is and where it comes from. The model is meant to compare projects, not to forecast a budget.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `web/game-params.js` | every price and rule a player may change, with its standard value and slider range |
+| `web/city-finance.js` | the calendar, the list of money movements, loans, and what was paid for each object |
+| `web/ugt-plan.js` | a UGT plan by month: what is built, what is cleared, what falls due |
+| `web/land-values.js` | what a plan's land is worth, from the land price service and the settings |
+| `web/game-save.js` | reading the game in a saved project, and its figures at any day |
+| `web/game-calendar.js` | the calendar's speed and whether vehicles are shown |
+| `web/budget-game.js`, `web/game-replay.js` | the page: the project fed in, the answers on the map, the timeline |
+
+UGT gives only shapes, floor areas, people, jobs and months. All money is this planner's own estimate,
+and UGT has its own; the two share no prices.
+
+## Time
+
+A year has 365 days and twelve equal months. Fares, the city's transfer, running costs, loan
+instalments and what plans owe move once a month, so a game comes out the same at any speed. The
+calendar has its own speed, a year in 3 minutes to 5 seconds, while trains keep to the simulation
+clock. Below a minute per year vehicles are hidden and their passengers are not simulated. Fares do not
+depend on them: they come from the demand model and what each line's trains can carry.
+
+The game starts when infinite money is first turned off. Time tried out before that is dropped.
+
+## The saved game
+
+`project_data.game` holds the opening balance, `entries` (one per sale, purchase and loan; building,
+charges and works once a month), `months` (fares, transfer, running costs, loan payments, residents,
+jobs, riders a day), the changed settings, the loans, the day and payment of everything on the map, and
+the UGT plans with the land prices they were played at. The balance is the sum of the first three, which
+the replay and the leaderboard both use. Planner 1.9.0 saved totals under `finance`; those open with
+the same balance, sales and loans, and are not ranked when saved again, since their months are unknown.
+
+The "With a budget" leaderboard takes games played at the standard settings, with a budget all along,
+that paid for at least 90 % of the tracks and stations at standard prices. The server
+adds the record up again and refuses one that does not match. It cannot check fares and running costs.
+Its standard values repeat those of `game-params.js`: change both together.
+
+## Land prices
+
+Prices come from a service with one contract ([provider-contracts.md](provider-contracts.md#land-prices)).
+For Zagreb it answers with the assessed land value (PPV) of the block. Without one it takes the nearest
+valued blocks, and further away the Zagreb median scaled by the statistics office's flat prices. Such
+prices are marked in the app.
+
+A plot in a plan is worth what a developer can pay for it with the plan's building on it: 80 % of the
+floor area sold at the price of new flats, less the developer's margin, less building costs with 15 %
+for design and fees, each storey 1.5 % dearer than the one below. That is the residual land value of
+zagreb.lol/neboderi. It is never below today's price, which comes from land sold under today's rules.
+Shops and offices count as flats. New flats sell at the statistics office's (DZS) latest half-year price
+for Zagreb without VAT, scaled by assessed flat values nearby. Building costs are the Chamber of
+Architects' (HKA) for apartment buildings.
+
+The developer's margin is 7 %, not neboderi's 15 %. At 15 % land in an average location is worth
+nothing, while 114 plots offered for sale in 2026 with room for over 1,000 m² asked a median of about
+170 EUR per buildable m², which 7 % reproduces.
+
+**Land near a station** sells for 5 % more within 500 m in a straight line of a station with trains.
+Studies disagree, so the slider goes from 0 to 25 %:
+
+- 66 estimates from 46 studies run from 1.1 to 27.3 %, highest around 500 m and gone by 1.6 km, light
+  rail 4 points below heavy rail ([Rennert 2022](https://researchonline.lse.ac.uk/id/eprint/115511)).
+- A new tram in Olsztyn had no measurable effect once open
+  ([Olsztyn](https://jtlu.org/index.php/jtlu/article/view/1557/1573)).
+- Flats near the tram in Podgórze, Kraków, cost over 600 PLN/m² more within 500 m
+  ([Kraków](https://studreg.uw.edu.pl/dane/web_sril_files/604/2017_4_maciuk_biskup.pdf)).
+- Tampere's rose 7.4 % within 800 m after the tram was announced
+  ([Tampere](https://aaltodoc.aalto.fi/items/0909f115-e980-43f0-8795-4b71f6acf165)).
+
+The premium counts only when the city sells. An owner whose land the city buys is not paid the gain the
+project itself brings.
+
+## What the city pays for in a plan
+
+The city sells its own part of each plot; nothing is built or cleared there before the sale. Other
+owners build when the plan says and pay the development charge when they start: 16 EUR per m³, the zone
+III rate everywhere, since the charge zones are not in the database.
+
+Streets, parks and squares are paid for when work on each starts, never before the plan's first
+building. Rates are per m² without VAT, plus 15 % for design and supervision. They are rounded from
+city contracts (EOJN) over areas measured in road and OpenStreetMap data, so they are rough:
+
+| Kind | Rate | Contracts |
+|---|---|---|
+| Street | 150 EUR | Klin extension 198 (new, with a bridge); Saljska 107, Kalabarovo vrelo 79, Virovitička 67 (rebuilt, if the contract covers the whole street) |
+| Square | 200 EUR | Meštrovićev trg about 210 of paving; Stara Vlaška 840, in stone |
+| Park | 30 EUR | Park mladenaca about 12, mostly existing lawn; raised by judgement for a small park with paths, playground and lighting |
+| Lake | 30 EUR | none found; counted as a park |
+
+With the works the city buys the private land under them, and the buildings cleared there by the share
+of the footprint taken. Expropriating a parcel also pays for its buildings. The city's own land sells at
+the land value alone, since its buildings are run down. What a building is worth on top of its land is
+`buildings.building_value` in cadastre-data (`api/ddl/buildings/054_building_value.sql`).
+
+A thing is settled once, at that month's price: moving a slider later neither bills nor refunds it.
+
+## Known limits
+
+Prices stay flat for the whole game, without inflation or renewal of trains and tracks. Any amount of
+land can be sold at once. Fares are not calibrated against ridership of existing lines. A city-owned
+company counts as private where the land register lists it as a company.

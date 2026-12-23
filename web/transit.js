@@ -93,484 +93,6 @@ const CATCHMENT_STATS_URL = apiEndpoint('/buildings/catchment-stats');
 const STATION_CATCHMENT_URL = apiEndpoint('/transit/station-catchment');
 const PARCEL_VALUATION_URL = apiEndpoint('/parcels/ownership-valuation');
 
-// ─── City Finance & Fund Mode ──────────────────────────────────────────────
-const CITY_FINANCE_STORAGE_KEY = 'utp-city-finance-v1';
-let financeParcelOverlaysLayer = null;
-let fundSelectedParcelLayer = null;
-let lastFinancePersistAt = 0;
-
-function loadSavedCityFinanceState() {
-    try {
-        const raw = localStorage.getItem(CITY_FINANCE_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        // Simulation always starts OFF on fresh page load until started explicitly.
-        return parsed && typeof parsed === 'object' ? { ...parsed, simulationActive: false } : null;
-    } catch {
-        return null;
-    }
-}
-
-function persistCityFinanceState(ctrl, { force = false } = {}) {
-    const now = Date.now();
-    if (!force && now - lastFinancePersistAt < 5000) return;
-    lastFinancePersistAt = now;
-    try {
-        localStorage.setItem(CITY_FINANCE_STORAGE_KEY, JSON.stringify(ctrl.serialize()));
-    } catch {
-        // Session state still works if storage is unavailable.
-    }
-}
-
-function getNetworkAnnualOperatingCostEur() {
-    if (!window.__cityFinance?.computeAnnualOperatingCostEur) return 0;
-    return window.__cityFinance.computeAnnualOperatingCostEur({
-        tracks: project.tracks,
-        stations: project.stations,
-        lines: project.lines,
-    });
-}
-window.getNetworkAnnualOperatingCostEur = getNetworkAnnualOperatingCostEur;
-
-// A year of fares at today's network, for the budget calendar: the riders the
-// demand model sends out in a day, as far as the line's trains can carry them.
-const SERVICE_HOURS_PER_DAY = 18;
-// Over a whole day, both ways, trains run far from full.
-const AVERAGE_TRAIN_LOAD = 0.25;
-function getNetworkAnnualFareEur() {
-    if (typeof PassengerDemand === 'undefined') return 0;
-    const counted = new Set();
-    let ridersPerDay = 0;
-    for (const line of project.lines) {
-        const trains = (line.trains || []).length;
-        const stops = (line.stationIds || []).map(id => _stationById.get(id))
-            .filter(station => station && station.stationType !== 'depot');
-        if (!trains || stops.length < 2) continue;
-        const gauge = normalizeGauge(line.gauge);
-        const oneWayHours = getLineLengthKm(line) / LINE_SPEED_KMH[gauge]
-            + stops.length * getLineStopDwellSeconds(line) / 3600;
-        if (!(oneWayHours > 0)) continue;
-        const places = trains * TRAIN_CAPACITY[gauge] * AVERAGE_TRAIN_LOAD * SERVICE_HOURS_PER_DAY / oneWayHours;
-        const riders = stops.filter(station => !counted.has(station))
-            .reduce((sum, station) => sum + PassengerDemand.dailyDepartures(station), 0);
-        stops.forEach(station => counted.add(station));
-        ridersPerDay += Math.min(riders, places);
-    }
-    return Math.round(ridersPerDay * 365 * FARE_EUR);
-}
-window.getNetworkAnnualFareEur = getNetworkAnnualFareEur;
-
-window.cityFinance = window.__cityFinance
-    ? window.__cityFinance.createController(loadSavedCityFinanceState(), {
-        onChange: (_state, reason) => {
-            if (window.cityFinance) persistCityFinanceState(window.cityFinance, { force: reason !== 'tick' });
-            window.refreshFundPanel?.();
-        },
-    })
-    : null;
-
-function syncFinanceParcelOverlays() {
-    if (financeParcelOverlaysLayer) {
-        map.removeLayer(financeParcelOverlaysLayer);
-        financeParcelOverlaysLayer = null;
-    }
-    const st = window.cityFinance?.getState();
-    if (!st) return;
-    const layers = [];
-    for (const sale of st.soldParcels || []) {
-        if (!sale.geometry) continue;
-        layers.push(L.geoJSON(sale.geometry, {
-            style: {
-                color: '#e11d48',
-                weight: 2.5,
-                fillColor: '#fb7185',
-                fillOpacity: 0.68,
-            },
-            interactive: false,
-        }));
-    }
-    for (const ex of st.expropriations || []) {
-        if (!ex.geometry) continue;
-        const done = ex.status === 'completed';
-        layers.push(L.geoJSON(ex.geometry, {
-            style: {
-                color: done ? '#16a34a' : '#d97706',
-                weight: 2.5,
-                dashArray: done ? null : '6, 4',
-                fillColor: done ? '#22c55e' : '#f59e0b',
-                fillOpacity: done ? 0.55 : 0.45,
-            },
-            interactive: false,
-        }));
-    }
-    if (layers.length > 0) {
-        financeParcelOverlaysLayer = L.layerGroup(layers).addTo(map);
-    }
-}
-window.syncFinanceParcelOverlays = syncFinanceParcelOverlays;
-syncFinanceParcelOverlays();
-
-function clearFundParcelSelection() {
-    if (fundSelectedParcelLayer) {
-        map.removeLayer(fundSelectedParcelLayer);
-        fundSelectedParcelLayer = null;
-    }
-    if (selectedObject?.type === 'parcelValuation' || selectedObject?.type === 'ugtPlot') {
-        deselectObject();
-    }
-}
-window.clearFundParcelSelection = clearFundParcelSelection;
-
-function highlightFundParcelGeometry(parcel) {
-    if (fundSelectedParcelLayer) {
-        map.removeLayer(fundSelectedParcelLayer);
-        fundSelectedParcelLayer = null;
-    }
-    if (!parcel?.geometry) return;
-    const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
-    const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
-    const color = sold
-        ? '#e11d48'
-        : exprop?.status === 'completed'
-            ? '#16a34a'
-            : exprop
-                ? '#d97706'
-                : parcel.is_sellable
-                    ? '#16a34a'
-                    : parcel.is_public
-                        ? '#475569'
-                        : '#d97706';
-    const fillColor = sold ? '#fb7185' : color;
-    const fillOpacity = sold ? 0.72 : 0.38;
-    fundSelectedParcelLayer = L.geoJSON(parcel.geometry, {
-        style: {
-            color,
-            weight: 3.5,
-            fillColor,
-            fillOpacity,
-        },
-        interactive: false,
-    }).addTo(map);
-}
-
-const buildLedger = window.__cityFinance?.createBuildLedger() ?? null;
-
-// The trains of a line, bought and sold as one priced object.
-const lineFleets = new WeakMap();
-const trainPriceEur = line => window.__cityFinance?.VEHICLE_PRICE_EUR[normalizeGauge(line.gauge)] ?? 0;
-function lineFleet(line) {
-    if (!lineFleets.has(line)) {
-        lineFleets.set(line, { get cost() { return (line.trains || []).length * trainPriceEur(line); } });
-    }
-    return lineFleets.get(line);
-}
-
-function getBudgetObjects() {
-    return [...project.tracks, ...project.stations, ...project.transferLinks, ...project.lines.map(lineFleet)];
-}
-
-// Brings the budget in line with what stands on the map. Runs with every project
-// summary, so building, undo, removal and a dearer alignment all count the same.
-let pendingBudgetCheck = null;
-let paidRouteEdit = null; // the newest editing step the budget has accepted
-function settleBuildBudget() {
-    if (!buildLedger || !window.cityFinance) return;
-    const before = window.cityFinance.getState();
-    const spentEur = window.cityFinance.setBuildSpend(
-        buildLedger.settle(getBudgetObjects(), { charge: before.budgetConstrained }),
-    );
-    if (pendingBudgetCheck) {
-        pendingBudgetCheck.spentEur += spentEur;
-        return;
-    }
-    // An edit records its undo step before or after it is priced, but always in
-    // one go, so the check waits until the edit is complete.
-    pendingBudgetCheck = { cashEur: before.cashEur, spentEur };
-    queueMicrotask(checkBuildBudget);
-}
-
-// An edit the budget cannot pay for is taken back. What gets dearer later, when
-// the terrain under a route arrives, has already been built and is owed.
-function checkBuildBudget() {
-    const { cashEur: cashBeforeEur, spentEur } = pendingBudgetCheck;
-    pendingBudgetCheck = null;
-    const { cashEur } = window.cityFinance.getState();
-    const unpaid = spentEur > 0 && cashEur < -1;
-    const edit = routeEditUndoHistory.peek();
-    const openFund = { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') };
-    if (unpaid && edit && edit !== paidRouteEdit && undoLastRouteEdit(edit, { quiet: true })) {
-        setStatusMessage(ui(
-            `Not enough budget: the change costs ${formatCost(spentEur)}, available ${formatCost(Math.max(0, cashBeforeEur))}. It was undone.`,
-            `Nedovoljno sredstava: izmjena stoji ${formatCost(spentEur)}, raspoloživo ${formatCost(Math.max(0, cashBeforeEur))}. Izmjena je poništena.`,
-        ), true, openFund);
-        return;
-    }
-    paidRouteEdit = edit;
-    if (unpaid && cashBeforeEur >= 0) {
-        setStatusMessage(ui(
-            'The budget is overdrawn. Nothing new can be built until it is positive again.',
-            'Proračun je u minusu. Nova gradnja nije moguća dok ponovno ne bude u plusu.',
-        ), true, openFund);
-    }
-}
-
-// The price of these objects changed without anything being built: other unit
-// prices, or a project whose terrain arrived after it was opened.
-function keepPaidBuildCosts(objects) {
-    if (buildLedger) for (const object of objects) buildLedger.setPaid(object);
-}
-
-// Starts the budget again. What stands on the map stays, already paid for, so the
-// new budget is neither charged for it nor refunded when it is removed.
-async function resetBuildBudget() {
-    if (!window.cityFinance) return;
-    const confirmed = await askConfirm(ui(
-        'The balance returns to €20M in year 1. Loans, land sales, expropriations and all earnings are erased. Everything built stays on the map.',
-        'Stanje se vraća na 20 mil. EUR u 1. godini. Brišu se krediti, prodaje zemljišta, izvlaštenja i sva zarada. Sve izgrađeno ostaje na karti.',
-    ), {
-        title: ui('Reset the budget?', 'Resetirati proračun?'),
-        confirmLabel: ui('Reset', 'Resetiraj'),
-        cancelLabel: ui('Cancel', 'Odustani'),
-    });
-    if (!confirmed) return;
-    for (const object of getBudgetObjects()) buildLedger.setPaid(object, 0);
-    window.cityFinance.reset();
-    if (ugtPlan) ugtPlan.startDay = 0;
-    syncUgtPlan();
-    markProjectDirty();
-    syncFinanceParcelOverlays();
-    setStatusMessage(ui('The build budget starts again at €20M.', 'Proračun ponovno počinje s 20 mil. EUR.'));
-}
-window.resetBuildBudget = resetBuildBudget;
-
-// ─── Neighbourhood plan (UGT) ───────────────────────────────────────────────
-// One published plan. Its months count on the budget calendar from the day it was added.
-const UGT_API_URL = CITY_CONFIG.providers?.ugtApiUrl || null;
-let ugtPlan = null; // { cid, startDay, effects, layers, cityPlots, timeline }
-let ugtPlanRequest = 0;
-let ugtPlanFromUrl = window.UgtPlan.cidOf(new URLSearchParams(window.location.search).get('ugtPlan'));
-const budgetDay = () => window.cityFinance?.getState().simDaysElapsed ?? 0;
-const ugtPlanDays = () => Math.max(0, budgetDay() - ugtPlan.startDay);
-
-function clearUgtPlan() {
-    if (selectedObject?.type === 'ugtPlot') deselectObject();
-    ugtPlanRequest += 1;
-    ugtPlan?.layers?.remove();
-    ugtPlan = null;
-    syncUgtPlan();
-}
-
-function drawUgtPlan({ plots, publicLand, buildings }) {
-    const shape = (item, className) => L.geoJSON(item.geometry, { pane: UGT_PLAN_PANE, interactive: false, style: { className } });
-    const layers = L.layerGroup(publicLand.map(item => shape(item, `ugt-plan-land is-${item.kind}`))).addTo(map);
-    for (const plot of plots) ugtPlan.plotLayers.set(plot.key, shape(plot, 'ugt-plan-plot').addTo(layers));
-    for (const building of buildings) {
-        const layer = shape(building, 'ugt-plan-building').addTo(layers);
-        ugtPlan.buildingLayers.push({ layer, phase: null });
-    }
-    return layers;
-}
-
-// The clicked plot's borders, above the plan's buildings.
-function highlightUgtPlot(plot) {
-    fundSelectedParcelLayer = L.geoJSON(plot.geometry, {
-        pane: UGT_PLAN_PANE, interactive: false, style: { className: 'ugt-plan-selected' },
-    }).addTo(map);
-}
-
-function showUgtPlanOnMap() {
-    const bounds = L.featureGroup(ugtPlan.buildingLayers.map(({ layer }) => layer)).getBounds();
-    if (bounds.isValid()) map.fitBounds(bounds, { maxZoom: 16, paddingBottomRight: [sidebarOpen && !mobileSidebarMedia.matches ? 395 : 50, 50] });
-}
-
-async function openUgtPlan(cid, days = 0) {
-    clearUgtPlan();
-    if (!UGT_API_URL || !cid) return false;
-    const request = ugtPlanRequest;
-    // Known from the start, so a project saved before the answer arrives keeps its plan.
-    ugtPlan = { cid, startDay: budgetDay() - days, effects: null, buildingLayers: [], plotLayers: new Map(), layers: null };
-    window.refreshFundPanel?.();
-    const { effects, error } = await window.UgtPlan.load(UGT_API_URL, cid).catch(() => ({ error: 'unavailable' }));
-    if (request !== ugtPlanRequest) return false;
-    if (error) {
-        ugtPlan.error = error;
-        window.refreshFundPanel?.();
-        setStatusMessage(error === 'missing'
-            ? ui('That UGT plan was not found. Publish it in UGT first.', 'Taj UGT plan nije pronađen. Prvo ga objavite u UGT-u.')
-            : ui('The UGT plan could not be loaded. Try again.', 'UGT plan nije učitan. Pokušajte ponovno.'), true);
-        return false;
-    }
-    ugtPlan.effects = effects;
-    ugtPlan.layers = drawUgtPlan(effects);
-    syncUgtPlan();
-    return true;
-}
-
-// The city's plots and the building months, brought up to date when land is sold.
-function syncUgtPlanSales() {
-    const { soldPlots, soldParcels, expropriations } = window.cityFinance.getState();
-    const sold = soldPlots.filter(plot => plot.planCid === ugtPlan.cid);
-    const salesKey = `${ugtPlan.startDay}|${sold.length}|${soldParcels.length}|${expropriations.length}`;
-    if (salesKey === ugtPlan.salesKey) return;
-    ugtPlan.salesKey = salesKey;
-    const soldAt = new Map(sold.map(plot => [plot.key, plot]));
-    // Land sold with the plan stays the plan's, whatever parcels were sold beside it.
-    const before = window.UgtPlan.cityPlots(ugtPlan.effects, soldParcels, turf);
-    ugtPlan.cityPlots = before.map(plot => ({ ...plot, sale: soldAt.get(plot.key) || null }));
-    ugtPlan.timeline = window.UgtPlan.timeline(window.UgtPlan.withPurchases(ugtPlan.effects, soldParcels, expropriations, turf), ugtPlan.cityPlots,
-        new Map(sold.map(plot => [plot.key, (plot.soldAtDay - ugtPlan.startDay) / window.UgtPlan.DAYS_PER_MONTH])));
-    const forSale = new Set(ugtPlan.cityPlots.filter(plot => !plot.sale).map(plot => plot.key));
-    for (const [key, layer] of ugtPlan.plotLayers) {
-        layer.eachLayer(path => path.getElement()?.classList.toggle('is-for-sale', forSale.has(key)));
-    }
-}
-
-// Bring the stations, the map and the panel to the plan's present day.
-function syncUgtPlan() {
-    if (ugtPlan?.effects) syncUgtPlanSales();
-    const effects = ugtPlan?.timeline;
-    const month = effects ? ugtPlanDays() / window.UgtPlan.DAYS_PER_MONTH : 0;
-    let changed = false;
-    for (const station of project.stations) {
-        const { people, jobs } = effects
-            ? window.UgtPlan.change(window.UgtPlan.reach(effects, station.catchmentPolygon, turf), month) : { people: 0, jobs: 0 };
-        if ((station.plannedPopulation || 0) === people && (station.plannedJobs || 0) === jobs) continue;
-        station.plannedPopulation = people;
-        station.plannedJobs = jobs;
-        changed = true;
-    }
-    if (effects) {
-        window.cityFinance.collectPlanCharges(ugtPlan.cid, window.UgtPlan.chargesDue(effects, month));
-        window.cityFinance.payPlanWorks(ugtPlan.cid, window.UgtPlan.worksDue(effects, month));
-        window.cityFinance.payPlanPurchases(ugtPlan.cid, window.UgtPlan.purchasesDue(effects, month));
-    }
-    if (changed && typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
-    if (changed && selectedObject?.type === 'station') refreshSelectedObjectDetails();
-    for (const [index, entry] of (ugtPlan?.buildingLayers || []).entries()) {
-        const phase = window.UgtPlan.phase(effects.buildings[index], month);
-        if (phase === entry.phase) continue;
-        entry.layer.eachLayer(path => {
-            path.getElement()?.classList.remove(`is-${entry.phase}`);
-            path.getElement()?.classList.add(`is-${phase}`);
-        });
-        entry.phase = phase;
-    }
-    window.refreshFundPanel?.();
-}
-
-function sellUgtPlots(plots) {
-    const { ok, count, totalEur } = window.cityFinance.sellPlanPlots(ugtPlan.cid, plots);
-    if (!ok) return;
-    syncUgtPlan();
-    markProjectDirty();
-    setStatusMessage(count === 1
-        ? ui(`Plot sold for ${formatCost(totalEur)}. Building can start.`, `Parcela prodana za ${formatCost(totalEur)}. Gradnja može početi.`)
-        : ui(`${count} plots sold for ${formatCost(totalEur)}. Building can start.`, `Prodano parcela: ${count}, za ${formatCost(totalEur)}. Gradnja može početi.`));
-}
-
-// The plan's finished residents and jobs that the project's stations reach.
-function ugtPlanReached() {
-    if (!ugtPlan?.timeline) return null;
-    const { people, jobs } = window.UgtPlan.reachedByAny(ugtPlan.timeline, project.stations.map(station => station.catchmentPolygon).filter(Boolean),
-        ugtPlanDays() / window.UgtPlan.DAYS_PER_MONTH, turf);
-    return { people, jobs };
-}
-
-function ugtPlotAt(latlng) {
-    const point = turf.point([latlng.lng, latlng.lat]);
-    return ugtPlan?.timeline?.plots.find(plot => turf.booleanPointInPolygon(point, plot.geometry)) || null;
-}
-
-window.ugtPlanView = {
-    available: Boolean(UGT_API_URL),
-    async add(link) {
-        const cid = window.UgtPlan.cidOf(link);
-        if (!cid) {
-            setStatusMessage(ui('Paste the link of a published UGT plan.', 'Zalijepite poveznicu objavljenog UGT plana.'), true);
-            return;
-        }
-        if (await openUgtPlan(cid)) {
-            showUgtPlanOnMap();
-            markProjectDirty();
-        } else if (ugtPlan?.error) clearUgtPlan();
-    },
-    show: showUgtPlanOnMap,
-    sellAll: () => sellUgtPlots(ugtPlan.cityPlots),
-    remove() {
-        clearUgtPlan();
-        markProjectDirty();
-    },
-    state() {
-        if (!ugtPlan) return null;
-        const { cid, effects, error } = ugtPlan;
-        const href = CITY_CONFIG.providers?.ugtUrl ? new URL(`plans/${cid}`, CITY_CONFIG.providers.ugtUrl).href : null;
-        if (!effects) return { cid, href, error, loading: !error };
-        const progress = window.UgtPlan.progress(ugtPlan.timeline, ugtPlanDays());
-        const sum = (plots, field) => plots.reduce((total, plot) => total + plot[field], 0);
-        const sold = ugtPlan.cityPlots.filter(plot => plot.sale), unsold = ugtPlan.cityPlots.filter(plot => !plot.sale);
-        const land = ugtPlan.cityPlots.length ? { plots: ugtPlan.cityPlots.length, areaM2: sum(ugtPlan.cityPlots, 'areaM2'),
-            todayEur: sum(ugtPlan.cityPlots, 'todayEur'), planEur: sum(ugtPlan.cityPlots, 'priceEur'),
-            sold: sold.length, soldEur: sold.reduce((total, plot) => total + plot.sale.priceEur, 0),
-            unsold: unsold.length, unsoldEur: sum(unsold, 'priceEur') } : null;
-        const paid = window.cityFinance.getState().planCharges.find(item => item.planCid === cid);
-        const bill = (field, paidEur = 0) => {
-            const totalEur = Math.max(paidEur, ugtPlan.timeline.publicLand.reduce((total, item) => total + (item[field] || 0), 0));
-            return totalEur ? { totalEur, paidEur } : null;
-        };
-        return { cid, href, title: effects.title, totals: effects.totals, progress, land,
-            works: bill('costEur', paid?.worksEur), purchase: bill('purchaseEur', paid?.purchaseEur),
-            reached: ugtPlanReached() };
-    },
-};
-
-function buyTrain(line, offset) {
-    if (!canAffordBuild(trainPriceEur(line)) || !addTrainToLine(line, offset)) return false;
-    settleBuildBudget();
-    // The author's own change of the fleet is a change of the proposal: Save must open.
-    markProjectDirty();
-    if (window.cityFinance?.getState().budgetConstrained) {
-        setStatusMessage(ui(`Train bought for ${formatCost(trainPriceEur(line))}.`, `Vlak kupljen za ${formatCost(trainPriceEur(line))}.`));
-    }
-    return true;
-}
-
-// Years of budget that passed since the project was opened or saved are unsaved
-// work, though nothing on the map changed. A few seconds of simulation are not.
-const UNSAVED_BUDGET_DAYS = 30;
-let savedBudgetDay = window.cityFinance?.getState().simDaysElapsed ?? 0;
-function hasUnsavedWork() {
-    if (projectDirty) return true;
-    const state = window.cityFinance?.getState();
-    return Boolean(state && !state.infiniteMoney && project.tracks.length > 0 && projectLifecyclePolicy().canEdit
-        && state.simDaysElapsed - savedBudgetDay >= UNSAVED_BUDGET_DAYS);
-}
-
-function canAffordBuild(costEur) {
-    if (!window.cityFinance) return true;
-    const res = window.cityFinance.canAfford(costEur);
-    if (res.ok) return true;
-    setStatusMessage(
-        ui(
-            `Not enough budget (needs ${formatCost(res.requiredEur)}, available ${formatCost(res.availableEur)}). Sell city land or borrow in the Fund tab.`,
-            `Nedovoljno sredstava u proračunu (treba ${formatCost(res.requiredEur)}, raspoloživo ${formatCost(res.availableEur)}). Otvorite Financije.`,
-        ),
-        true,
-        { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') },
-    );
-    return false;
-}
-
-function estimateDraftTrackCost(gauge, latlngs, trackLevel) {
-    if (!Array.isArray(latlngs) || latlngs.length < 2) return 0;
-    const temp = {
-        gauge: normalizeGauge(gauge),
-        latlngs,
-        levels: latlngs.map(() => trackLevel),
-        trackCount: 2,
-    };
-    return Math.max(0, Number(computeTrackConstructionCost(temp)) || 0);
-}
-
 async function inspectParcelValuationAt(latlng) {
     if (!PARCEL_VALUATION_URL) {
         setStatusMessage(ui('Parcel valuation is unavailable in this city.', 'Procjena vrijednosti čestica nije dostupna za ovaj grad.'), true);
@@ -758,9 +280,6 @@ const TRAIN_CAPACITY = {
     g1435: 400,
 };
 let nextTrainId = 1;
-
-// Fare in EUR per boarding passenger
-const FARE_EUR = 1;
 
 // Lazy-initialised AudioContext for arrival beeps — only after user gesture
 let _audioCtx = null;
@@ -1322,6 +841,7 @@ function setStation3DMapSuspended(active) {
     if (next) {
         stopDemandClock();
         clearTransitToasts();
+        ensureTrainAnimationLoop();
         return;
     }
     ensureBasemapLayer();
@@ -6483,7 +6003,7 @@ function finishLineBuilding() {
         buildLineMotionProfileFromStations(line);
         updateLineStationStopsFromIds(line);
         // Without money for its first train the line waits for one.
-        if (!canAffordBuild(trainPriceEur(line))) line.savedTrainCount = 0;
+        if (!canAffordTrain(line)) line.savedTrainCount = 0;
         startLineTrain(line);
         setStatusMessage(`Linija ${line.number} stvorena: ${line.stationIds.length} stanica.`);
     }
@@ -6962,11 +6482,8 @@ function normalizeSavedProjectData(rawData) {
         stations,
         transferLinks,
         location,
-        // City-finance.js checks every field when the budget is loaded.
-        finance: rawData?.finance && typeof rawData.finance === 'object' ? rawData.finance : null,
-        // The neighbourhood plan and the days that have passed in it.
-        ugtPlan: window.UgtPlan.cidOf(rawData?.ugtPlan?.cid)
-            ? { cid: window.UgtPlan.cidOf(rawData.ugtPlan.cid), days: Math.max(0, Number(rawData.ugtPlan.days) || 0) } : null,
+        // game-save.js: the budget, its plans and when everything was built.
+        game: window.__gameSave.read(rawData, window.UgtPlan.cidOf),
     };
 }
 
@@ -7024,6 +6541,7 @@ function buildCanonicalProjectData() {
         })
         .filter(Boolean);
     const authoredIdentity = PROJECT_LIFECYCLE_API.authoredProjectIdentity();
+    const game = saveGame(validStations.map(({ station }) => station));
 
     return {
         // v10 adds track.verticalProfile (auto-solved vertical alignment,
@@ -7070,18 +6588,7 @@ function buildCanonicalProjectData() {
         })),
         stations,
         transferLinks,
-        ...(ugtPlan ? { ugtPlan: { cid: ugtPlan.cid, days: Math.round(ugtPlanDays()), ...ugtPlanReached() } } : {}),
-        ...(window.cityFinance?.hasSavedActivity?.()
-            ? { finance: {
-                ...window.cityFinance.serializeForProject(),
-                builtPaid: {
-                    tracks: project.tracks.map(track => Math.round(buildLedger.paidFor(track))),
-                    stations: validStations.map(({ station }) => Math.round(buildLedger.paidFor(station))),
-                    transferLinks: project.transferLinks.map(link => Math.round(buildLedger.paidFor(link))),
-                    trains: project.lines.map(line => Math.round(buildLedger.paidFor(lineFleet(line)))),
-                },
-            } }
-            : {}),
+        ...(game ? { game } : {}),
     };
 }
 
@@ -9379,8 +8886,8 @@ function handleTrainArrival(train, line, stationId) {
     recomputeWaitingCount(station);
 
     if (boarded > 0) {
-        train.totalRevenue = (train.totalRevenue || 0) + boarded * FARE_EUR;
-        project.totalRevenue = (project.totalRevenue || 0) + boarded * FARE_EUR;
+        train.totalRevenue = (train.totalRevenue || 0) + boarded * gameParam('fareEur');
+        project.totalRevenue = (project.totalRevenue || 0) + boarded * gameParam('fareEur');
         updateRevenueDisplay();
     }
 
@@ -9622,8 +9129,16 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
     train.distanceMeters = nextDistance;
 }
 
+// Off the map while the calendar runs faster than trains can be watched; the 3D view always has them.
+const areVehiclesRunning = () => isStation3DMapSuspended() || window.gameCalendar.vehiclesShown();
+window.gameCalendar.onChange(() => {
+    document.body.classList.toggle('are-vehicles-hidden', !window.gameCalendar.vehiclesShown());
+    ensureTrainAnimationLoop();
+    window.refreshFundPanel?.();
+});
+
 function tickTrainAnimations(timestamp) {
-    if (animatedLines.size === 0) {
+    if (animatedLines.size === 0 || !areVehiclesRunning()) {
         trainAnimationFrameId = null;
         lastTrainAnimationTimestamp = null;
         return;
@@ -9669,7 +9184,7 @@ function tickTrainAnimations(timestamp) {
 }
 
 function ensureTrainAnimationLoop() {
-    if (trainAnimationFrameId !== null) return;
+    if (trainAnimationFrameId !== null || animatedLines.size === 0) return;
     trainAnimationFrameId = requestAnimationFrame(tickTrainAnimations);
 }
 
@@ -12225,7 +11740,7 @@ function buildSelectionHTML(type, ref) {
         }).join(', ');
         const lineRevenue = activeTrains.reduce(
             (sum, train) => sum + (train.totalPassengers || 0), 0,
-        ) * FARE_EUR;
+        ) * gameParam('fareEur');
         const lineLengthKm = getLineLengthKm(line);
         const activeLineColor = normalizeLineColor(line.color) || getLineColor(line.number || line.id);
         const colorRowHTML = projectLifecyclePolicy().canEdit
@@ -12433,16 +11948,18 @@ function buildSelectionHTML(type, ref) {
                 : effectiveCategory === 'public_other'
                     ? 'is-public'
                     : 'is-private';
-            const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
+            const prices = fundParcelPrices(parcel);
+            const valueText = parcel.market_value_eur != null ? formatCost(prices.landEur) : '—';
             // Shown where the city would pay for them; its own parcels sell at the land's value.
             const buildingsEur = parcel.is_public || parcel.is_city_owned ? 0 : parcel.buildings_value_eur || 0;
             const rateText = parcel.rate_eur_m2 != null
-                ? `${formatNumber(Math.round(parcel.rate_eur_m2))} EUR/m²${parcel.valuation_year ? ` (${parcel.valuation_year})` : ''}`
+                ? `${formatNumber(Math.round(parcel.rate_eur_m2 * gameFactor('landPrice')))} EUR/m² (${landBasisLabel(parcel.rate_basis) || parcel.valuation_year || 'PPV'})`
                 : '—';
             const restriction = parcel.sale_restriction === 'co_owned'
                 ? ui('Co-owned (not for sale)', 'Suvlasništvo (nije za prodaju)')
                 : parcel.sale_restriction === 'public_good'
                     ? ui('Public good (not for sale)', 'Javno dobro (nije za prodaju)')
+                    : parcel.sale_restriction === 'public_use' ? ui('In public use (not for sale)', 'U javnoj uporabi (nije za prodaju)')
                     : parcel.is_road ? ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)')
                     : parcel.is_public && !parcel.is_city_owned ? ui('Another public owner (not the city’s to sell)', 'Drugi javni vlasnik (grad je ne može prodati)')
                     : parcel.market_value_eur > 0 ? ''
@@ -12459,16 +11976,17 @@ function buildSelectionHTML(type, ref) {
                 ${parcel.district ? `<div class="sel-row"><span class="sel-label">${ui('District', 'K.O.')}:</span><span class="sel-value">${escapeHtml(parcel.district)}</span></div>` : ''}
                 <div class="sel-row"><span class="sel-label">${ui('Ownership', 'Vlasništvo')}:</span><span class="sel-parcel-badge ${badgeClass}">${escapeHtml(catLabel)}</span></div>
                 <div class="sel-row"><span class="sel-label">${ui('Area', 'Površina')}:</span><span class="sel-value">${formatNumber(Math.round(parcel.area_m2 || 0))} m²</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Land rate (PPV)', 'Cijena zemljišta (PPV)')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Land rate', 'Cijena zemljišta')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
                 <div class="sel-row"><span class="sel-label">${buildingsEur ? ui('Land value', 'Vrijednost zemljišta') : ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
                 ${buildingsEur ? `<div class="sel-row"><span class="sel-label">${ui('Buildings', 'Zgrade')}:</span><span class="sel-value">${formatCost(buildingsEur)}</span></div>` : ''}
+                ${prices.nearStation && parcel.is_sellable && !sold ? `<div class="sel-row"><span class="sel-label">${ui('Near a station', 'Uz stanicu')}:</span><span class="sel-value">+${gameParam('stationPremium')} %</span></div>` : ''}
                 ${statusRow}
             `;
             if (parcel.is_sellable && !sold) {
-                const priceText = formatCostShort(parcel.market_value_eur);
+                const priceText = formatCostShort(prices.saleEur);
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${priceText})`, `Prodaj gradsko zemljište (+${priceText})`)}</button>`;
             } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
-                const costText = formatCost(window.cityFinance.expropriationCostEur(parcel));
+                const costText = formatCost(prices.expropriationEur);
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${costText})`, `Pokreni izvlaštenje (~1 god., −${costText})`)}</button>`;
             }
             if (CITY_CONFIG.providers?.ugtUrl && window.UgtLink?.parcelUrl) {
@@ -12476,22 +11994,24 @@ function buildSelectionHTML(type, ref) {
             }
         }
     } else if (type === 'ugtPlot') {
-        const cityPlot = ugtPlan?.cityPlots?.find(plot => plot.key === ref.key);
-        const planned = ref.land?.planEur != null ? formatCost(ref.land.planEur) : '—';
-        const homes = ugtPlan?.effects.buildings.filter(building => building.plotKey === ref.key).reduce((sum, building) => sum + (building.homes || 0), 0);
+        const { plan, plot, cityPlot } = ugtPlotNow(ref);
+        const land = plot?.land;
+        const homes = plan?.effects.buildings.filter(building => building.plotKey === ref.key).reduce((sum, building) => sum + (building.homes || 0), 0);
         const row = (label, value) => `<div class="sel-row"><span class="sel-label">${label}:</span><span class="sel-value">${value}</span></div>`;
-        const owner = !ref.land ? '—' : !cityPlot ? (ref.land.cityShare > 0 ? ui('City (not for sale)', 'Gradsko (nije za prodaju)') : ui('Others', 'Drugi vlasnici'))
+        const owner = !land ? '—' : !cityPlot ? (land.cityShare > 0 ? ui('City (not for sale)', 'Gradsko (nije za prodaju)') : ui('Others', 'Drugi vlasnici'))
             : cityPlot.share > 0.99 ? ui('City-owned', 'Gradsko') : ui(`City owns ${Math.round(cityPlot.share * 100)}%`, `Grad ima ${Math.round(cityPlot.share * 100)} %`);
         titleText = ui('Plot in the plan', 'Parcela u planu');
         isEditable = false;
         showDelete = false;
         detailsHTML = row(ui('Ownership', 'Vlasništvo'), owner)
-            + row(ui('Area', 'Površina'), `${formatNumber(ref.areaM2)} m²`)
+            + row(ui('Area', 'Površina'), `${formatNumber(plot?.areaM2 || 0)} m²`)
             + (homes ? row(ui('Homes in the plan', 'Stanova u planu'), formatNumber(homes)) : '')
-            + row(ui('Worth today', 'Vrijednost danas'), ref.land?.todayEur ? formatCost(ref.land.todayEur) : '—')
-            + row(ui('Worth with the plan', 'Vrijednost uz plan'), planned)
+            + row(ui('Worth today', 'Vrijednost danas'), land?.todayEur ? formatCost(land.todayEur) : '—')
+            + row(ui('Worth with the plan', 'Vrijednost uz plan'), land?.planEur != null ? formatCost(land.planEur) : '—')
+            + (landBasisLabel(land?.basis) ? row(ui('Land price', 'Cijena zemljišta'), landBasisLabel(land.basis)) : '')
+            + (land?.nearStation && cityPlot ? row(ui('Near a station', 'Uz stanicu'), `+${gameParam('stationPremium')} %`) : '')
             + (cityPlot?.sale ? row(ui('Status', 'Status'), ui(`Sold for ${formatCost(cityPlot.sale.priceEur)}`, `Prodano za ${formatCost(cityPlot.sale.priceEur)}`)) : '')
-            + (ref.land && !cityPlot && !ref.land.cityShare ? row(ui('Building', 'Gradnja'), ui('By its owners, without a sale', 'Grade vlasnici, bez prodaje')) : '');
+            + (land && !cityPlot && !land.cityShare ? row(ui('Building', 'Gradnja'), ui('By its owners, without a sale', 'Grade vlasnici, bez prodaje')) : '');
         if (cityPlot && !cityPlot.sale) {
             extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell sel-popup-btn-sell-plot" type="button">${ui(`Sell (+${formatCostShort(cityPlot.priceEur)})`, `Prodaj (+${formatCostShort(cityPlot.priceEur)})`)}</button>`;
         }
@@ -12647,40 +12167,40 @@ function attachSelectionHandlers(root) {
         } else if (btn.classList.contains('sel-popup-btn-sell') && !btn.classList.contains('sel-popup-btn-sell-plot')) {
             if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
                 const parcel = selectedObject.ref;
-                if (parcel.geometry && ugtPlan?.timeline?.plots.some(plot => window.UgtPlan.overlapM2(plot.geometry, parcel.geometry, turf) > 1)) {
+                if (parcel.geometry && isUgtPlanLand(parcel.geometry)) {
                     setStatusMessage(ui('This parcel is part of the neighbourhood plan. Sell the plan’s plots instead.', 'Ova je čestica dio plana naselja. Umjesto nje prodajte parcele iz plana.'), true);
                     return;
                 }
-                const res = window.cityFinance.sellCityParcel(parcel);
+                const res = window.cityFinance.sellCityParcel(parcel, fundParcelPrices(parcel).saleEur);
                 if (res.ok) {
                     markProjectDirty();
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
                     setStatusMessage(ui(
-                        `Sold city parcel for ${formatCost(res.sale.marketValueEur)}.`,
-                        `Gradsko zemljište prodano za ${formatCost(res.sale.marketValueEur)}.`,
+                        `Sold city parcel for ${formatCost(res.sale.eur)}.`,
+                        `Gradsko zemljište prodano za ${formatCost(res.sale.eur)}.`,
                     ));
                 }
             }
         } else if (btn.classList.contains('sel-popup-btn-sell-plot')) {
-            const plot = selectedObject?.type === 'ugtPlot' && ugtPlan?.cityPlots?.find(item => item.key === selectedObject.id);
-            if (plot) {
-                sellUgtPlots([plot]);
+            const { plan, cityPlot } = selectedObject?.type === 'ugtPlot' ? ugtPlotNow(selectedObject.ref) : {};
+            if (cityPlot) {
+                sellUgtPlots(plan, [cityPlot]);
                 renderSelectionSheet();
             }
         } else if (btn.classList.contains('sel-popup-btn-exprop')) {
             if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
                 const parcel = selectedObject.ref;
-                const res = window.cityFinance.startExpropriation(parcel);
+                const res = window.cityFinance.startExpropriation(parcel, fundParcelPrices(parcel).expropriationEur);
                 if (res.ok) {
                     markProjectDirty();
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
                     setStatusMessage(ui(
-                        `Expropriation started (~1 year, −${formatCost(res.expropriation.costEur)}).`,
-                        `Izvlaštenje pokrenuto (~1 god., −${formatCost(res.expropriation.costEur)}).`,
+                        `Expropriation started (~1 year, −${formatCost(-res.expropriation.eur)}).`,
+                        `Izvlaštenje pokrenuto (~1 god., −${formatCost(-res.expropriation.eur)}).`,
                     ));
                 } else if (res.reason === 'insufficient-cash') {
                     setStatusMessage(ui(
@@ -12994,6 +12514,7 @@ function deselectObject({ keepMode = false } = {}) {
 }
 
 function selectObject(type, id, ref, clickLatLng) {
+    if (window.gameReplay?.day() != null) return;
     if (currentMode === 'edit') {
         if (selectedObject?.type === type && selectedObject.id === id) renderSelectionSheet();
         return;
@@ -15563,6 +15084,7 @@ async function loadPointTerrainElevation(latlng, pointRef) {
 }
 
 map.on('click', function (e) {
+    if (window.gameReplay?.day() != null) return;
     // Edit mode owns the map. Empty-map clicks neither deselect the route
     // nor open catchment UI; only hit layers, nodes, and stations act.
     if (currentMode === 'edit') return;
@@ -15572,7 +15094,7 @@ map.on('click', function (e) {
     if (currentMode === 'explore' && typeof window.isFundModeActive === 'function' && window.isFundModeActive()) {
         const plot = ugtPlotAt(e.latlng);
         if (plot) {
-            selectObject('ugtPlot', plot.key, plot, e.latlng);
+            selectObject('ugtPlot', plot.id, plot, e.latlng);
             return;
         }
         void inspectParcelValuationAt(e.latlng);
@@ -16631,7 +16153,7 @@ function applyStationCatchmentData(station, derivedData, walkMinutes) {
     }
     station.catchmentLayer = createStationCatchmentLayer(derivedData.catchmentPolygon);
     syncSelectedStationCatchmentHighlight();
-    if (ugtPlan?.effects) syncUgtPlan();
+    syncUgtPlans();
     // Catchment population/jobs affect gravity model attraction weights
     if (typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
 }
@@ -18238,7 +17760,7 @@ modalConfirm.onclick = async () => {
     // The project stays unsaved until the server answers, so leaving still asks.
     // What was edited or opened meanwhile decides what the answer applies to.
     const savedRevision = projectRevision;
-    const budgetDay = window.cityFinance?.getState().simDaysElapsed ?? 0;
+    const budgetDaySaved = budgetDay();
     const savedGeneration = projectGeneration;
     const savedObjectCosts = PRICING_API.getObjectCosts(currentObjectCostScope());
     const wasDraft = !savedProjectId;
@@ -18274,7 +17796,7 @@ modalConfirm.onclick = async () => {
         }
         if (wasDraft) PRICING_API.clearObjectCosts(PRICING_API.objectCostScope(null));
         projectDirty = projectRevision !== savedRevision;
-        savedBudgetDay = budgetDay;
+        savedBudgetDay = budgetDaySaved;
         if (loadedParentId) {
             showAncestorLink(loadedParentId, loadedParentAuthorName);
         }
@@ -18425,6 +17947,8 @@ copyScreenshotBtn.onclick = () => runShareImageAction(
 // ─── Load Saved Project ─────────────────────────────────────────────────────
 const demandLabelLayers = new Map(); // stationId -> L.marker
 function clearExistingProject() {
+    window.gameReplay?.close();
+    clearUgtPlans();
     projectGeneration += 1;
     stationCatchmentRefreshToken += 1;
     closeRailConnectionChoice();
@@ -18931,27 +18455,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // needs exists by now, so price the whole project once, properly.
         migrateLoadedStationPrices();
         recomputeProjectCostsFromPricing();
-        if (window.cityFinance) {
-            const paid = data.finance?.builtPaid;
-            runtimeTrackIds.forEach((id, index) => {
-                buildLedger.setPaid(project.tracks.find(track => track.id === id), paid?.tracks?.[index] ?? 0);
-            });
-            project.stations.forEach((station, index) => buildLedger.setPaid(station, paid?.stations?.[index] ?? 0));
-            project.transferLinks.forEach((link, index) => buildLedger.setPaid(link, paid?.transferLinks?.[index] ?? 0));
-            project.lines.forEach((line, index) => buildLedger.setPaid(lineFleet(line), paid?.trains?.[index] ?? 0));
-            // The saved cash already has the building taken off. Counting it from
-            // the objects keeps a budget saved without their payments from
-            // getting that money back.
-            const buildSpendEur = buildLedger.settle(getBudgetObjects(), { charge: false });
-            window.cityFinance.loadSnapshot(data.finance && { ...data.finance, buildSpendEur }, { keepSimulationActive: true });
-            savedBudgetDay = window.cityFinance.getState().simDaysElapsed;
-            syncFinanceParcelOverlays();
-            window.refreshFundPanel?.();
-        }
-        // The plan of the project, or one a link brought along with it.
-        if (ugtPlanFromUrl && !data.ugtPlan) void window.ugtPlanView.add(ugtPlanFromUrl);
-        else void openUgtPlan(data.ugtPlan?.cid, data.ugtPlan?.days);
-        ugtPlanFromUrl = null;
+        loadGame(data.game, runtimeTrackIds.map(id => project.tracks.find(track => track.id === id)));
         updateTracksListUI();
         updateProjectSummary();
         projectDirty = false;
@@ -19694,33 +19198,14 @@ function updateDemandClock(timestamp) {
     if (timestamp - lastAccumulationTimestamp >= DEMAND_ACCUMULATION_INTERVAL_MS) {
         const accDelta = Math.min((timestamp - lastAccumulationTimestamp) / 1000, MAX_ACCUMULATION_STEP_S);
         lastAccumulationTimestamp = timestamp;
-        const speedMult = window.simClock ? window.simClock.getSpeedMultiplier() : 0;
-        if (window.cityFinance && speedMult > 0) {
-            // Strategic fiscal calendar: 0.5 fiscal days per sim-second
-            // (2 fiscal days/sec at default 4x => 1 fiscal year in ~3 real minutes,
-            // so expropriation bars, annual transfers, fares and operating costs progress visibly).
-            const fiscalDaysDelta = accDelta * speedMult * 0.5;
-            const res = window.cityFinance.advanceSimDays(fiscalDaysDelta, {
-                annualFareEur: getNetworkAnnualFareEur(),
-                annualOperatingCostEur: getNetworkAnnualOperatingCostEur(),
-            });
+        // The budget calendar runs with the simulation, at its own speed (game-calendar.js).
+        const days = window.cityFinance && window.simClock?.getSpeedMultiplier() > 0 ? window.gameCalendar.days(accDelta) : 0;
+        if (days > 0) {
+            advanceGame(days);
             if (saveBtn.disabled && Date.now() >= saveDisabledUntil && saveModal.classList.contains('hidden')
                 && !modalConfirm.disabled && hasUnsavedWork()) saveBtn.disabled = false;
-            if (res?.completedExpropriations?.length) {
-                syncFinanceParcelOverlays();
-                if (selectedObject?.type === 'parcelValuation') {
-                    highlightFundParcelGeometry(selectedObject.ref);
-                    renderSelectionSheet();
-                }
-                const count = res.completedExpropriations.length;
-                setStatusMessage(ui(
-                    `${count} expropriation(s) completed — parcel acquired by city.`,
-                    `Dovršeno izvlaštenja: ${count} — čestica je sada gradska.`,
-                ));
-            }
         }
-        if (ugtPlan?.effects) syncUgtPlan();
-        accumulatePassengers(accDelta);
+        if (areVehiclesRunning()) accumulatePassengers(accDelta);
         if (!isStation3DMapSuspended()) {
             updateDemandLabels(); // Only update labels when demand data changes (not every rAF)
         }

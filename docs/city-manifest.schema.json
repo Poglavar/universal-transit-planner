@@ -48,6 +48,7 @@
         },
         "ugtUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
         "ugtApiUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "landPricesUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
         "proposalViewers": {
           "type": "array",
           "description": "3D viewers by id from config/proposal-viewers.json, best first. Without it the city gets its country's default viewers; an empty list means none.",

@@ -5,14 +5,16 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const planner = await readFile(new URL('../web/transit.js', import.meta.url), 'utf8');
+const read = name => readFile(new URL(`../web/${name}`, import.meta.url), 'utf8');
+// The budget's side of the page stands in a file of its own since the game grew several plans.
+const planner = await read('transit.js') + await read('budget-game.js');
 const count = pattern => (planner.match(pattern) || []).length;
 
 function buyer({ affordable = true, added = true } = {}) {
     const calls = [];
     const context = vm.createContext({
         trainPriceEur: () => 3.5e6, formatCost: String, ui: en => en, window: {},
-        canAffordBuild: eur => { calls.push(`afford ${eur}`); return affordable; },
+        canAffordTrain: () => { calls.push('afford'); return affordable; },
         addTrainToLine: (line, offset) => { calls.push(`add at ${offset}`); return added ? {} : null; },
         settleBuildBudget: () => calls.push('settle'),
         markProjectDirty: () => calls.push('changed'),
@@ -26,13 +28,13 @@ function buyer({ affordable = true, added = true } = {}) {
 test('buying a train pays for it and marks the proposal as changed', () => {
     const { calls, buy } = buyer();
     assert.equal(buy(), true);
-    assert.deepEqual(calls, ['afford 3500000', 'add at 40', 'settle', 'changed']);
+    assert.deepEqual(calls, ['afford', 'add at 40', 'settle', 'changed']);
 });
 
 test('a train that cannot be paid for or added changes nothing', () => {
     const poor = buyer({ affordable: false });
     assert.equal(poor.buy(), false);
-    assert.deepEqual(poor.calls, ['afford 3500000']);
+    assert.deepEqual(poor.calls, ['afford']);
     const refused = buyer({ added: false });
     assert.equal(refused.buy(), false);
     assert.equal(refused.calls.includes('changed'), false);

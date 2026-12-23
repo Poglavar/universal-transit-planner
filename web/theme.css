@@ -11,6 +11,9 @@
     --ugt-plan-water: #0ea5e9;
     --ugt-plan-sale: #facc15;
     --ugt-plan-selected: #e11d48;
+    --fund-parcel-sold: #e11d48;
+    --fund-parcel-pending: #d97706;
+    --fund-parcel-acquired: #16a34a;
     color-scheme: light;
     --surface-page: #f5f7fb;
     --surface-panel: rgba(252, 253, 255, 0.97);
@@ -1096,9 +1099,6 @@
     flex-direction: column;
     gap: 8px;
 }
-#controls .b-fund-plan-form[hidden] {
-    display: none;
-}
 #controls .b-fund-plan-form input {
     width: 100%;
     box-sizing: border-box;
@@ -1109,6 +1109,78 @@
     color: inherit;
     font: inherit;
     font-size: 13px;
+}
+#controls .b-fund-plans {
+    display: contents;
+}
+#controls .b-fund-calendar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+    font-size: 12.5px;
+    color: var(--b-gray);
+}
+#controls .b-fund-calendar > .b-fund-btn {
+    grid-column: 1 / -1;
+}
+#controls .b-fund-speeds {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+}
+#controls .b-fund-btn[aria-pressed="true"] {
+    background: var(--b-ice);
+    border-color: var(--b-blue);
+    color: var(--b-blue);
+}
+#controls .b-fund-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+#controls .b-fund-note:empty {
+    display: none;
+}
+#controls .b-fund-params > summary {
+    cursor: pointer;
+}
+#controls .b-fund-params:not([open]) > summary {
+    margin: 0;
+}
+#controls .b-fund-param-group {
+    display: grid;
+    gap: 10px;
+    margin: 8px 0 12px;
+    padding: 8px 0 0;
+    border: 0;
+    border-top: 1px solid var(--b-line);
+}
+#controls .b-fund-param-group legend {
+    padding: 0 8px 0 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--b-ink);
+}
+#controls .b-fund-param {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    font-size: 12.5px;
+    color: var(--b-gray);
+}
+#controls .b-fund-param output {
+    color: var(--b-ink);
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+#controls .b-fund-param output.is-changed {
+    color: var(--b-blue);
+}
+#controls .b-fund-param input {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--b-blue);
 }
 #controls .b-fund-plan-actions,
 #controls .b-fund-plan-sale {
@@ -1517,4 +1589,118 @@
 }
 .ugt-plan-building.is-standing {
     fill-opacity: 0.85;
+}
+
+/* What was not there yet on the day the replay shows, and vehicles while the calendar runs too fast for them. */
+.is-not-built,
+.are-vehicles-hidden .train-marker,
+.is-replaying .demand-label-icon,
+.is-replaying .sim-panel {
+    display: none !important;
+}
+
+/* Parcels the city sold, is expropriating and has acquired. */
+.fund-parcel {
+    stroke-width: 2.5px;
+    fill-opacity: 0.55;
+}
+.fund-parcel.is-sold {
+    stroke: var(--fund-parcel-sold);
+    fill: var(--fund-parcel-sold);
+}
+.fund-parcel.is-pending {
+    stroke: var(--fund-parcel-pending);
+    stroke-dasharray: 6 4;
+    fill: var(--fund-parcel-pending);
+    fill-opacity: 0.4;
+}
+.fund-parcel.is-acquired {
+    stroke: var(--fund-parcel-acquired);
+    fill: var(--fund-parcel-acquired);
+}
+
+/* The replay's timeline, over the lower edge of the map. */
+.game-replay {
+    position: fixed;
+    left: 50%;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: 1300;
+    display: grid;
+    gap: 8px;
+    width: min(620px, calc(100vw - 24px));
+    box-sizing: border-box;
+    padding: 12px 14px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border-default);
+    border-radius: 14px;
+    background: var(--surface-card);
+    color: var(--b-ink);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 22%);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.game-replay[hidden] {
+    display: none;
+}
+.game-replay-top,
+.game-replay-time,
+.game-replay-figures {
+    display: flex;
+    align-items: center;
+    gap: 6px 12px;
+}
+.game-replay-figures {
+    flex-wrap: wrap;
+    color: var(--b-gray);
+}
+.game-replay-figures strong {
+    color: var(--b-ink);
+}
+.game-replay-top span {
+    flex: 1;
+    white-space: nowrap;
+}
+.game-replay-close {
+    width: auto;
+    flex: none;
+    margin: 0;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--surface-control);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.game-replay-time input {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--b-blue);
+}
+.game-replay-play {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    padding: 8px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--b-blue);
+    color: #fff;
+    cursor: pointer;
+}
+.game-replay-play svg {
+    fill: currentColor;
+}
+.game-replay-play .pause,
+.game-replay-play.is-playing .play {
+    display: none;
+}
+.game-replay-play.is-playing .pause {
+    display: inline;
+}
+.game-replay-event {
+    min-height: 1.4em;
+    margin: 0;
+    color: var(--b-gray);
 }
