@@ -417,7 +417,7 @@ function syncUgtPlanSales() {
     // Land sold with the plan stays the plan's, whatever parcels were sold beside it.
     const before = window.UgtPlan.cityPlots(ugtPlan.effects, soldParcels, turf);
     ugtPlan.cityPlots = before.map(plot => ({ ...plot, sale: soldAt.get(plot.key) || null }));
-    ugtPlan.timeline = window.UgtPlan.timeline(window.UgtPlan.withLandToBuy(ugtPlan.effects, soldParcels, expropriations, turf), ugtPlan.cityPlots,
+    ugtPlan.timeline = window.UgtPlan.timeline(window.UgtPlan.withPurchases(ugtPlan.effects, soldParcels, expropriations, turf), ugtPlan.cityPlots,
         new Map(sold.map(plot => [plot.key, (plot.soldAtDay - ugtPlan.startDay) / window.UgtPlan.DAYS_PER_MONTH])));
     const forSale = new Set(ugtPlan.cityPlots.filter(plot => !plot.sale).map(plot => plot.key));
     for (const [key, layer] of ugtPlan.plotLayers) {
@@ -442,7 +442,7 @@ function syncUgtPlan() {
     if (effects) {
         window.cityFinance.collectPlanCharges(ugtPlan.cid, window.UgtPlan.chargesDue(effects, month));
         window.cityFinance.payPlanWorks(ugtPlan.cid, window.UgtPlan.worksDue(effects, month));
-        window.cityFinance.payPlanLand(ugtPlan.cid, window.UgtPlan.landDue(effects, month));
+        window.cityFinance.payPlanPurchases(ugtPlan.cid, window.UgtPlan.purchasesDue(effects, month));
     }
     if (changed && typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
     if (changed && selectedObject?.type === 'station') refreshSelectedObjectDetails();
@@ -518,7 +518,7 @@ window.ugtPlanView = {
             return totalEur ? { totalEur, paidEur } : null;
         };
         return { cid, href, title: effects.title, totals: effects.totals, progress, land,
-            works: bill('costEur', paid?.worksEur), purchase: bill('landEur', paid?.landEur),
+            works: bill('costEur', paid?.worksEur), purchase: bill('purchaseEur', paid?.purchaseEur),
             reached: ugtPlanReached() };
     },
 };
@@ -12434,6 +12434,8 @@ function buildSelectionHTML(type, ref) {
                     ? 'is-public'
                     : 'is-private';
             const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
+            // Shown where the city would pay for them; its own parcels sell at the land's value.
+            const buildingsEur = parcel.is_public || parcel.is_city_owned ? 0 : parcel.buildings_value_eur || 0;
             const rateText = parcel.rate_eur_m2 != null
                 ? `${formatNumber(Math.round(parcel.rate_eur_m2))} EUR/m²${parcel.valuation_year ? ` (${parcel.valuation_year})` : ''}`
                 : '—';
@@ -12458,14 +12460,16 @@ function buildSelectionHTML(type, ref) {
                 <div class="sel-row"><span class="sel-label">${ui('Ownership', 'Vlasništvo')}:</span><span class="sel-parcel-badge ${badgeClass}">${escapeHtml(catLabel)}</span></div>
                 <div class="sel-row"><span class="sel-label">${ui('Area', 'Površina')}:</span><span class="sel-value">${formatNumber(Math.round(parcel.area_m2 || 0))} m²</span></div>
                 <div class="sel-row"><span class="sel-label">${ui('Land rate (PPV)', 'Cijena zemljišta (PPV)')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
+                <div class="sel-row"><span class="sel-label">${buildingsEur ? ui('Land value', 'Vrijednost zemljišta') : ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
+                ${buildingsEur ? `<div class="sel-row"><span class="sel-label">${ui('Buildings', 'Zgrade')}:</span><span class="sel-value">${formatCost(buildingsEur)}</span></div>` : ''}
                 ${statusRow}
             `;
             if (parcel.is_sellable && !sold) {
                 const priceText = formatCostShort(parcel.market_value_eur);
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${priceText})`, `Prodaj gradsko zemljište (+${priceText})`)}</button>`;
             } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
-                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${valueText})`, `Pokreni izvlaštenje (~1 god., −${valueText})`)}</button>`;
+                const costText = formatCost(window.cityFinance.expropriationCostEur(parcel));
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${costText})`, `Pokreni izvlaštenje (~1 god., −${costText})`)}</button>`;
             }
             if (CITY_CONFIG.providers?.ugtUrl && window.UgtLink?.parcelUrl) {
                 extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-ugt-plan" type="button">${ui('Draft plan (UGT)', 'Izradi plan (UGT)')}</button>`;

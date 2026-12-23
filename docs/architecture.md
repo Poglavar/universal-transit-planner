@@ -76,9 +76,11 @@ plot before the sale, while other owners build when the plan says. A plot
 pays its development charge when its first building starts. The city pays for
 each street, park and square when work on it starts, and never before the
 plan's first building. With the works it buys the private land under them, at
-today's assessed value, less the parcels it already expropriated there. The
-budget keeps the sold plots, the charges received, the works paid for and the
-land bought (`web/city-finance.js`).
+today's assessed value, and the buildings cleared there, except on parcels it
+already expropriated. The budget keeps the sold plots, the charges received,
+the works paid for and the property bought (`web/city-finance.js`).
+Expropriating a single parcel also pays for its buildings, while the city
+sells its own land without counting any.
 Saved totals and the main ranking keep counting today's residents and jobs.
 A project whose budget paid for at least 90 % of it leaves that ranking for
 the "With a budget" tab, where the plan's residents and jobs count too.

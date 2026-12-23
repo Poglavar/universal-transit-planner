@@ -219,6 +219,15 @@ test('city parcel sales, loans, annual 20M transfer, and 1-year expropriations u
     assert.ok(ctrl.getState().totalDebtEur < 15_000_000);
 });
 
+test('the city pays for the buildings on a parcel it expropriates, and sells its own at the land value', () => {
+    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
+    const parcel = { parcel_id: 1, area_m2: 500, market_value_eur: 100_000, buildings_value_eur: 75_000 };
+    assert.equal(ctrl.startExpropriation(parcel).expropriation.costEur, 175_000);
+    assert.equal(ctrl.sellCityParcel({ ...parcel, parcel_id: 2, is_sellable: true }).sale.marketValueEur, 100_000);
+    assert.equal(ctrl.getState().cashEur, 20_000_000 - 175_000 + 100_000);
+    assert.equal(ctrl.startExpropriation({ parcel_id: 3, market_value_eur: null, buildings_value_eur: 75_000 }).reason, 'no-valuation');
+});
+
 test('operating costs accrue for newly built infrastructure/vehicles and serialize into saved projects', () => {
     const annualOp = finance.computeAnnualOperatingCostEur({
         tracks: [{ id: 1, gauge: 'g1000', lengthKm: 5 }],
@@ -327,11 +336,11 @@ test('streets and parks of a UGT plan are paid once, may overdraw the budget, an
     assert.equal(again.getState().cashEur, -9_950_000);
     assert.equal(again.payPlanWorks('plan', 31_000_000), 1_000_000);
     assert.equal(again.collectPlanCharges('plan', 50_000), 0);
-    assert.equal(again.payPlanLand('plan', 2_000_000), 2_000_000);
-    assert.equal(again.payPlanLand('plan', 2_000_000), 0);
-    assert.deepEqual([again.getState().cashEur, again.getState().planLandEur], [-12_950_000, 2_000_000]);
+    assert.equal(again.payPlanPurchases('plan', 2_000_000), 2_000_000);
+    assert.equal(again.payPlanPurchases('plan', 2_000_000), 0);
+    assert.deepEqual([again.getState().cashEur, again.getState().planPurchasesEur], [-12_950_000, 2_000_000]);
     const bought = finance.createController(JSON.parse(JSON.stringify(again.serializeForProject())));
-    assert.equal(bought.payPlanLand('plan', 2_000_000), 0);
+    assert.equal(bought.payPlanPurchases('plan', 2_000_000), 0);
     // Saved before the city paid for them: only the charges are on record.
     const older = finance.createController({ ...ctrl.serialize(), planWorksEur: undefined, planCharges: [{ planCid: 'plan', paidEur: 50_000 }] });
     assert.equal(older.payPlanWorks('plan', 5), 5);

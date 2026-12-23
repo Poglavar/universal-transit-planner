@@ -69,20 +69,21 @@
         return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.costEur || 0 : 0), 0);
     }
 
-    // The private land under the plan's streets, parks and squares, at its value today: what the city
-    // buys. Parcels it sold there are bought back at their price; those it expropriated are already paid.
-    function withLandToBuy(effects, soldParcels, expropriations, turf) {
-        const priceOf = (parcels, field, item) => parcels.reduce((sum, parcel) => {
-            const area = parcel.geometry ? turf.area(parcel.geometry) : 0;
-            return area ? sum + parcel[field] * overlapM2(item.geometry, parcel.geometry, turf) / area : sum;
-        }, 0);
-        return { ...effects, publicLand: (effects.publicLand || []).map(item => (item.landEur == null ? item : { ...item,
-            landEur: Math.max(0, Math.round(item.landEur + priceOf(soldParcels, 'marketValueEur', item) - priceOf(expropriations, 'costEur', item))) })) };
+    // What the city buys for the plan's streets, parks and squares: the private land under them and the
+    // buildings cleared there. A parcel it expropriated is already its own; one of its own that it sold
+    // there is bought back at that price.
+    function withPurchases(effects, soldParcels, expropriations, turf) {
+        const taken = new Set(expropriations.map(({ parcelId }) => parcelId));
+        const boughtBack = item => soldParcels.reduce((sum, { geometry, marketValueEur }) => (geometry
+            ? sum + marketValueEur * overlapM2(item.geometry, geometry, turf) / turf.area(geometry) : sum), 0);
+        return { ...effects, publicLand: (effects.publicLand || []).map(item => (item.purchases ? { ...item,
+            purchaseEur: Math.round(item.purchases.filter(({ parcelId }) => !taken.has(parcelId))
+                .reduce((sum, { landEur, buildingsEur }) => sum + landEur + buildingsEur, boughtBack(item))) } : item)) };
     }
 
-    // What the city owes by a month for that land: each piece when work on it starts.
-    function landDue(effects, month) {
-        return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.landEur || 0 : 0), 0);
+    // What the city owes by a month for those purchases: each street, park or square's when work on it starts.
+    function purchasesDue(effects, month) {
+        return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.purchaseEur || 0 : 0), 0);
     }
 
     const phase = (item, month) => (month >= item.endMonth ? 'standing' : month >= item.startMonth ? 'construction' : 'planned');
@@ -135,5 +136,5 @@
         return change({ buildings: [...buildings], cleared: [...cleared] }, month);
     }
 
-    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, worksDue, withLandToBuy, landDue, phase, reach, change, progress, reachedByAny });
+    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, worksDue, withPurchases, purchasesDue, phase, reach, change, progress, reachedByAny });
 })(globalThis);

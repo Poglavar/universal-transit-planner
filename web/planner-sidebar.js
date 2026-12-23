@@ -494,7 +494,7 @@
           <div class="b-fund-row"><span>${ui('Streets and parks', 'Ulice i parkovi')}</span><strong data-plan-field="works"></strong></div>
         </div>
         <div class="b-fund-rows" data-plan-purchase hidden>
-          <div class="b-fund-row"><span>${ui('Land bought', 'Otkup zemljišta')}</span><strong data-plan-field="purchase"></strong></div>
+          <div class="b-fund-row"><span>${ui('Property bought', 'Otkup nekretnina')}</span><strong data-plan-field="purchase"></strong></div>
         </div>
         <div class="b-fund-plan-sale" data-plan-sale hidden>
           <button type="button" class="b-fund-btn is-primary" data-plan-sell></button>
@@ -523,7 +523,7 @@
           <div class="b-fund-row"><span>${ui('City land sales', 'Prodaja gradskog zemljišta')}</span><strong data-fund-field="landSales">+0 EUR</strong></div>
           <div class="b-fund-row" data-fund-row="planCharges" hidden><span>${ui('Development charges', 'Komunalni doprinos')}</span><strong data-fund-field="planCharges">—</strong></div>
           <div class="b-fund-row" data-fund-row="planWorks" hidden><span>${ui('Streets and parks of the plan', 'Ulice i parkovi u planu')}</span><strong data-fund-field="planWorks">—</strong></div>
-          <div class="b-fund-row" data-fund-row="planLand" hidden><span>${ui('Land bought for them', 'Otkup zemljišta za njih')}</span><strong data-fund-field="planLand">—</strong></div>
+          <div class="b-fund-row" data-fund-row="planPurchases" hidden><span>${ui('Property bought for them', 'Otkup nekretnina za njih')}</span><strong data-fund-field="planPurchases">—</strong></div>
           <div class="b-fund-row" data-fund-row="borrowed" hidden><span>${ui('Loans taken', 'Podignuti krediti')}</span><strong data-fund-field="borrowed">—</strong></div>
           <div class="b-fund-row" data-fund-row="debtPaid" hidden><span>${ui('Loan payments', 'Otplata kredita')}</span><strong data-fund-field="debtPaid">—</strong></div>
           <div class="b-fund-row" data-fund-row="expropSpend" hidden><span>${ui('Expropriations', 'Izvlaštenja')}</span><strong data-fund-field="expropSpend">—</strong></div>
@@ -716,7 +716,7 @@
     if (st.annualDebtServiceEur > 0) text(fundEls.debtService, `−${fmt(st.annualDebtServiceEur)}`);
     // With the rows above, these add up to the balance.
     for (const [name, eur] of [
-      ['planCharges', st.planChargesEur], ['planWorks', -st.planWorksEur], ['planLand', -st.planLandEur], ['borrowed', st.borrowedEur], ['debtPaid', -st.debtServicePaidEur],
+      ['planCharges', st.planChargesEur], ['planWorks', -st.planWorksEur], ['planPurchases', -st.planPurchasesEur], ['borrowed', st.borrowedEur], ['debtPaid', -st.debtServicePaidEur],
       ['expropSpend', -st.expropriationSpendEur], ['buildSpend', -st.buildSpendEur],
     ]) {
       fundPanel.querySelector(`[data-fund-row="${name}"]`).hidden = !eur;
