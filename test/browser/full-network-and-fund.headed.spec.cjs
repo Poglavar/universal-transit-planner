@@ -319,6 +319,12 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     expect(liveProgress.sameBtnNode).toBe(true);
     expect(liveProgress.pct).toBeGreaterThan(0.2);
 
+    // What was spent on land is listed, and loans show as owed
+    await expect(page.locator('[data-fund-field="expropSpend"]')).toHaveText(/^−900.000 EUR$/);
+    await expect(page.locator('[data-fund-row="borrowed"]')).toBeHidden();
+    await page.locator('[data-fund-loan="10000000"]').click();
+    await expect(page.locator('[data-fund-row="borrowed"]')).toBeVisible();
+
     // Advance 1 fiscal year -> expropriation completes to 100% green
     await page.locator('#sidebarFundPanel [data-fund-action="advance-year"]').click();
     await expect(bar).toHaveClass(/is-done/);

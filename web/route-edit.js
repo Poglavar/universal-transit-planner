@@ -60,6 +60,7 @@ function captureRouteEditTrackSnapshot(track) {
         transferLinks: (project.transferLinks || [])
             .filter(link => stationIds.has(link.stationIdA) || stationIds.has(link.stationIdB))
             .map(link => ({
+                link,
                 id: link.id,
                 stationIdA: link.stationIdA,
                 stationIdB: link.stationIdB,
@@ -85,6 +86,7 @@ function restoreRouteEditTransferLinks(snapshot) {
             const stationB = _stationById.get(saved.stationIdB);
             if (!stationA || !stationB) continue;
             link = createTransferLink(stationA, stationB);
+            buildLedger?.carry(saved.link, link);
             link.id = saved.id;
             nextTransferLinkId = Math.max(nextTransferLinkId, saved.id + 1);
         }
@@ -160,7 +162,7 @@ function pushRouteEditUndoSnapshot(snapshot, label, undoMessage) {
     return entry;
 }
 
-function undoLastRouteEdit(expectedEntry = null) {
+function undoLastRouteEdit(expectedEntry = null, { quiet = false } = {}) {
     if (expectedEntry && routeEditUndoHistory.peek() !== expectedEntry) return false;
     let entry;
     try {
@@ -174,7 +176,7 @@ function undoLastRouteEdit(expectedEntry = null) {
     }
     if (!entry) return false;
     clearTrackVertexSelection();
-    setStatusMessage(entry.undoMessage || I18N.t('undoneStep', { step: entry.label }));
+    if (!quiet) setStatusMessage(entry.undoMessage || I18N.t('undoneStep', { step: entry.label }));
     return true;
 }
 

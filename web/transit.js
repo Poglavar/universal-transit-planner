@@ -133,6 +133,8 @@ window.getNetworkAnnualOperatingCostEur = getNetworkAnnualOperatingCostEur;
 // A year of fares at today's network, for the budget calendar: the riders the
 // demand model sends out in a day, as far as the line's trains can carry them.
 const SERVICE_HOURS_PER_DAY = 18;
+// Over a whole day, both ways, trains run far from full.
+const AVERAGE_TRAIN_LOAD = 0.25;
 function getNetworkAnnualFareEur() {
     if (typeof PassengerDemand === 'undefined') return 0;
     const counted = new Set();
@@ -146,7 +148,7 @@ function getNetworkAnnualFareEur() {
         const oneWayHours = getLineLengthKm(line) / LINE_SPEED_KMH[gauge]
             + stops.length * getLineStopDwellSeconds(line) / 3600;
         if (!(oneWayHours > 0)) continue;
-        const places = trains * TRAIN_CAPACITY[gauge] * SERVICE_HOURS_PER_DAY / oneWayHours;
+        const places = trains * TRAIN_CAPACITY[gauge] * AVERAGE_TRAIN_LOAD * SERVICE_HOURS_PER_DAY / oneWayHours;
         const riders = stops.filter(station => !counted.has(station))
             .reduce((sum, station) => sum + PassengerDemand.dailyDepartures(station), 0);
         stops.forEach(station => counted.add(station));
@@ -251,19 +253,62 @@ function highlightFundParcelGeometry(parcel) {
 
 const buildLedger = window.__cityFinance?.createBuildLedger() ?? null;
 
+// The trains of a line, bought and sold as one priced object.
+const lineFleets = new WeakMap();
+const trainPriceEur = line => window.__cityFinance?.VEHICLE_PRICE_EUR[normalizeGauge(line.gauge)] ?? 0;
+function lineFleet(line) {
+    if (!lineFleets.has(line)) {
+        lineFleets.set(line, { get cost() { return (line.trains || []).length * trainPriceEur(line); } });
+    }
+    return lineFleets.get(line);
+}
+
+function getBudgetObjects() {
+    return [...project.tracks, ...project.stations, ...project.transferLinks, ...project.lines.map(lineFleet)];
+}
+
 // Brings the budget in line with what stands on the map. Runs with every project
 // summary, so building, undo, removal and a dearer alignment all count the same.
+let pendingBudgetCheck = null;
+let paidRouteEdit = null; // the newest editing step the budget has accepted
 function settleBuildBudget() {
     if (!buildLedger || !window.cityFinance) return;
     const before = window.cityFinance.getState();
-    window.cityFinance.setBuildSpend(
-        buildLedger.settle([...project.tracks, ...project.stations], { charge: before.budgetConstrained }),
+    const spentEur = window.cityFinance.setBuildSpend(
+        buildLedger.settle(getBudgetObjects(), { charge: before.budgetConstrained }),
     );
-    if (before.cashEur >= 0 && window.cityFinance.getState().cashEur < 0) {
+    if (pendingBudgetCheck) {
+        pendingBudgetCheck.spentEur += spentEur;
+        return;
+    }
+    // An edit records its undo step before or after it is priced, but always in
+    // one go, so the check waits until the edit is complete.
+    pendingBudgetCheck = { cashEur: before.cashEur, spentEur };
+    queueMicrotask(checkBuildBudget);
+}
+
+// An edit the budget cannot pay for is taken back. What gets dearer later, when
+// the terrain under a route arrives, has already been built and is owed.
+function checkBuildBudget() {
+    const { cashEur: cashBeforeEur, spentEur } = pendingBudgetCheck;
+    pendingBudgetCheck = null;
+    const { cashEur } = window.cityFinance.getState();
+    const unpaid = spentEur > 0 && cashEur < -1;
+    const edit = routeEditUndoHistory.peek();
+    const openFund = { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') };
+    if (unpaid && edit && edit !== paidRouteEdit && undoLastRouteEdit(edit, { quiet: true })) {
+        setStatusMessage(ui(
+            `Not enough budget: the change costs ${formatCost(spentEur)}, available ${formatCost(Math.max(0, cashBeforeEur))}. It was undone.`,
+            `Nedovoljno sredstava: izmjena stoji ${formatCost(spentEur)}, raspoloživo ${formatCost(Math.max(0, cashBeforeEur))}. Izmjena je poništena.`,
+        ), true, openFund);
+        return;
+    }
+    paidRouteEdit = edit;
+    if (unpaid && cashBeforeEur >= 0) {
         setStatusMessage(ui(
             'The budget is overdrawn. Nothing new can be built until it is positive again.',
             'Proračun je u minusu. Nova gradnja nije moguća dok ponovno ne bude u plusu.',
-        ), true, { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') });
+        ), true, openFund);
     }
 }
 
@@ -271,6 +316,49 @@ function settleBuildBudget() {
 // prices, or a project whose terrain arrived after it was opened.
 function keepPaidBuildCosts(objects) {
     if (buildLedger) for (const object of objects) buildLedger.setPaid(object);
+}
+
+// Starts the budget again. What stands on the map stays, already paid for, so the
+// new budget is neither charged for it nor refunded when it is removed.
+async function resetBuildBudget() {
+    if (!window.cityFinance) return;
+    const confirmed = await askConfirm(ui(
+        'The balance returns to €20M in year 1. Loans, land sales, expropriations and all earnings are erased. Everything built stays on the map.',
+        'Stanje se vraća na 20 mil. EUR u 1. godini. Brišu se krediti, prodaje zemljišta, izvlaštenja i sva zarada. Sve izgrađeno ostaje na karti.',
+    ), {
+        title: ui('Reset the budget?', 'Resetirati proračun?'),
+        confirmLabel: ui('Reset', 'Resetiraj'),
+        cancelLabel: ui('Cancel', 'Odustani'),
+    });
+    if (!confirmed) return;
+    for (const object of getBudgetObjects()) buildLedger.setPaid(object, 0);
+    window.cityFinance.reset();
+    markProjectDirty();
+    syncFinanceParcelOverlays();
+    setStatusMessage(ui('The build budget starts again at €20M.', 'Proračun ponovno počinje s 20 mil. EUR.'));
+}
+window.resetBuildBudget = resetBuildBudget;
+
+function buyTrain(line, offset) {
+    if (!canAffordBuild(trainPriceEur(line)) || !addTrainToLine(line, offset)) return false;
+    settleBuildBudget();
+    // The author's own change of the fleet is a change of the proposal: Save must open.
+    markProjectDirty();
+    if (window.cityFinance?.getState().budgetConstrained) {
+        setStatusMessage(ui(`Train bought for ${formatCost(trainPriceEur(line))}.`, `Vlak kupljen za ${formatCost(trainPriceEur(line))}.`));
+    }
+    return true;
+}
+
+// Years of budget that passed since the project was opened or saved are unsaved
+// work, though nothing on the map changed. A few seconds of simulation are not.
+const UNSAVED_BUDGET_DAYS = 30;
+let savedBudgetDay = window.cityFinance?.getState().simDaysElapsed ?? 0;
+function hasUnsavedWork() {
+    if (projectDirty) return true;
+    const state = window.cityFinance?.getState();
+    return Boolean(state && !state.infiniteMoney && project.tracks.length > 0 && projectLifecyclePolicy().canEdit
+        && state.simDaysElapsed - savedBudgetDay >= UNSAVED_BUDGET_DAYS);
 }
 
 function canAffordBuild(costEur) {
@@ -5729,8 +5817,7 @@ function showDepotPopup(station, placement) {
                     const depotOffset = lineProfile
                         ? getOffsetOnLine(L.latLng(station.latlng[0], station.latlng[1]), lineProfile)
                         : 0;
-                    // The author's own change of the fleet is a change of the proposal: Save must open.
-                    if (addTrainToLine(line, depotOffset || 0)) markProjectDirty();
+                    buyTrain(line, depotOffset || 0);
                     refreshDepotPopup(station, side);
                     attachDepotLineRowListeners(el);
                 }
@@ -6211,6 +6298,8 @@ function finishLineBuilding() {
         // Build combined motion profile and start trains
         buildLineMotionProfileFromStations(line);
         updateLineStationStopsFromIds(line);
+        // Without money for its first train the line waits for one.
+        if (!canAffordBuild(trainPriceEur(line))) line.savedTrainCount = 0;
         startLineTrain(line);
         setStatusMessage(`Linija ${line.number} stvorena: ${line.stationIds.length} stanica.`);
     }
@@ -6290,7 +6379,7 @@ function startExtendFromEndpoint(track, endpointIndex) {
 }
 
 window.addEventListener('beforeunload', event => {
-    if (discardingChanges || (!hasDraftLine() && !projectDirty)) return;
+    if (discardingChanges || (!hasDraftLine() && !hasUnsavedWork())) return;
     event.preventDefault();
     event.returnValue = '';
 });
@@ -6305,7 +6394,7 @@ document.addEventListener('click', event => {
         leaderboardDialog.open();
         return;
     }
-    if ((!hasDraftLine() && !projectDirty) || !shouldGuardNavigationLink(anchor)) return;
+    if ((!hasDraftLine() && !hasUnsavedWork()) || !shouldGuardNavigationLink(anchor)) return;
 
     event.preventDefault();
     requestNavigationGuard(() => {
@@ -6416,7 +6505,7 @@ function refreshSelectedObjectDetails() {
 
 function applyPricingOverrides() {
     recomputeProjectCostsFromPricing();
-    keepPaidBuildCosts([...project.tracks, ...project.stations]);
+    keepPaidBuildCosts(getBudgetObjects());
     syncPricingLabels();
     updateTracksListUI();
     updateProjectSummary({ pricesOnly: true });
@@ -6791,6 +6880,8 @@ function buildCanonicalProjectData() {
                 builtPaid: {
                     tracks: project.tracks.map(track => Math.round(buildLedger.paidFor(track))),
                     stations: validStations.map(({ station }) => Math.round(buildLedger.paidFor(station))),
+                    transferLinks: project.transferLinks.map(link => Math.round(buildLedger.paidFor(link))),
+                    trains: project.lines.map(line => Math.round(buildLedger.paidFor(lineFleet(line)))),
                 },
             } }
             : {}),
@@ -12151,7 +12242,11 @@ function buildSelectionHTML(type, ref) {
                 ? ui('Co-owned (not for sale)', 'Suvlasništvo (nije za prodaju)')
                 : parcel.sale_restriction === 'public_good'
                     ? ui('Public good (not for sale)', 'Javno dobro (nije za prodaju)')
-                    : parcel.is_road ? ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)') : '';
+                    : parcel.is_road ? ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)')
+                    : parcel.is_public && !parcel.is_city_owned ? ui('Another public owner (not the city’s to sell)', 'Drugi javni vlasnik (grad je ne može prodati)')
+                    : parcel.market_value_eur > 0 ? ''
+                    : parcel.is_city_owned ? ui('No land price here, so it cannot be sold', 'Nema cijene zemljišta pa se ne može prodati')
+                    : ui('No land price here, so it cannot be expropriated', 'Nema cijene zemljišta pa se ne može izvlastiti');
             const statusRow = sold
                 ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Sold (proceeds credited)', 'Prodano (uplaćeno u proračun)')}</span></div>`
                 : exprop
@@ -12379,7 +12474,7 @@ function attachSelectionHandlers(root) {
             if (rejectProjectMutation()) return;
             if (selectedObject?.type !== 'line') return;
             const line = selectedObject.ref;
-            if (addTrainToLine(line)) markProjectDirty();
+            buyTrain(line);
             renderSelectionSheet();
         } else if (btn.classList.contains('sel-popup-btn-delete')) {
             if (rejectProjectMutation()) return;
@@ -12397,7 +12492,10 @@ function attachSelectionHandlers(root) {
                 deselectObject();
                 const trainsBefore = (line.trains || []).length;
                 removeTrainFromLine(line, train);
-                if ((line.trains || []).length < trainsBefore) markProjectDirty();
+                if ((line.trains || []).length < trainsBefore) {
+                    settleBuildBudget();
+                    markProjectDirty();
+                }
             } else if (selectedObject.type === 'parcelValuation') {
         if (fundSelectedParcelLayer) {
             map.removeLayer(fundSelectedParcelLayer);
@@ -16696,7 +16794,7 @@ function showTransferLinkPopup(newStation, nearbyStations) {
                     l => (l.stationIdA === newStation.id && l.stationIdB === target.id)
                         || (l.stationIdA === target.id && l.stationIdB === newStation.id)
                 );
-                if (!exists) {
+                if (!exists && canAffordBuild(getCurrentTransferLinkPrice(getTransferLinkType(newStation, target)))) {
                     const link = createTransferLink(newStation, target);
                     setStatusMessage(ui(`Transfer connected: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`, `Presjedanje povezano: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`));
                 }
@@ -17163,7 +17261,7 @@ importProjectFile?.addEventListener('change', async () => {
         const view = window.__corridorFormat.importProject(documentData);
         const data = normalizeSavedProjectData(view); // validate before touching the current draft
         const open = () => loadSavedProject(null, data, { imported: true });
-        if (hasDraftLine() || (projectDirty && project.tracks.length)) {
+        if (hasDraftLine() || (hasUnsavedWork() && project.tracks.length)) {
             openDiscardDraftModal(open, {
                 title: ui('Open imported project?', 'Otvoriti uvezeni projekt?'),
                 message: ui('Unsaved edits will be discarded.', 'Nespremljene izmjene bit će odbačene.'),
@@ -17585,14 +17683,14 @@ function requestDraftDiscard(action) {
 }
 
 function requestNavigationGuard(action) {
-    if (!hasDraftLine() && !projectDirty) {
+    if (!hasDraftLine() && !hasUnsavedWork()) {
         action();
         return;
     }
 
     closeSharePopup();
 
-    if (projectDirty) {
+    if (hasUnsavedWork()) {
         openDiscardDraftModal(action, {
             title: ui('Leave without saving?', 'Napustiti bez spremanja?'),
             message: ui('The project has unsaved changes. If you continue, they will be lost.', 'Projekt ima nespremljene izmjene. Ako nastavite, izmjene će biti izgubljene.'),
@@ -17898,6 +17996,7 @@ modalConfirm.onclick = async () => {
     // The project stays unsaved until the server answers, so leaving still asks.
     // What was edited or opened meanwhile decides what the answer applies to.
     const savedRevision = projectRevision;
+    const budgetDay = window.cityFinance?.getState().simDaysElapsed ?? 0;
     const savedGeneration = projectGeneration;
     const savedObjectCosts = PRICING_API.getObjectCosts(currentObjectCostScope());
     const wasDraft = !savedProjectId;
@@ -17933,6 +18032,7 @@ modalConfirm.onclick = async () => {
         }
         if (wasDraft) PRICING_API.clearObjectCosts(PRICING_API.objectCostScope(null));
         projectDirty = projectRevision !== savedRevision;
+        savedBudgetDay = budgetDay;
         if (loadedParentId) {
             showAncestorLink(loadedParentId, loadedParentAuthorName);
         }
@@ -17993,7 +18093,7 @@ modalConfirm.onclick = async () => {
         updateShareActionAvailability();
         closeSharePopup();
         saveDisabledUntil = Date.now() + 10000;
-        setTimeout(() => { saveBtn.disabled = !projectDirty; }, 10000);
+        setTimeout(() => { saveBtn.disabled = !hasUnsavedWork(); }, 10000);
     } catch (err) {
         console.error(err);
         if (savedGeneration !== projectGeneration) {
@@ -18595,11 +18695,14 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
                 buildLedger.setPaid(project.tracks.find(track => track.id === id), paid?.tracks?.[index] ?? 0);
             });
             project.stations.forEach((station, index) => buildLedger.setPaid(station, paid?.stations?.[index] ?? 0));
+            project.transferLinks.forEach((link, index) => buildLedger.setPaid(link, paid?.transferLinks?.[index] ?? 0));
+            project.lines.forEach((line, index) => buildLedger.setPaid(lineFleet(line), paid?.trains?.[index] ?? 0));
             // The saved cash already has the building taken off. Counting it from
             // the objects keeps a budget saved without their payments from
             // getting that money back.
-            const buildSpendEur = buildLedger.settle([...project.tracks, ...project.stations], { charge: false });
+            const buildSpendEur = buildLedger.settle(getBudgetObjects(), { charge: false });
             window.cityFinance.loadSnapshot(data.finance && { ...data.finance, buildSpendEur }, { keepSimulationActive: true });
+            savedBudgetDay = window.cityFinance.getState().simDaysElapsed;
             syncFinanceParcelOverlays();
             window.refreshFundPanel?.();
         }
@@ -18901,6 +19004,9 @@ updateShareActionAvailability();
 // ─── Passenger Demand Simulation ───────────────────────────────────────────
 // Demand clock derives time from the shared simClock.
 const DEMAND_ACCUMULATION_INTERVAL_MS = 500; // accumulate passengers every 500ms
+// A hidden tab draws no frames, so its first one back spans the whole absence.
+// Nobody watched that time pass: neither riders nor the budget are given it.
+const MAX_ACCUMULATION_STEP_S = 2;
 const demandClockDisplay = document.getElementById('timeClockDisplay');
 const revenueDisplay = document.getElementById('revenueDisplay');
 const revenueHud = document.getElementById('revenueHud');
@@ -19339,7 +19445,7 @@ function updateDemandClock(timestamp) {
 
     // Accumulate passengers at a lower frequency than rendering
     if (timestamp - lastAccumulationTimestamp >= DEMAND_ACCUMULATION_INTERVAL_MS) {
-        const accDelta = (timestamp - lastAccumulationTimestamp) / 1000;
+        const accDelta = Math.min((timestamp - lastAccumulationTimestamp) / 1000, MAX_ACCUMULATION_STEP_S);
         lastAccumulationTimestamp = timestamp;
         const speedMult = window.simClock ? window.simClock.getSpeedMultiplier() : 0;
         if (window.cityFinance && speedMult > 0) {
@@ -19351,6 +19457,8 @@ function updateDemandClock(timestamp) {
                 annualFareEur: getNetworkAnnualFareEur(),
                 annualOperatingCostEur: getNetworkAnnualOperatingCostEur(),
             });
+            if (saveBtn.disabled && Date.now() >= saveDisabledUntil && saveModal.classList.contains('hidden')
+                && !modalConfirm.disabled && hasUnsavedWork()) saveBtn.disabled = false;
             if (res?.completedExpropriations?.length) {
                 syncFinanceParcelOverlays();
                 if (selectedObject?.type === 'parcelValuation') {

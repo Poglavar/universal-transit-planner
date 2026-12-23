@@ -33,6 +33,12 @@
         depotPerYear: Object.freeze({ g1000: 250_000, g1435: 400_000, monorail: 250_000 }),
     });
 
+    // What one new train costs, by the capacity the planner gives it (200, 400 and
+    // 250 places). Trams: ZET's December 2026 order, 20 for EUR 69.8M. Railway: a
+    // round figure above the EUR 5.3M paid per electric unit in 2020. Monorail: an
+    // assumption between the two.
+    const VEHICLE_PRICE_EUR = Object.freeze({ g1000: 3_500_000, g1435: 6_000_000, monorail: 4_500_000 });
+
     function normalizeGaugeKey(gauge) {
         if (gauge === 'g1435' || gauge === 'monorail' || gauge === 'g1000') return gauge;
         return 'g1000';
@@ -85,6 +91,7 @@
             operatingCostsEur: 0,
             cityTransfersEur: INITIAL_BUDGET_EUR,
             landSalesEur: 0,
+            borrowedEur: 0,
             debtServicePaidEur: 0,
             buildSpendEur: 0,
             expropriationSpendEur: 0,
@@ -115,6 +122,10 @@
             const value = finite(raw[key], initial);
             state[key] = key === 'cashEur' ? value : Math.max(0, value);
         }
+        // Budgets saved before loans were totalled: what the other sums leave unexplained.
+        if (raw.borrowedEur === undefined && (records(raw.loans).length || state.debtServicePaidEur > 0)) {
+            state.borrowedEur = Math.max(0, state.cashEur - explainedCashEur(state));
+        }
         state.loans = records(raw.loans).map((loan, index) => ({
             id: index + 1,
             principalEur: positive(loan.principalEur),
@@ -142,6 +153,12 @@
         state.nextLoanId = state.loans.length + 1;
         state.nextExpropriationId = state.expropriations.length + 1;
         return state;
+    }
+
+    // The balance is these sums together; the Fund panel lists each of them.
+    function explainedCashEur(state) {
+        return state.cityTransfersEur + state.simEarningsEur + state.landSalesEur + state.borrowedEur
+            - state.operatingCostsEur - state.debtServicePaidEur - state.expropriationSpendEur - state.buildSpendEur;
     }
 
     const MAX_SAVED_RECORDS = 2000;
@@ -183,7 +200,8 @@
         ));
     }
 
-    // What the budget has paid for each route and station on the map. An object
+    // What the budget has paid for each object on the map (route, station, transfer,
+    // the trains of a line). An object
     // keeps the part of its price that was free (built with infinite money, or
     // already there when the project was opened), so whatever changes its price
     // later (a tunnel, an undo, a removal) moves only money the budget really paid.
@@ -228,7 +246,12 @@
             }
         }
 
-        return { settle, setPaid, split, paidFor: object => entryOf(object).paidEur };
+        // An object taken off the map and made again as a new one is still the same purchase.
+        function carry(from, to) {
+            entries.set(to, { ...entryOf(from) });
+        }
+
+        return { settle, setPaid, split, carry, paidFor: object => entryOf(object).paidEur };
     }
 
     function cloneState(state) {
@@ -442,6 +465,7 @@
             };
             state.loans.push(loan);
             state.cashEur += amount;
+            state.borrowedEur += amount;
             emit();
             return { ok: true, loan };
         }
@@ -584,6 +608,7 @@
         DAYS_PER_YEAR,
         EXPROPRIATION_DAYS,
         ANNUAL_OPERATING_COSTS,
+        VEHICLE_PRICE_EUR,
         annualAnnuityPayment,
         computeAnnualOperatingCostEur,
         createInitialState,

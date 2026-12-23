@@ -142,6 +142,60 @@ test('undoing a route returns its money, and a route too dear stays on the map a
   await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(1);
 });
 
+test('an edit the budget cannot pay for is undone, and a reset leaves what is built paid for', async ({ page }) => {
+  await openPlanner(page);
+  await limitBudget(page, 900e6);
+  await drawRoute(page);
+  await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
+  const built = await money(page);
+
+  await limitBudget(page, 1000);
+  // Dragging the last node far away makes the route much longer; the drop is what counts.
+  const lengths = await page.evaluate(async () => {
+    const track = project.tracks[0];
+    const before = track.lengthKm;
+    const snapshot = captureRouteEditTrackSnapshot(track);
+    const end = track.latlngs.length - 1;
+    track.latlngs[end] = [track.latlngs[end][0], track.latlngs[end][1] + 0.05];
+    afterTrackGeometryChange(track);
+    pushRouteEditUndoSnapshot(snapshot, 'test', 'test');
+    const edited = track.lengthKm;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return { before, edited, after: track.lengthKm };
+  });
+  expect(lengths.edited).toBeGreaterThan(lengths.before + 1);
+  expect(lengths.after).toBeCloseTo(lengths.before, 6);
+  await expect(page.locator('.toast-error', { hasText: 'Izmjena je poništena' })).toBeVisible();
+
+  // The route is charged in full again by a fresh budget object, then the reset forgives it.
+  await limitBudget(page, 900e6);
+  await page.evaluate(() => { buildLedger.setPaid(project.tracks[0], project.tracks[0].cost); updateProjectSummary(); setSidebarOpen(true); setSidebarMode('fund'); });
+  expect((await money(page)).buildSpendEur).toBeGreaterThan(built.buildSpendEur / 2);
+  await page.locator('[data-fund-action="reset-budget"]').click();
+  await page.locator('#confirmModalOk').click();
+  await page.evaluate(() => updateProjectSummary());
+  const reset = await money(page);
+  expect(reset.buildSpendEur).toBe(0);
+  expect(Math.abs(reset.cashEur - 20e6)).toBeLessThan(3e6);
+});
+
+test('passing time can be saved, but a hidden tab does not skip years', async ({ page }) => {
+  await openPlanner(page);
+  await limitBudget(page, 900e6);
+  await drawRoute(page);
+  const days = () => page.evaluate(() => cityFinance.getState().simDaysElapsed);
+  const before = await days();
+  await page.evaluate(() => { lastAccumulationTimestamp -= 600000; });
+  await page.waitForTimeout(1200);
+  expect(await days() - before).toBeLessThan(20);
+
+  await page.evaluate(() => { projectDirty = false; savedBudgetDay = cityFinance.getState().simDaysElapsed; saveBtn.disabled = true; });
+  expect(await page.evaluate(() => hasUnsavedWork())).toBe(false);
+  await page.evaluate(() => cityFinance.advanceSimDays(40));
+  await expect(page.locator('#saveProject')).toBeEnabled();
+  expect(await page.evaluate(() => [hasUnsavedWork(), projectDirty])).toEqual([true, false]);
+});
+
 test('a saved project opens with everything it was saved with', async ({ page }) => {
   await openPlanner(page);
   await limitBudget(page, 900e6);

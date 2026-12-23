@@ -963,6 +963,10 @@
     align-items: baseline;
     gap: 8px;
 }
+#controls .b-fund-row.is-total {
+    border-top: 1px solid var(--b-line);
+    padding-top: 5px;
+}
 #controls .b-fund-row span:first-child {
     color: var(--b-gray);
 }

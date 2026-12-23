@@ -263,3 +263,32 @@ test('operating costs accrue for newly built infrastructure/vehicles and seriali
     assert.equal(restored.isParcelSold(777), true);
     assert.equal(Math.round(restored.getState().operatingCostsEur), annualOp);
 });
+
+test('the listed sums add up to the balance, also for a budget saved before loans were totalled', () => {
+    const sums = s => s.cityTransfersEur + s.simEarningsEur + s.landSalesEur + s.borrowedEur
+        - s.operatingCostsEur - s.debtServicePaidEur - s.expropriationSpendEur - s.buildSpendEur;
+    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
+    ctrl.takeLoan(50e6);
+    ctrl.startExpropriation({ parcel_id: 1, market_value_eur: 5e6 });
+    ctrl.setBuildSpend(12e6);
+    ctrl.advanceOneYear({ annualFareEur: 3e6, annualOperatingCostEur: 1.5e6 });
+    ctrl.repayLoan(10e6);
+    assert.equal(ctrl.getState().borrowedEur, 50e6);
+    assert.ok(Math.abs(sums(ctrl.getState()) - ctrl.getState().cashEur) < 1);
+
+    const { borrowedEur, ...older } = ctrl.serialize();
+    const reopened = finance.createController(older).getState();
+    assert.ok(Math.abs(reopened.borrowedEur - borrowedEur) < 1);
+});
+
+test('an object made again keeps what was paid for it, and trains have a price', () => {
+    const { ledger, built, cash, settle } = site();
+    const free = { cost: 20e6 };
+    ledger.setPaid(free, 0);
+    built.push(free); settle();
+    const again = { cost: 20e6 };
+    ledger.carry(free, again);
+    built.splice(0, 1, again); settle();
+    assert.equal(cash(), 200);
+    for (const gauge of ['g1000', 'g1435', 'monorail']) assert.ok(finance.VEHICLE_PRICE_EUR[gauge] > 1e6);
+});

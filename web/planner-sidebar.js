@@ -479,15 +479,22 @@
         <div class="b-fund-rows">
           <div class="b-fund-row"><span>${ui('Fare earnings', 'Prihod od karata')}</span><strong data-fund-field="fare">+0 EUR</strong></div>
           <div class="b-fund-row"><span>${ui('Operating costs', 'Operativni troškovi')}</span><strong data-fund-field="opCost">0 EUR</strong></div>
-          <div class="b-fund-row" data-fund-row="opRate" hidden><span>${ui('Operating rate / yr', 'Operativni trošak / god.')}</span><strong data-fund-field="opRate">—</strong></div>
           <div class="b-fund-row"><span>${ui('City budget transfers (20M/yr)', 'Gradski prijenosi (20 mil./god.)')}</span><strong data-fund-field="transfers">+0 EUR</strong></div>
           <div class="b-fund-row"><span>${ui('City land sales', 'Prodaja gradskog zemljišta')}</span><strong data-fund-field="landSales">+0 EUR</strong></div>
-          <div class="b-fund-row"><span>${ui('Municipal debt', 'Krediti (glavnica)')}</span><strong data-fund-field="debt">0 EUR</strong></div>
-          <div class="b-fund-row" data-fund-row="debtService" hidden><span>${ui('Debt service / yr', 'Otplata kredita / god.')}</span><strong data-fund-field="debtService">—</strong></div>
-          <div class="b-fund-row" data-fund-row="buildSpend" hidden><span>${ui('Construction spend', 'Potrošeno na gradnju')}</span><strong data-fund-field="buildSpend">—</strong></div>
+          <div class="b-fund-row" data-fund-row="borrowed" hidden><span>${ui('Loans taken', 'Podignuti krediti')}</span><strong data-fund-field="borrowed">—</strong></div>
+          <div class="b-fund-row" data-fund-row="debtPaid" hidden><span>${ui('Loan payments', 'Otplata kredita')}</span><strong data-fund-field="debtPaid">—</strong></div>
+          <div class="b-fund-row" data-fund-row="expropSpend" hidden><span>${ui('Expropriations', 'Izvlaštenja')}</span><strong data-fund-field="expropSpend">—</strong></div>
+          <div class="b-fund-row" data-fund-row="buildSpend" hidden><span>${ui('Construction and trains', 'Gradnja i vlakovi')}</span><strong data-fund-field="buildSpend">—</strong></div>
+        </div>
+        <h4 class="b-settings-title">${ui('Per year, as built now', 'Godišnje, prema sadašnjoj mreži')}</h4>
+        <div class="b-fund-rows">
+          <div class="b-fund-row"><span>${ui('Fares', 'Karte')}</span><strong data-fund-field="fareRate">—</strong></div>
+          <div class="b-fund-row"><span>${ui('Operating costs', 'Operativni troškovi')}</span><strong data-fund-field="opRate">—</strong></div>
+          <div class="b-fund-row is-total"><span>${ui('Lines earn', 'Linije zarađuju')}</span><strong data-fund-field="lineResult">—</strong></div>
+          <div class="b-fund-row" data-fund-row="debtService" hidden><span>${ui('Loan payments', 'Otplata kredita')}</span><strong data-fund-field="debtService">—</strong></div>
         </div>
         <button type="button" class="b-fund-btn is-primary" data-fund-action="advance-year">${ui('+1 fiscal year (+€20M transfer)', '+1 godina (+20 mil. EUR prijenos)')}</button>
-        <p class="b-fund-scope-note">${ui('Applies to newly built lines and vehicles only. The existing public transit operator’s budget is separate.', 'Odnosi se samo na novoizgrađene pruge i vozila. Proračun postojećeg javnog prijevoznika je odvojen.')}</p>
+        <p class="b-fund-scope-note">${ui('Applies to newly built lines and trains only; a train costs €3.5M (tram), €6M (railway) or €4.5M (monorail). The existing public transit operator’s budget is separate.', 'Odnosi se samo na novoizgrađene pruge i vozila; vozilo stoji 3,5 mil. € (tramvaj), 6 mil. € (željeznica) ili 4,5 mil. € (monorail). Proračun postojećeg javnog prijevoznika je odvojen.')}</p>
       </section>
 
       <section class="b-fund-card">
@@ -528,15 +535,13 @@
     date: fundPanel.querySelector('[data-fund-field="date"]'),
     fare: fundPanel.querySelector('[data-fund-field="fare"]'),
     opCost: fundPanel.querySelector('[data-fund-field="opCost"]'),
-    opRateRow: fundPanel.querySelector('[data-fund-row="opRate"]'),
+    fareRate: fundPanel.querySelector('[data-fund-field="fareRate"]'),
     opRate: fundPanel.querySelector('[data-fund-field="opRate"]'),
     transfers: fundPanel.querySelector('[data-fund-field="transfers"]'),
     landSales: fundPanel.querySelector('[data-fund-field="landSales"]'),
-    debt: fundPanel.querySelector('[data-fund-field="debt"]'),
+    lineResult: fundPanel.querySelector('[data-fund-field="lineResult"]'),
     debtServiceRow: fundPanel.querySelector('[data-fund-row="debtService"]'),
     debtService: fundPanel.querySelector('[data-fund-field="debtService"]'),
-    buildSpendRow: fundPanel.querySelector('[data-fund-row="buildSpend"]'),
-    buildSpend: fundPanel.querySelector('[data-fund-field="buildSpend"]'),
     borrowRoom: fundPanel.querySelector('[data-fund-field="borrowRoom"]'),
     loanBtns: [...fundPanel.querySelectorAll('[data-fund-loan]')],
     repayBtn: fundPanel.querySelector('[data-fund-action="repay-loan"]'),
@@ -593,15 +598,23 @@
     text(fundEls.date, ui(`Year ${st.currentYear} · Day ${st.dayOfYear}`, `Godina ${st.currentYear}. · dan ${st.dayOfYear}.`));
     text(fundEls.fare, `+${fmt(st.simEarningsEur)}`);
     text(fundEls.opCost, st.operatingCostsEur >= 1 ? `−${fmt(st.operatingCostsEur)}` : fmt(0));
-    fundEls.opRateRow.hidden = !(annualOpCost > 0);
-    if (annualOpCost > 0) text(fundEls.opRate, `−${fmt(annualOpCost)}`);
+    const annualFare = window.getNetworkAnnualFareEur?.() ?? 0;
+    const signed = eur => (Math.round(eur) === 0 ? fmt(0) : `${eur < 0 ? '−' : '+'}${fmt(Math.abs(eur))}`);
+    text(fundEls.fareRate, signed(annualFare));
+    text(fundEls.opRate, signed(-annualOpCost));
+    text(fundEls.lineResult, signed(annualFare - annualOpCost));
     text(fundEls.transfers, `+${fmt(st.cityTransfersEur)}`);
     text(fundEls.landSales, `+${fmt(st.landSalesEur)}`);
-    text(fundEls.debt, fmt(st.totalDebtEur));
     fundEls.debtServiceRow.hidden = !(st.annualDebtServiceEur > 0);
     if (st.annualDebtServiceEur > 0) text(fundEls.debtService, `−${fmt(st.annualDebtServiceEur)}`);
-    fundEls.buildSpendRow.hidden = !(st.buildSpendEur > 0);
-    if (st.buildSpendEur > 0) text(fundEls.buildSpend, `−${fmt(st.buildSpendEur)}`);
+    // With the rows above, these add up to the balance.
+    for (const [name, eur] of [
+      ['borrowed', st.borrowedEur], ['debtPaid', -st.debtServicePaidEur],
+      ['expropSpend', -st.expropriationSpendEur], ['buildSpend', -st.buildSpendEur],
+    ]) {
+      fundPanel.querySelector(`[data-fund-row="${name}"]`).hidden = !eur;
+      text(fundPanel.querySelector(`[data-fund-field="${name}"]`), signed(eur));
+    }
 
     for (const btn of fundEls.bodyButtons) {
       btn.disabled = infinite;
@@ -614,7 +627,7 @@
       fundEls.repayBtn.disabled = st.cashEur < 1;
     }
     fundEls.repayBtn.hidden = !(st.totalDebtEur > 0);
-    text(fundEls.borrowRoom, ui(`Borrowing room: ${fmt(st.remainingBorrowCapacityEur)}`, `Preostali kreditni prostor: ${fmt(st.remainingBorrowCapacityEur)}`));
+    text(fundEls.borrowRoom, ui(`Owed: ${fmt(st.totalDebtEur)} · Borrowing room: ${fmt(st.remainingBorrowCapacityEur)}`, `Dug: ${fmt(st.totalDebtEur)} · Preostali kreditni prostor: ${fmt(st.remainingBorrowCapacityEur)}`));
     text(fundEls.publicLandBtn, publicLandChecked ? ui('Hide public land layer', 'Sakrij javno zemljište') : ui('Show public land layer', 'Prikaži javno zemljište'));
 
     const soldHtml = st.soldParcels.length > 0
@@ -714,11 +727,7 @@
     } else if (action === 'open-objects') {
       openSidebarStructures();
     } else if (action === 'reset-budget') {
-      window.cityFinance?.reset();
-      if (typeof markProjectDirty === 'function') markProjectDirty();
-      window.syncFinanceParcelOverlays?.();
-      setStatusMessage(ui('Tracked transport build budget reset to €20M.', 'Proračun za tračnički promet vraćen je na 20 mil. EUR.'));
-      renderFundPanel();
+      void window.resetBuildBudget?.();
     }
   });
 
