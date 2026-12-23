@@ -29,5 +29,17 @@
         });
     }
 
-    root.UgtLink = Object.freeze({ openProposal });
+    function parcelUrl(baseUrl, parcel) {
+        if (!baseUrl || !parcel) return '';
+        const url = new URL(baseUrl);
+        if (typeof parcel.parcel_key === 'string' && parcel.parcel_key.trim()) {
+            url.searchParams.set('parcel', parcel.parcel_key.trim());
+        }
+        if (Array.isArray(parcel.latlng) && Number.isFinite(Number(parcel.latlng[0])) && Number.isFinite(Number(parcel.latlng[1]))) {
+            url.searchParams.set('at', [Number(parcel.latlng[0]).toFixed(6), Number(parcel.latlng[1]).toFixed(6), 17].join(','));
+        }
+        return url.href;
+    }
+
+    root.UgtLink = Object.freeze({ openProposal, parcelUrl });
 })(globalThis);

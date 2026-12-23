@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import '../web/ugt-link.js';
 
-const { openProposal } = globalThis.UgtLink;
+const { openProposal, parcelUrl } = globalThis.UgtLink;
 const origin = 'https://map.test';
 const file = new File(['unsaved proposal'], 'transit-project.json');
 
@@ -55,4 +55,16 @@ test('blocked popups and tabs that never connect leave no listener holding the p
     browser.tab = null;
     assert.equal(await open(), 'ugtBlocked');
     assert.equal(browser.message, undefined);
+});
+
+test('parcelUrl links directly to the selected parcel id and map center in UGT', () => {
+    const href = parcelUrl(origin + '/?city=demo', {
+        parcel_key: 'HR-335258-4341/2',
+        latlng: [45.801234, 15.978901],
+    });
+    const parsed = new URL(href);
+    assert.equal(parsed.searchParams.get('city'), 'demo');
+    assert.equal(parsed.searchParams.get('parcel'), 'HR-335258-4341/2');
+    assert.equal(parsed.searchParams.get('at'), '45.801234,15.978901,17');
+    assert.equal(parcelUrl('', { parcel_key: 'HR-1-1' }), '');
 });

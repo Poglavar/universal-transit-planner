@@ -21,6 +21,7 @@
     doseg:'M12 21a9 9 0 1 1 9-9 9 9 0 0 1-9 9ZM12 17a5 5 0 1 1 5-5 5 5 0 0 1-5 5ZM12 11v2m-1-1h2',
     minus:'M5 12h14', plus:'M5 12h14M12 5v14',
     train:'M6 17h12a2 2 0 0 0 2-2V6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2ZM4 10h16M8 14h.1M16 14h.1M8 17l-3 4m11-4 3 4M12 3v7',
+    symbols:'M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
     down:'m6 9 6 6 6-6',
     gear:'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M10.68 5.23L10.85 2.67L13.15 2.67L13.32 5.23L15.86 6.28L17.79 4.59L19.41 6.21L17.72 8.14L18.77 10.68L21.33 10.85L21.33 13.15L18.77 13.32L17.72 15.86L19.41 17.79L17.79 19.41L15.86 17.72L13.32 18.77L13.15 21.33L10.85 21.33L10.68 18.77L8.14 17.72L6.21 19.41L4.59 17.79L6.28 15.86L5.23 13.32L2.67 13.15L2.67 10.85L5.23 10.68L6.28 8.14L4.59 6.21L6.21 4.59L8.14 6.28Z',
   };
@@ -121,6 +122,7 @@
   }
   const reach=group('doseg',ui('Catchment','Doseg'));
   const layers=group('layers',ui('Map layers','Slojevi karte'));
+  const symbols=group('symbols',ui('Map symbols','Oznake na karti'));
   const simulation=group('simulation',ui('Simulation','Simulacija'),!mobileSidebarMedia.matches);
   const simSummaryIcon = groups.simulation.details.querySelector('summary .b-icon');
   const simToggle = make('button', 'b-icon b-sim-toggle', icon(svg.pause));
@@ -155,6 +157,83 @@
   const terrain= q('.compact-toggle-row');
   const viewer=id('openReliefViewer');
   layers.append(networks,tramLabel,railLabel,make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
+
+  // "Map symbols" (Oznake na karti): track legend (moved from lower-left map corner),
+  // station icon size picker, and 3 selectable vehicle styles.
+  const mapEl = id('map');
+  const STATION_SIZE_KEY = 'utp-station-icon-size-v1';
+  const VEHICLE_STYLE_KEY = 'utp-vehicle-style-v1';
+  const VALID_STATION_SIZES = ['sm', 'md', 'lg'];
+  const VALID_VEHICLE_STYLES = ['classic', 'articulated', 'sleek'];
+
+  let stationIconSize = 'md';
+  let vehicleStyle = 'classic';
+  try {
+    const savedSize = localStorage.getItem(STATION_SIZE_KEY);
+    if (VALID_STATION_SIZES.includes(savedSize)) stationIconSize = savedSize;
+    const savedVehicle = localStorage.getItem(VEHICLE_STYLE_KEY);
+    if (VALID_VEHICLE_STYLES.includes(savedVehicle)) vehicleStyle = savedVehicle;
+  } catch { /* defaults apply */ }
+
+  const trackLegendEl = id('trackLevelLegend');
+  if (trackLegendEl) {
+    trackLegendEl.classList.add('is-sidebar-legend');
+    const legendToggle = trackLegendEl.querySelector('.track-level-legend-toggle');
+    if (legendToggle) legendToggle.hidden = true;
+    const legendKey = id('trackLevelKey');
+    if (legendKey) legendKey.hidden = false;
+    symbols.append(trackLegendEl);
+  }
+
+  const stationSizeBlock = make('div', 'b-symbols-block');
+  stationSizeBlock.innerHTML = `<span class="b-symbols-label">${ui('Station icon size', 'Veličina oznaka stanica')}</span>
+    <div class="b-symbols-segmented" role="group" aria-label="${ui('Station icon size', 'Veličina oznaka stanica')}">
+      <button type="button" data-station-size="sm">${ui('Small', 'Malo')}</button>
+      <button type="button" data-station-size="md">${ui('Medium', 'Srednje')}</button>
+      <button type="button" data-station-size="lg">${ui('Large', 'Veliko')}</button>
+    </div>`;
+
+  const vehicleStyleBlock = make('div', 'b-symbols-block');
+  vehicleStyleBlock.innerHTML = `<span class="b-symbols-label">${ui('Vehicle style', 'Tip vozila')}</span>
+    <div class="b-symbols-segmented b-vehicle-segmented" role="group" aria-label="${ui('Vehicle style', 'Tip vozila')}">
+      <button type="button" data-vehicle-style="classic"><span class="b-car-preview is-classic" aria-hidden="true"></span><span>${ui('Classic', 'Klasični')}</span></button>
+      <button type="button" data-vehicle-style="articulated"><span class="b-car-preview is-articulated" aria-hidden="true"></span><span>${ui('Articulated', 'Zglobni')}</span></button>
+      <button type="button" data-vehicle-style="sleek"><span class="b-car-preview is-sleek" aria-hidden="true"></span><span>${ui('Express', 'Brzi')}</span></button>
+    </div>`;
+
+  function applyMapSymbolPrefs() {
+    if (mapEl) {
+      mapEl.dataset.stationSize = stationIconSize;
+      mapEl.dataset.vehicleStyle = vehicleStyle;
+    }
+    for (const btn of stationSizeBlock.querySelectorAll('[data-station-size]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.stationSize === stationIconSize));
+    }
+    for (const btn of vehicleStyleBlock.querySelectorAll('[data-vehicle-style]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.vehicleStyle === vehicleStyle));
+    }
+  }
+
+  stationSizeBlock.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-station-size]');
+    if (!btn || !VALID_STATION_SIZES.includes(btn.dataset.stationSize)) return;
+    stationIconSize = btn.dataset.stationSize;
+    try { localStorage.setItem(STATION_SIZE_KEY, stationIconSize); } catch { /* session only */ }
+    applyMapSymbolPrefs();
+    sync();
+  });
+
+  vehicleStyleBlock.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-vehicle-style]');
+    if (!btn || !VALID_VEHICLE_STYLES.includes(btn.dataset.vehicleStyle)) return;
+    vehicleStyle = btn.dataset.vehicleStyle;
+    try { localStorage.setItem(VEHICLE_STYLE_KEY, vehicleStyle); } catch { /* session only */ }
+    applyMapSymbolPrefs();
+    sync();
+  });
+
+  symbols.append(make('div', 'b-rule'), stationSizeBlock, vehicleStyleBlock);
+  applyMapSymbolPrefs();
   const time = row('toggleTimeFlow');
   const timeInput = id('toggleTimeFlow');
   const timeLabelText = time.querySelector('.compact-toggle-label');
@@ -206,7 +285,8 @@
   new ResizeObserver(()=>{
     if (mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) syncViewportChrome();
   }).observe(id('elevationDock'));
-  files.append(viewer,ugt,chain,objects);
+  files.prepend(viewer, ugt);
+  files.append(chain, objects);
   actionGrid.append(files);
   settingsHead.append(actionGrid);
 
@@ -774,6 +854,14 @@
       on('toggleDemandLabels') && ui('Demand labels','Brojke na karti')
     ].filter(Boolean);
     text(groups.layers.sub,(activeLayers.length>2 ? join(activeLayers.slice(0,2))+' +'+(activeLayers.length-2) : join(activeLayers)) || ui('No active layers','Bez aktivnih slojeva'));
+    const sizeLabels = { sm: ui('Small', 'Malo'), md: ui('Medium', 'Srednje'), lg: ui('Large', 'Veliko') };
+    const vehicleLabels = { classic: ui('Classic', 'Klasični'), articulated: ui('Articulated', 'Zglobni'), sleek: ui('Express', 'Brzi') };
+    const legendModeGrade = trackLegendEl?.querySelector('[data-mode="grade"]')?.getAttribute('aria-pressed') === 'true';
+    text(groups.symbols.sub, join([
+      legendModeGrade ? ui('Grade', 'Nagib') : ui('Structure', 'Građevine'),
+      sizeLabels[stationIconSize],
+      vehicleLabels[vehicleStyle],
+    ]));
     const multiplier=parseInt(id('simSpeedLabel').textContent,10);
     const flow=on('toggleTimeFlow');
     window.cityFinance?.setSimulationActive(flow);
@@ -823,7 +911,7 @@
   window.__mapLayersHydrated = true;
   root.addEventListener('change',()=>queueMicrotask(sync));
   const observer = new MutationObserver(sync);
-  for(const node of [list, id('simSpeedLabel'), grid,label, id('toggleReferenceRailProjectsText'),id('toggleTramStopsText'),id('toggleRailStationsText'),id('toggleTerrainMapText'),heat,id('loading')]){
+  for(const node of [list, id('simSpeedLabel'), grid,label, id('toggleReferenceRailProjectsText'),id('toggleTramStopsText'),id('toggleRailStationsText'),id('toggleTerrainMapText'),heat,id('loading'),trackLegendEl].filter(Boolean)){
     observer.observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['class','disabled']});
   }
   new MutationObserver(()=>{

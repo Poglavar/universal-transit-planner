@@ -1226,7 +1226,18 @@ body.sidebar-open .map-action-toolbar {
 .rail-connection-choices { display: grid; gap: 10px; margin-top: 16px; }
 .rail-connection-choices button { width: 100%; }
 .catchment-origin-marker { width: 18px; height: 18px; background: #16a34a; border: 3px solid white; border-radius: 50%; box-shadow: 0 0 8px rgba(0,0,0,0.35); }
-.station-marker { width: 16px; height: 16px; border: 3px solid white; box-shadow: 0 0 6px rgba(0,0,0,0.5); }
+.station-marker {
+    width: var(--station-icon-px, 16px) !important;
+    height: var(--station-icon-px, 16px) !important;
+    margin-left: calc(var(--station-icon-px, 16px) / -2) !important;
+    margin-top: calc(var(--station-icon-px, 16px) / -2) !important;
+    border: var(--station-icon-border, 3px) solid white;
+    box-shadow: 0 0 6px rgba(0,0,0,0.5);
+    transition: width 0.14s ease, height 0.14s ease, margin 0.14s ease;
+}
+#map[data-station-size="sm"] { --station-icon-px: 12px; --station-icon-border: 2px; }
+#map[data-station-size="md"] { --station-icon-px: 16px; --station-icon-border: 3px; }
+#map[data-station-size="lg"] { --station-icon-px: 24px; --station-icon-border: 3.5px; }
 .station-marker-linked::after { content: ''; position: absolute; width: 6px; height: 6px; background: #f59f00; border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .station-marker-near-transfer { box-shadow: 0 0 0 4px rgba(245, 159, 0, 0.55), 0 0 6px rgba(0,0,0,0.5) !important; }
 /* Dropping here will be refused — shown DURING the drag so the snap-back is the
@@ -1425,6 +1436,62 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     height: 7px;
     margin-top: -4px;
     border-radius: 5px;
+}
+/* Vehicle style 2: Articulated (2-section tram/train with central bellows joint and twin headlights) */
+#map[data-vehicle-style="articulated"] .train-marker-icon {
+    width: 26px;
+    margin-left: -13px;
+    border-radius: 3px;
+    background: linear-gradient(
+        to right,
+        var(--train-color, #334155) 0 43%,
+        rgba(15, 23, 42, 0.85) 43% 57%,
+        var(--train-color, #334155) 57% 100%
+    );
+}
+#map[data-vehicle-style="articulated"] .train-marker-icon::before {
+    content: '';
+    position: absolute;
+    left: 3px;
+    right: 6px;
+    top: 50%;
+    height: 2px;
+    margin-top: -1px;
+    background: rgba(255, 255, 255, 0.35);
+    border-radius: 1px;
+}
+#map[data-vehicle-style="articulated"] .train-marker-icon::after {
+    top: 1px;
+    right: 1px;
+    width: 2.5px;
+    height: calc(100% - 2px);
+    border-radius: 1px;
+    background: linear-gradient(to bottom, #fef08a 0 36%, transparent 36% 64%, #fef08a 64% 100%);
+}
+/* Vehicle style 3: Express / Sleek (aerodynamic rounded nose, panoramic dark cab, roof stripe) */
+#map[data-vehicle-style="sleek"] .train-marker-icon {
+    width: 22px;
+    margin-left: -11px;
+    border-radius: 3px 9px 9px 3px;
+}
+#map[data-vehicle-style="sleek"] .train-marker-icon::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    right: 8px;
+    top: 50%;
+    height: 2px;
+    margin-top: -1px;
+    background: rgba(255, 255, 255, 0.72);
+    border-radius: 999px;
+}
+#map[data-vehicle-style="sleek"] .train-marker-icon::after {
+    top: 1px;
+    right: 2px;
+    width: 5px;
+    height: calc(100% - 2px);
+    border-radius: 1px 5px 5px 1px;
+    background: rgba(15, 23, 42, 0.82);
 }
 .train-stop-indicator {
     position: absolute;
@@ -3097,8 +3164,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .sim-panel .sky-strip .time-clock-display { font-size: 1rem; }
     .sim-clock-btn { width: 44px; height: 44px; border-radius: 6px; font-size: 18px; min-width: 44px; }
     /* A phone's menu and the structures sheet cover the map controls. */
-    body.sidebar-open .track-level-legend,
-    body.objects-panel-open .track-level-legend { display: none; }
+    body.objects-panel-open .track-level-legend:not(.is-sidebar-legend) { display: none; }
     /* Touch targets */
     .walk-time-option { padding: 8px 4px; margin: -8px -4px; }
     .walk-time-option input { width: 22px; height: 22px; }

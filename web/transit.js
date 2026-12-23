@@ -4582,26 +4582,19 @@ function setGradeViewFlipped(flipped) {
 }
 
 function addTrackLevelLegend() {
-    const legend = L.control({ position: 'bottomleft' });
-    legend.onAdd = () => {
-        const container = trackLevelLegend;
-        setTrackLegendExpanded(true);
-        renderTrackLevelLegend();
-        container.addEventListener('click', (event) => {
-            const toggle = event.target.closest('.track-level-legend-toggle');
-            if (toggle) {
-                setTrackLegendExpanded(toggle.getAttribute('aria-expanded') !== 'true');
-                return;
-            }
-            const modeButton = event.target.closest('[data-mode]');
-            if (modeButton) { setTrackDisplayMode(modeButton.dataset.mode); return; }
-            if (event.target.closest('[data-flip]')) setGradeViewFlipped(!gradeViewFlipped);
-        });
-        L.DomEvent.disableClickPropagation(container);
-        L.DomEvent.disableScrollPropagation(container);
-        return container;
-    };
-    legend.addTo(map);
+    if (!trackLevelLegend) return;
+    setTrackLegendExpanded(true);
+    renderTrackLevelLegend();
+    trackLevelLegend.addEventListener('click', (event) => {
+        const toggle = event.target.closest('.track-level-legend-toggle');
+        if (toggle) {
+            setTrackLegendExpanded(toggle.getAttribute('aria-expanded') !== 'true');
+            return;
+        }
+        const modeButton = event.target.closest('[data-mode]');
+        if (modeButton) { setTrackDisplayMode(modeButton.dataset.mode); return; }
+        if (event.target.closest('[data-flip]')) setGradeViewFlipped(!gradeViewFlipped);
+    });
 }
 
 // A map that shows a 58 km reconstruction and a 200 m platform at different
@@ -12007,6 +12000,9 @@ function buildSelectionHTML(type, ref) {
             } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${valueText})`, `Pokreni izvlaštenje (~1 god., −${valueText})`)}</button>`;
             }
+            if (CITY_CONFIG.providers?.ugtUrl && window.UgtLink?.parcelUrl) {
+                extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-ugt-plan" type="button">${ui('Draft plan (UGT)', 'Izradi plan (UGT)')}</button>`;
+            }
         }
     } else if (type === 'transferLink') {
         const link = ref;
@@ -12191,6 +12187,11 @@ function attachSelectionHandlers(root) {
                         `Nedovoljno sredstava za izvlaštenje (nedostaje ${formatCost(res.shortfallEur)}).`,
                     ), true);
                 }
+            }
+        } else if (btn.classList.contains('sel-popup-btn-ugt-plan')) {
+            if (selectedObject?.type === 'parcelValuation' && CITY_CONFIG.providers?.ugtUrl && window.UgtLink?.parcelUrl) {
+                const href = window.UgtLink.parcelUrl(CITY_CONFIG.providers.ugtUrl, selectedObject.ref);
+                if (href) window.open(href, '_blank', 'noopener');
             }
         } else if (btn.classList.contains('sel-popup-btn-edit-track')) {
             if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
@@ -12536,66 +12537,7 @@ function selectObject(type, id, ref, clickLatLng) {
             if (el) el.style.filter = 'drop-shadow(0 0 6px rgba(0,123,255,0.8))';
         }
     } else if (type === 'parcelValuation') {
-        const parcel = ref;
-        titleText = parcel.loading
-            ? ui('Inspecting parcel…', 'Učitavam česticu…')
-            : ui(
-                `Parcel ${parcel.parcel_number || parcel.parcel_id}`,
-                `Čestica k.č. ${parcel.parcel_number || parcel.parcel_id}`,
-            );
-        isEditable = false;
-        showDelete = false;
-        if (parcel.loading) {
-            detailsHTML = `<div class="sel-row"><span class="sel-label">${ui('Loading valuation…', 'Učitavam procjenu…')}</span><span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span></div>`;
-        } else {
-            const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
-            const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
-            const effectiveCategory = sold
-                ? 'sold_private'
-                : exprop?.status === 'completed'
-                    ? 'acquired_city'
-                    : parcel.ownership_category;
-            const catLabel = effectiveCategory === 'sold_private'
-                ? ui('Private (sold by city)', 'Privatno (prodano)')
-                : effectiveCategory === 'acquired_city'
-                    ? ui('City-owned (expropriated)', 'Gradsko (izvlašteno)')
-                    : effectiveCategory === 'city'
-                        ? ui('City-owned', 'Gradsko')
-                        : effectiveCategory === 'public_other'
-                            ? ui('Public (other)', 'Javno (ostalo)')
-                            : effectiveCategory === 'company'
-                                ? ui('Company', 'Pravna osoba')
-                                : ui(`Private (${parcel.owners_count || '?'} owners)`, `Privatno (${parcel.owners_count || '?'} vl.)`);
-            const badgeClass = (effectiveCategory === 'city' || effectiveCategory === 'acquired_city')
-                ? 'is-city'
-                : effectiveCategory === 'public_other'
-                    ? 'is-public'
-                    : 'is-private';
-            const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
-            const rateText = parcel.rate_eur_m2 != null
-                ? `${formatNumber(Math.round(parcel.rate_eur_m2))} EUR/m²${parcel.valuation_year ? ` (${parcel.valuation_year})` : ''}`
-                : '—';
-            const statusRow = sold
-                ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Sold (proceeds credited)', 'Prodano (uplaćeno u proračun)')}</span></div>`
-                : exprop
-                    ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${exprop.status === 'completed' ? ui('Completed — acquired by city', 'Dovršeno — gradsko') : ui('In progress (~1 year)', 'U tijeku (~1 god.)')}</span></div>`
-                    : parcel.is_road
-                        ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)')}</span></div>`
-                        : '';
-            detailsHTML = `
-                ${parcel.district ? `<div class="sel-row"><span class="sel-label">${ui('District', 'K.O.')}:</span><span class="sel-value">${escapeHtml(parcel.district)}</span></div>` : ''}
-                <div class="sel-row"><span class="sel-label">${ui('Ownership', 'Vlasništvo')}:</span><span class="sel-parcel-badge ${badgeClass}">${escapeHtml(catLabel)}</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Area', 'Površina')}:</span><span class="sel-value">${formatNumber(Math.round(parcel.area_m2 || 0))} m²</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Land rate (PPV)', 'Cijena zemljišta (PPV)')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
-                ${statusRow}
-            `;
-            if (parcel.is_sellable && !sold) {
-                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${valueText})`, `Prodaj gradsko zemljište (+${valueText})`)}</button>`;
-            } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
-                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${valueText})`, `Pokreni izvlaštenje (~1 god., −${valueText})`)}</button>`;
-            }
-        }
+        // Rendered via buildSelectionHTML() inside renderSelectionSheet() below.
     } else if (type === 'transferLink') {
         const link = ref;
         if (link.layer) {
