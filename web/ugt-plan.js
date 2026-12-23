@@ -69,6 +69,22 @@
         return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.costEur || 0 : 0), 0);
     }
 
+    // The private land under the plan's streets, parks and squares, at its value today: what the city
+    // buys. Parcels it sold there are bought back at their price; those it expropriated are already paid.
+    function withLandToBuy(effects, soldParcels, expropriations, turf) {
+        const priceOf = (parcels, field, item) => parcels.reduce((sum, parcel) => {
+            const area = parcel.geometry ? turf.area(parcel.geometry) : 0;
+            return area ? sum + parcel[field] * overlapM2(item.geometry, parcel.geometry, turf) / area : sum;
+        }, 0);
+        return { ...effects, publicLand: (effects.publicLand || []).map(item => (item.landEur == null ? item : { ...item,
+            landEur: Math.max(0, Math.round(item.landEur + priceOf(soldParcels, 'marketValueEur', item) - priceOf(expropriations, 'costEur', item))) })) };
+    }
+
+    // What the city owes by a month for that land: each piece when work on it starts.
+    function landDue(effects, month) {
+        return effects.publicLand.reduce((sum, item) => sum + (month >= item.startMonth ? item.landEur || 0 : 0), 0);
+    }
+
     const phase = (item, month) => (month >= item.endMonth ? 'standing' : month >= item.startMonth ? 'construction' : 'planned');
 
     // Which buildings a walking area reaches does not change with time; remember it per area.
@@ -119,5 +135,5 @@
         return change({ buildings: [...buildings], cleared: [...cleared] }, month);
     }
 
-    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, worksDue, phase, reach, change, progress, reachedByAny });
+    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, chargesDue, worksDue, withLandToBuy, landDue, phase, reach, change, progress, reachedByAny });
 })(globalThis);

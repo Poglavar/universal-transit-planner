@@ -93,6 +93,7 @@
             landSalesEur: 0,
             planChargesEur: 0,
             planWorksEur: 0,
+            planLandEur: 0,
             borrowedEur: 0,
             debtServicePaidEur: 0,
             buildSpendEur: 0,
@@ -102,7 +103,7 @@
             loans: [],
             soldParcels: [],
             soldPlots: [], // plots of UGT plans: { planCid, key, areaM2, priceEur, soldAtDay }
-            planCharges: [], // per UGT plan, development charges received and streets and parks paid for: { planCid, paidEur, worksEur }
+            planCharges: [], // per UGT plan, development charges received, streets and parks paid for and private land bought for them: { planCid, paidEur, worksEur, landEur }
             expropriations: [],
         };
     }
@@ -151,7 +152,7 @@
             priceEur: positive(item.priceEur), soldAtDay: positive(item.soldAtDay),
         }));
         state.planCharges = records(raw.planCharges).filter(named).map(item => ({
-            planCid: item.planCid, paidEur: positive(item.paidEur), worksEur: positive(item.worksEur),
+            planCid: item.planCid, paidEur: positive(item.paidEur), worksEur: positive(item.worksEur), landEur: positive(item.landEur),
         }));
         state.expropriations = parcels(raw.expropriations).map(({ source, ...parcel }, index) => ({
             id: index + 1,
@@ -170,7 +171,7 @@
     // The balance is these sums together; the Fund panel lists each of them.
     function explainedCashEur(state) {
         return state.cityTransfersEur + state.simEarningsEur + state.landSalesEur + state.planChargesEur + state.borrowedEur
-            - state.planWorksEur - state.operatingCostsEur - state.debtServicePaidEur - state.expropriationSpendEur - state.buildSpendEur;
+            - state.planWorksEur - state.planLandEur - state.operatingCostsEur - state.debtServicePaidEur - state.expropriationSpendEur - state.buildSpendEur;
     }
 
     const MAX_SAVED_RECORDS = 2000;
@@ -315,6 +316,7 @@
                 state.soldPlots.length > 0 ||
                 state.planChargesEur > 0 ||
                 state.planWorksEur > 0 ||
+                state.planLandEur > 0 ||
                 state.expropriations.length > 0 ||
                 state.loans.length > 0 ||
                 state.buildSpendEur > 0 ||
@@ -565,7 +567,7 @@
             let entry = state.planCharges.find(item => item.planCid === planCid);
             const owedEur = dueEur - (entry?.[field] || 0);
             if (!(owedEur > 0)) return 0;
-            if (!entry) state.planCharges.push(entry = { planCid, paidEur: 0, worksEur: 0 });
+            if (!entry) state.planCharges.push(entry = { planCid, paidEur: 0, worksEur: 0, landEur: 0 });
             entry[field] += owedEur;
             return owedEur;
         }
@@ -579,15 +581,18 @@
             return owedEur;
         }
 
-        // Streets, parks and squares are paid like running costs: the balance may go below zero.
-        function payPlanWorks(planCid, dueEur) {
-            const owedEur = settlePlan(planCid, 'worksEur', dueEur);
+        // Streets, parks and squares, and the private land under them, are paid like running costs: the
+        // balance may go below zero.
+        function payForPlan(planCid, field, total, dueEur) {
+            const owedEur = settlePlan(planCid, field, dueEur);
             if (!owedEur) return 0;
             state.cashEur -= owedEur;
-            state.planWorksEur += owedEur;
+            state[total] += owedEur;
             emit('tick');
             return owedEur;
         }
+        const payPlanWorks = (planCid, dueEur) => payForPlan(planCid, 'worksEur', 'planWorksEur', dueEur);
+        const payPlanLand = (planCid, dueEur) => payForPlan(planCid, 'landEur', 'planLandEur', dueEur);
 
         function startExpropriation(parcel) {
             if (!parcel || !Number.isFinite(Number(parcel.parcel_id))) {
@@ -657,6 +662,7 @@
             sellPlanPlots,
             collectPlanCharges,
             payPlanWorks,
+            payPlanLand,
             startExpropriation,
             reset,
         };

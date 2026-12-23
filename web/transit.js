@@ -408,16 +408,16 @@ async function openUgtPlan(cid, days = 0) {
 
 // The city's plots and the building months, brought up to date when land is sold.
 function syncUgtPlanSales() {
-    const { soldPlots, soldParcels } = window.cityFinance.getState();
+    const { soldPlots, soldParcels, expropriations } = window.cityFinance.getState();
     const sold = soldPlots.filter(plot => plot.planCid === ugtPlan.cid);
-    const salesKey = `${ugtPlan.startDay}|${sold.length}|${soldParcels.length}`;
+    const salesKey = `${ugtPlan.startDay}|${sold.length}|${soldParcels.length}|${expropriations.length}`;
     if (salesKey === ugtPlan.salesKey) return;
     ugtPlan.salesKey = salesKey;
     const soldAt = new Map(sold.map(plot => [plot.key, plot]));
     // Land sold with the plan stays the plan's, whatever parcels were sold beside it.
     const before = window.UgtPlan.cityPlots(ugtPlan.effects, soldParcels, turf);
     ugtPlan.cityPlots = before.map(plot => ({ ...plot, sale: soldAt.get(plot.key) || null }));
-    ugtPlan.timeline = window.UgtPlan.timeline(ugtPlan.effects, ugtPlan.cityPlots,
+    ugtPlan.timeline = window.UgtPlan.timeline(window.UgtPlan.withLandToBuy(ugtPlan.effects, soldParcels, expropriations, turf), ugtPlan.cityPlots,
         new Map(sold.map(plot => [plot.key, (plot.soldAtDay - ugtPlan.startDay) / window.UgtPlan.DAYS_PER_MONTH])));
     const forSale = new Set(ugtPlan.cityPlots.filter(plot => !plot.sale).map(plot => plot.key));
     for (const [key, layer] of ugtPlan.plotLayers) {
@@ -442,6 +442,7 @@ function syncUgtPlan() {
     if (effects) {
         window.cityFinance.collectPlanCharges(ugtPlan.cid, window.UgtPlan.chargesDue(effects, month));
         window.cityFinance.payPlanWorks(ugtPlan.cid, window.UgtPlan.worksDue(effects, month));
+        window.cityFinance.payPlanLand(ugtPlan.cid, window.UgtPlan.landDue(effects, month));
     }
     if (changed && typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
     if (changed && selectedObject?.type === 'station') refreshSelectedObjectDetails();
@@ -511,10 +512,13 @@ window.ugtPlanView = {
             todayEur: sum(ugtPlan.cityPlots, 'todayEur'), planEur: sum(ugtPlan.cityPlots, 'priceEur'),
             sold: sold.length, soldEur: sold.reduce((total, plot) => total + plot.sale.priceEur, 0),
             unsold: unsold.length, unsoldEur: sum(unsold, 'priceEur') } : null;
-        const worksEur = (effects.publicLand || []).reduce((total, item) => total + (item.costEur || 0), 0);
-        const works = worksEur ? { totalEur: worksEur,
-            paidEur: window.cityFinance.getState().planCharges.find(item => item.planCid === cid)?.worksEur || 0 } : null;
-        return { cid, href, title: effects.title, totals: effects.totals, progress, land, works,
+        const paid = window.cityFinance.getState().planCharges.find(item => item.planCid === cid);
+        const bill = (field, paidEur = 0) => {
+            const totalEur = Math.max(paidEur, ugtPlan.timeline.publicLand.reduce((total, item) => total + (item[field] || 0), 0));
+            return totalEur ? { totalEur, paidEur } : null;
+        };
+        return { cid, href, title: effects.title, totals: effects.totals, progress, land,
+            works: bill('costEur', paid?.worksEur), purchase: bill('landEur', paid?.landEur),
             reached: ugtPlanReached() };
     },
 };

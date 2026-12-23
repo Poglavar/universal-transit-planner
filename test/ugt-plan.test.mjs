@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import * as turf from '@turf/turf';
 import '../web/ugt-plan.js';
 
-const { cidOf, load, cityPlots, timeline, chargesDue, worksDue, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
+const { cidOf, load, cityPlots, timeline, chargesDue, worksDue, withLandToBuy, landDue, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
 const CID = 'bafkreidtlz224gw5vcjptgk4txkb532fkfhwmj4nwweon2eiing26bn7hy';
 const square = (x, y, size) => turf.polygon([[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]).geometry;
 const effects = {
@@ -109,4 +109,18 @@ test('the city pays for streets and parks when work starts, and not before the f
     assert.equal(worksDue(timeline({ ...landPlan, publicLand }, plots, new Map()), 2), 100);
     assert.equal(worksDue(timeline({ ...cityOnly, buildings: [] }, [], new Map()), 2), 100);
     assert.equal(worksDue(timeline(effects, [], new Map()), 900), 0);
+});
+
+test('the city buys the private land under streets and parks when work starts, once', () => {
+    const publicLand = [{ geometry: square(0, 0, 1), startMonth: 2, landEur: 1000 }, { geometry: square(3, 0, 1), startMonth: 40, landEur: 0 },
+        { geometry: square(6, 0, 1), startMonth: 0, landEur: null }];
+    const due = (sold, taken, month) => landDue(timeline(withLandToBuy({ ...effects, publicLand }, sold, taken, turf), [], new Map()), month);
+    assert.deepEqual([1, 2, 900].map(month => due([], [], month)), [0, 1000, 1000]);
+    // Half of an expropriated parcel lies under the park: half of its price is already paid.
+    const half = { geometry: turf.polygon([[[0.5, 0], [1.5, 0], [1.5, 1], [0.5, 1], [0.5, 0]]]).geometry };
+    assert.ok(Math.abs(due([], [{ ...half, costEur: 800 }], 900) - 600) <= 1);
+    assert.equal(due([], [{ geometry: square(0, 0, 1), costEur: 5000 }, { geometry: null, costEur: 9 }], 900), 0);
+    // A city parcel sold there before is bought back at the price it fetched.
+    assert.equal(due([{ geometry: square(3, 0, 1), marketValueEur: 70 }], [], 900), 1070);
+    assert.equal(landDue(timeline(withLandToBuy(effects, [], [], turf), [], new Map()), 900), 0);
 });

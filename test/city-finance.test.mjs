@@ -327,6 +327,11 @@ test('streets and parks of a UGT plan are paid once, may overdraw the budget, an
     assert.equal(again.getState().cashEur, -9_950_000);
     assert.equal(again.payPlanWorks('plan', 31_000_000), 1_000_000);
     assert.equal(again.collectPlanCharges('plan', 50_000), 0);
+    assert.equal(again.payPlanLand('plan', 2_000_000), 2_000_000);
+    assert.equal(again.payPlanLand('plan', 2_000_000), 0);
+    assert.deepEqual([again.getState().cashEur, again.getState().planLandEur], [-12_950_000, 2_000_000]);
+    const bought = finance.createController(JSON.parse(JSON.stringify(again.serializeForProject())));
+    assert.equal(bought.payPlanLand('plan', 2_000_000), 0);
     // Saved before the city paid for them: only the charges are on record.
     const older = finance.createController({ ...ctrl.serialize(), planWorksEur: undefined, planCharges: [{ planCid: 'plan', paidEur: 50_000 }] });
     assert.equal(older.payPlanWorks('plan', 5), 5);

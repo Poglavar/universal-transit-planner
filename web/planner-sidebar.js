@@ -493,6 +493,9 @@
         <div class="b-fund-rows" data-plan-works hidden>
           <div class="b-fund-row"><span>${ui('Streets and parks', 'Ulice i parkovi')}</span><strong data-plan-field="works"></strong></div>
         </div>
+        <div class="b-fund-rows" data-plan-purchase hidden>
+          <div class="b-fund-row"><span>${ui('Land bought', 'Otkup zemljišta')}</span><strong data-plan-field="purchase"></strong></div>
+        </div>
         <div class="b-fund-plan-sale" data-plan-sale hidden>
           <button type="button" class="b-fund-btn is-primary" data-plan-sell></button>
           <p class="b-fund-note">${ui('Building on a city plot starts once it is sold. Click a plot on the map to sell it alone. Other owners build by themselves.', 'Gradnja na gradskoj parceli počinje nakon prodaje. Pojedinu parcelu prodajte klikom na karti. Drugi vlasnici grade sami.')}</p>
@@ -520,6 +523,7 @@
           <div class="b-fund-row"><span>${ui('City land sales', 'Prodaja gradskog zemljišta')}</span><strong data-fund-field="landSales">+0 EUR</strong></div>
           <div class="b-fund-row" data-fund-row="planCharges" hidden><span>${ui('Development charges', 'Komunalni doprinos')}</span><strong data-fund-field="planCharges">—</strong></div>
           <div class="b-fund-row" data-fund-row="planWorks" hidden><span>${ui('Streets and parks of the plan', 'Ulice i parkovi u planu')}</span><strong data-fund-field="planWorks">—</strong></div>
+          <div class="b-fund-row" data-fund-row="planLand" hidden><span>${ui('Land bought for them', 'Otkup zemljišta za njih')}</span><strong data-fund-field="planLand">—</strong></div>
           <div class="b-fund-row" data-fund-row="borrowed" hidden><span>${ui('Loans taken', 'Podignuti krediti')}</span><strong data-fund-field="borrowed">—</strong></div>
           <div class="b-fund-row" data-fund-row="debtPaid" hidden><span>${ui('Loan payments', 'Otplata kredita')}</span><strong data-fund-field="debtPaid">—</strong></div>
           <div class="b-fund-row" data-fund-row="expropSpend" hidden><span>${ui('Expropriations', 'Izvlaštenja')}</span><strong data-fund-field="expropSpend">—</strong></div>
@@ -646,6 +650,7 @@
     const land = plan.land;
     planCard.querySelector('[data-plan-land]').hidden = !land;
     planCard.querySelector('[data-plan-works]').hidden = !plan.works;
+    planCard.querySelector('[data-plan-purchase]').hidden = !plan.purchase;
     planCard.querySelector('[data-plan-sale]').hidden = !land?.unsold;
     // Land sold with a plan is built by that plan, so the plan stays until the budget starts again.
     const remove = planCard.querySelector('[data-plan-remove]');
@@ -665,6 +670,7 @@
       text(planCard.querySelector('[data-plan-sell]'), ui(`Sell all ${formatNumber(land.unsold)} plots (+${formatCostShort(land.unsoldEur)})`, `Prodaj sve parcele: ${formatNumber(land.unsold)} (+${formatCostShort(land.unsoldEur)})`));
     }
     if (plan.works) text(planField('works'), `${formatCost(plan.works.paidEur)} / ${formatCost(plan.works.totalEur)}`);
+    if (plan.purchase) text(planField('purchase'), `${formatCost(plan.purchase.paidEur)} / ${formatCost(plan.purchase.totalEur)}`);
     const years = Math.ceil(progress.yearsLeft);
     text(planField('message'), years > 0
       ? ui(`Built up over about ${years} more ${years === 1 ? 'year' : 'years'}.`, `Do kraja izgradnje još oko ${years} god.`)
@@ -710,7 +716,7 @@
     if (st.annualDebtServiceEur > 0) text(fundEls.debtService, `−${fmt(st.annualDebtServiceEur)}`);
     // With the rows above, these add up to the balance.
     for (const [name, eur] of [
-      ['planCharges', st.planChargesEur], ['planWorks', -st.planWorksEur], ['borrowed', st.borrowedEur], ['debtPaid', -st.debtServicePaidEur],
+      ['planCharges', st.planChargesEur], ['planWorks', -st.planWorksEur], ['planLand', -st.planLandEur], ['borrowed', st.borrowedEur], ['debtPaid', -st.debtServicePaidEur],
       ['expropSpend', -st.expropriationSpendEur], ['buildSpend', -st.buildSpendEur],
     ]) {
       fundPanel.querySelector(`[data-fund-row="${name}"]`).hidden = !eur;
