@@ -602,7 +602,6 @@
         'Kliknite bliže trasi na kojoj želite postaviti stanicu.': 'Click closer to the track where you want to place the station.',
         'Postavljam stanicu...': 'Placing station…',
         'Pričekajte prije ponovnog spremanja.': 'Please wait before saving again.',
-        'Dodajte barem jednu liniju prije spremanja (grupirajte stanice u liniju).': 'Add at least one service line before saving.',
         'Pokretanje nove trase otkazano.': 'New track cancelled.',
         'Crtanje trase isključeno.': 'Track drawing disabled.',
         'Postavljanje stanica isključeno.': 'Station placement disabled.',

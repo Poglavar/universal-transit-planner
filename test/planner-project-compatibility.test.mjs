@@ -16,6 +16,7 @@ test('a fast leaderboard project waits for station planning before replacing the
         source.indexOf('// Check for ?project=ID'));
     const load = vm.runInNewContext(`(${loader})`, {
         window: { __stationContractReady: station.promise },
+        projectLoadToken: 0, savedProjectId: null, project: { tracks: [] },
         loadingDiv: { classList: { add: noop, remove: noop } },
         setStatusMessage: noop, updateLeaderboardNavLink: noop,
         refreshChainageButton: noop, scheduleTrackProblemOutlines: noop,

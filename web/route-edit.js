@@ -446,7 +446,7 @@ function refreshTrackProblemOutlines() {
             dashArray: '9, 7',
             lineCap: 'round',
             interactive: true,
-        }).bindTooltip(problem.message, { sticky: true, className: 'track-problem-tooltip' })
+        }).bindTooltip(escapeHtml(problem.message), { sticky: true, className: 'track-problem-tooltip' })
             // Touch screens have no hover: a tap on the red stretch says what
             // is wrong with it, and makes its route the one being worked on.
             .on('click', (event) => {
@@ -2491,35 +2491,29 @@ async function finalizeStationDrag(station) {
     for (const linkId of brokenLinkIds) removeTransferLink(linkId);
     if (brokenLinkIds.length > 0) setStatusMessage('Presjedanje uklonjeno — stanice su predaleko.');
 
-    // Same per-station token as refreshTrackStationCatchments: a newer refresh
-    // (another drag, a vertex edit on this track) invalidates this one.
-    station._catchmentRefreshId = (station._catchmentRefreshId || 0) + 1;
-    const catchmentToken = station._catchmentRefreshId;
+    markProjectDirty();
+    // A newer refresh (another drag, a vertex edit on this track, a new walking
+    // time) or another project invalidates this one.
+    const isCurrent = claimStationCatchment(station);
+    const walkMinutes = getCurrentWalkMinutes();
     if (station.catchmentLayer) {
         map.removeLayer(station.catchmentLayer);
         station.catchmentLayer = null;
     }
 
+    let data = { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
     try {
-        const data = station.walkMinutes > 0
-            ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], station.walkMinutes)
-            : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
-        if (station._catchmentRefreshId === catchmentToken) {
-            station.catchmentPolygon = data.catchmentPolygon;
-            station.catchmentPopulation = data.catchmentPopulation;
-            station.catchmentJobs = data.catchmentJobs;
-            station.catchmentLayer = createStationCatchmentLayer(data.catchmentPolygon);
+        if (walkMinutes > 0) {
+            data = await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
         }
     } catch (err) {
-        if (station._catchmentRefreshId === catchmentToken) {
-            station.catchmentPolygon = null;
-            station.catchmentPopulation = 0;
-            station.catchmentJobs = 0;
-        }
+        console.error('Station catchment refresh error:', err);
     }
+    if (!project.stations.includes(station)) return;
+    if (isCurrent()) applyStationCatchmentData(station, data, walkMinutes);
 
     if (line) rebuildLineProfilePreservingTrains(line);
-    updateProjectSummary();
+    updateProjectSummary({ markDirty: false });
 
     if (selectedObject && selectedObject.type === 'station' && selectedObject.ref === station) {
         selectObject('station', station.id, station);
