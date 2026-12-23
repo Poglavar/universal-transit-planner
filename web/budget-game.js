@@ -550,16 +550,16 @@ window.ugtPlanView = {
 // ─── The game in a saved project (game-save.js) ─────────────────────────────
 function saveGame(stations) {
     if (!window.cityFinance || !(window.cityFinance.hasSavedActivity() || ugtPlans.length)) return null;
-    const built = object => ({ day: Math.round(buildLedger.dayOf(object)), paidEur: Math.round(buildLedger.paidFor(object)) });
+    const built = object => ({ day: Math.floor(buildLedger.dayOf(object)), paidEur: Math.round(buildLedger.paidFor(object)) });
     syncTrainDays();
     return {
         ...window.cityFinance.serialize(),
         built: {
             tracks: project.tracks.map(built), stations: stations.map(built), transferLinks: project.transferLinks.map(built),
-            trains: project.lines.map(lineFleet).map(fleet => ({ days: fleet.trainDays.map(Math.round), paidEur: Math.round(buildLedger.paidFor(fleet)) })),
+            trains: project.lines.map(lineFleet).map(fleet => ({ days: fleet.trainDays.map(Math.floor), paidEur: Math.round(buildLedger.paidFor(fleet)) })),
         },
         // With what the stations reach of each plan today, for the leaderboard.
-        plans: ugtPlans.map(plan => ({ cid: plan.cid, startDay: Math.round(plan.startDay * 1000) / 1000, land: plan.land, ...plannedReach(plan, budgetDay()) })),
+        plans: ugtPlans.map(plan => ({ cid: plan.cid, startDay: window.__cityFinance.keptDay(plan.startDay), land: plan.land, ...plannedReach(plan, budgetDay()) })),
     };
 }
 

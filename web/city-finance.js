@@ -65,9 +65,10 @@
         return Math.round(annualEur);
     }
 
-    // Days are kept to a thousandth; a month's own last day counts as the month after it.
+    // Days are kept to a thousandth, rounded down so nothing happens later than now; a month's own last day counts
+    // as the month after it.
     const monthOf = day => Math.floor(day / DAYS_PER_MONTH + 1e-4);
-    const keptDay = day => Math.round(day * 1000) / 1000;
+    const keptDay = day => Math.floor(day * 1000 + 1e-6) / 1000;
 
     // The monthly payment that clears a loan in `months`, interest included.
     function monthlyPayment(principalEur, annualRate, months) {
@@ -250,7 +251,7 @@
         }
 
         function add(entry) {
-            const added = { day: keptDay(state.day), eur: 0, ...entry };
+            const added = { day: Math.min(state.day, keptDay(state.day)), eur: 0, ...entry };
             state.entries.push(added);
             count(ENTRY_TOTALS[added.type], added.eur);
             view = null;
@@ -517,5 +518,5 @@
     }
 
     return Object.freeze({ DAYS_PER_YEAR, DAYS_PER_MONTH, EXPROPRIATION_DAYS, ENTRY_TOTALS, ANNUAL_OPERATING_COSTS, VEHICLE_PRICE_EUR,
-        monthOf, monthlyPayment, computeAnnualOperatingCostEur, createBuildLedger, createController });
+        monthOf, keptDay, monthlyPayment, computeAnnualOperatingCostEur, createBuildLedger, createController });
 });

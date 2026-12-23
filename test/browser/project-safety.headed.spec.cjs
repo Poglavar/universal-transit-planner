@@ -197,6 +197,46 @@ test('passing time can be saved, but a hidden tab does not skip years', async ({
   expect(await page.evaluate(() => [hasUnsavedWork(), projectDirty])).toEqual([true, false]);
 });
 
+test('the replay shows a route only from the day it was built, and lets nothing be edited', async ({ page }) => {
+  await openPlanner(page);
+  await limitBudget(page, 900e6);
+  await page.evaluate(() => { gameCalendar.setPaused(true); advanceGame(100); });
+  await drawRoute(page);
+  await page.evaluate(() => { advanceGame(100); setSidebarOpen(true); setSidebarMode('fund'); });
+  await page.locator('[data-fund-action="replay"]').click();
+  await expect(page.locator('#gameReplay')).toBeVisible();
+  const at = day => page.evaluate(value => {
+    const range = document.querySelector('#gameReplay input');
+    range.value = value;
+    range.dispatchEvent(new Event('input'));
+    return project.tracks[0].layer.getElement().getBoundingClientRect().width > 0;
+  }, day);
+  expect([await at(50), await at(150)]).toEqual([false, true]);
+  expect(await page.evaluate(() => [document.getElementById('controls').inert, isEditingUnlocked()])).toEqual([true, false]);
+  await at(50);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#gameReplay')).toBeHidden();
+  expect(await page.evaluate(() => [document.getElementById('controls').inert, isEditingUnlocked(), project.tracks[0].layer.getElement().getBoundingClientRect().width > 0]))
+    .toEqual([false, true, true]);
+});
+
+test('a fast calendar hides vehicles, and a changed setting takes the game off the ranking', async ({ page }) => {
+  await openPlanner(page);
+  await limitBudget(page, 900e6);
+  await page.evaluate(() => { setSidebarOpen(true); setSidebarMode('fund'); });
+  await expect(page.locator('body')).not.toHaveClass(/are-vehicles-hidden/);
+  await page.locator('[data-fund-speed="3"]').click();
+  await expect(page.locator('body')).toHaveClass(/are-vehicles-hidden/);
+  await expect(page.locator('#toggleGameVehicles')).toBeDisabled();
+  await page.locator('[data-fund-speed="0"]').click();
+  await expect(page.locator('body')).not.toHaveClass(/are-vehicles-hidden/);
+  await expect(page.locator('[data-fund-field="ranked"]')).toBeEmpty();
+  await page.locator('.b-fund-params > summary').click();
+  await page.locator('[data-param="fareEur"]').press('ArrowRight');
+  await expect(page.locator('[data-param-value="fareEur"]')).toHaveText('1,10 EUR');
+  await expect(page.locator('[data-fund-field="ranked"]')).toContainText('Izvan ljestvice');
+});
+
 test('a saved project opens with everything it was saved with', async ({ page }) => {
   await openPlanner(page);
   await limitBudget(page, 900e6);

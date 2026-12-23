@@ -285,6 +285,17 @@ test('only a game at standard settings from its first day counts as standard', (
     assert.equal(ctrl.getState().standard, true);
 });
 
+test('nothing is recorded later than the day it happens', () => {
+    const ctrl = game();
+    for (let step = 0; step < 200; step += 1) {
+        ctrl.advance(0.0137);
+        ctrl.sellCityParcel(parcelOf(step), 1000);
+        const { entries, simDaysElapsed } = ctrl.getState();
+        assert.ok(entries.at(-1).day <= simDaysElapsed);
+    }
+    for (let day = 0; day < 40; day += 0.001) assert.equal(finance.keptDay(finance.keptDay(day)), finance.keptDay(day)); // saved and opened again
+});
+
 test('every setting has a slider that can hold its standard value', () => {
     for (const { key, value, min, max } of PARAMS.LIST) {
         assert.ok(min <= value && value <= max, key);
