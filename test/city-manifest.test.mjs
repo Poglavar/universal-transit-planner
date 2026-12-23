@@ -128,7 +128,10 @@ test('city-pack public assets stay inside the pack and output roots', () => {
 test('the optional UGT destination must use HTTPS', () => {
     const invalid = structuredClone(example);
     invalid.providers.ugtUrl = 'http://map.test/';
-    assert.ok(validateCityManifest(invalid).some(error => error.includes('providers.ugtUrl')));
+    invalid.providers.ugtApiUrl = 'http://api.test/';
+    const errors = validateCityManifest(invalid);
+    assert.ok(errors.some(error => error.includes('providers.ugtUrl')));
+    assert.ok(errors.some(error => error.includes('providers.ugtApiUrl')));
 });
 
 test('optional companion tool paths cannot escape the selected build', () => {

@@ -4,6 +4,11 @@
    :root[data-theme="dark"] or :root[data-theme="light"]. */
 
 :root {
+    --ugt-plan-building: #7c3aed;
+    --ugt-plan-works: #d97706;
+    --ugt-plan-green: #16a34a;
+    --ugt-plan-paved: #94a3b8;
+    --ugt-plan-water: #0ea5e9;
     color-scheme: light;
     --surface-page: #f5f7fb;
     --surface-panel: rgba(252, 253, 255, 0.97);
@@ -1084,6 +1089,35 @@
     line-height: 1.4;
     color: var(--b-gray);
 }
+#controls .b-fund-plan-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+#controls .b-fund-plan-form[hidden] {
+    display: none;
+}
+#controls .b-fund-plan-form input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 7px 9px;
+    border: 1px solid var(--b-line);
+    border-radius: 8px;
+    background: var(--surface-subtle);
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+}
+#controls .b-fund-plan-actions {
+    margin-top: 10px;
+}
+#controls .b-fund-plan-title {
+    margin: 0 0 4px;
+    font-weight: 600;
+}
+#controls .b-fund-plan-title a {
+    color: inherit;
+}
 #controls .b-fund-scope-note {
     margin: 2px 0 0;
     padding-top: 8px;
@@ -1431,4 +1465,41 @@
 }
 #controls .b-settings-back:hover {
     background: var(--b-ice);
+}
+
+/* A UGT plan on the map: its land, plots and buildings by what stands today. */
+.ugt-plan-land {
+    stroke: none;
+    fill: var(--ugt-plan-green);
+    fill-opacity: 0.35;
+}
+.ugt-plan-land.is-road,
+.ugt-plan-land.is-square {
+    fill: var(--ugt-plan-paved);
+}
+.ugt-plan-land.is-lake {
+    fill: var(--ugt-plan-water);
+}
+.ugt-plan-plot {
+    fill: none;
+    stroke: var(--ugt-plan-building);
+    stroke-width: 1px;
+    stroke-opacity: 0.6;
+}
+.ugt-plan-building {
+    fill: var(--ugt-plan-building);
+    stroke: var(--ugt-plan-building);
+    stroke-width: 1.5px;
+}
+.ugt-plan-building.is-planned {
+    fill-opacity: 0.08;
+    stroke-dasharray: 3 3;
+}
+.ugt-plan-building.is-construction {
+    fill: var(--ugt-plan-works);
+    stroke: var(--ugt-plan-works);
+    fill-opacity: 0.55;
+}
+.ugt-plan-building.is-standing {
+    fill-opacity: 0.85;
 }

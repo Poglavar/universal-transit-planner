@@ -467,6 +467,30 @@
       <p class="b-fund-note" data-fund-field="infiniteHint">${ui('Turn off to manage the tracked-transport build budget, loans, and land sales.', 'Isključite za upravljanje proračunom, kreditima i prodajom zemljišta.')}</p>
     </section>
 
+    <section class="b-fund-card" id="fundPlanCard" hidden>
+      <h4 class="b-settings-title">${ui('Neighbourhood plan (UGT)', 'Plan naselja (UGT)')}</h4>
+      <form class="b-fund-plan-form" data-plan-form>
+        <p class="b-fund-note">${ui('Add a published UGT plan. Its buildings rise as the years pass, and their residents and jobs join your stations.', 'Dodajte objavljeni UGT plan. Zgrade se grade kako prolaze godine, a njihovi stanovnici i radna mjesta dolaze na vaše stanice.')}</p>
+        <input type="text" name="plan" aria-label="${ui('Plan link', 'Poveznica plana')}" placeholder="urbangametheory.xyz/plans/…" autocomplete="off" required>
+        <button type="submit" class="b-fund-btn is-primary">${ui('Add plan', 'Dodaj plan')}</button>
+      </form>
+      <div data-plan-view hidden>
+        <p class="b-fund-plan-title"><a data-plan-field="title" target="_blank" rel="noopener"></a></p>
+        <p class="b-fund-note" data-plan-field="message" role="status"></p>
+        <div class="b-fund-rows" data-plan-rows>
+          <div class="b-fund-row"><span>${ui('Buildings finished', 'Dovršene zgrade')}</span><strong data-plan-field="buildings"></strong></div>
+          <div class="b-fund-row"><span>${ui('Under construction', 'U gradnji')}</span><strong data-plan-field="construction"></strong></div>
+          <div class="b-fund-row"><span>${ui('Residents', 'Stanovnici')}</span><strong data-plan-field="people"></strong></div>
+          <div class="b-fund-row"><span>${ui('Jobs', 'Radna mjesta')}</span><strong data-plan-field="jobs"></strong></div>
+          <div class="b-fund-row is-total"><span>${ui('Reached by your stations', 'U dosegu vaših stanica')}</span><strong data-plan-field="reached"></strong></div>
+        </div>
+        <div class="b-fund-footer-actions b-fund-plan-actions">
+          <button type="button" class="b-fund-btn" data-plan-show>${ui('Show on map', 'Prikaži na karti')}</button>
+          <button type="button" class="b-fund-btn" data-plan-remove>${ui('Remove plan', 'Ukloni plan')}</button>
+        </div>
+      </div>
+    </section>
+
     <div class="b-fund-body" data-fund-body>
       <section class="b-fund-card">
         <div class="b-fund-hero">
@@ -578,7 +602,51 @@
     renderFundPanel();
   });
 
+  const planCard = fundPanel.querySelector('#fundPlanCard');
+  const planForm = planCard.querySelector('[data-plan-form]');
+  const planView = planCard.querySelector('[data-plan-view]');
+  const planField = name => planCard.querySelector(`[data-plan-field="${name}"]`);
+  planForm.addEventListener('submit', event => {
+    event.preventDefault();
+    void window.ugtPlanView.add(planForm.elements.plan.value);
+  });
+  planCard.querySelector('[data-plan-show]').addEventListener('click', () => window.ugtPlanView.show());
+  planCard.querySelector('[data-plan-remove]').addEventListener('click', () => {
+    planForm.reset();
+    window.ugtPlanView.remove();
+  });
+
+  function renderPlanCard() {
+    const plan = window.ugtPlanView?.state();
+    planCard.hidden = !window.ugtPlanView?.available;
+    planForm.hidden = Boolean(plan);
+    planView.hidden = !plan;
+    if (!plan) return;
+    const title = planField('title');
+    text(title, plan.title || ui('UGT plan', 'UGT plan'));
+    if (plan.href && title.href !== plan.href) title.href = plan.href;
+    planCard.querySelector('[data-plan-rows]').hidden = !plan.progress;
+    planCard.querySelector('[data-plan-show]').hidden = !plan.progress;
+    if (!plan.progress) {
+      text(planField('message'), plan.loading ? ui('Loading the plan…', 'Učitavanje plana…')
+        : ui('The plan could not be loaded.', 'Plan nije učitan.'));
+      return;
+    }
+    const { totals, progress, reached } = plan;
+    const years = Math.ceil(progress.yearsLeft);
+    text(planField('message'), years > 0
+      ? ui(`Built up over about ${years} more ${years === 1 ? 'year' : 'years'}.`, `Do kraja izgradnje još oko ${years} god.`)
+      : ui('The whole plan is built.', 'Cijeli je plan izgrađen.'));
+    text(planField('buildings'), `${formatNumber(progress.standing)} / ${formatNumber(totals.buildings)}`);
+    text(planField('construction'), formatNumber(progress.construction));
+    text(planField('people'), `${formatNumber(progress.people)} / ${formatNumber(totals.people - (totals.clearedPeople || 0))}`);
+    text(planField('jobs'), `${formatNumber(progress.jobs)} / ${formatNumber(totals.jobs - (totals.clearedJobs || 0))}`);
+    text(planField('reached'), ui(`${formatNumber(reached.people)} residents · ${formatNumber(reached.jobs)} jobs`,
+      `${formatNumber(reached.people)} stan. · ${formatNumber(reached.jobs)} r. mj.`));
+  }
+
   function renderFundPanel() {
+    renderPlanCard();
     const ctrl = window.cityFinance;
     if (!ctrl) return;
     const st = ctrl.getState();

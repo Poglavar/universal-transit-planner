@@ -65,6 +65,13 @@ current project file, including unsaved edits, to the new tab over a one-use
 message port. UGT imports the tracks as local designs. The two tabs then
 work independently.
 
+**Neighbourhood plan** in the Fund tab reads one published UGT plan.
+UGT's `GET /plans/<cid>/effects` gives its buildings, residents, jobs and
+cleared buildings by month; `web/ugt-plan.js` runs them along the budget
+calendar, and finished buildings add to the demand of the stations that
+reach them. The project saves only the plan's id and the days passed.
+Saved totals and rankings keep counting today's residents and jobs.
+
 The first standalone provider slice lives in `server/terrain/`: a reusable
 Copernicus COG reader and HTTP handler. The development server mounts it under
 `/api/terrain`; `npm run terrain:serve` runs the same handler independently.

@@ -71,6 +71,8 @@ trackLevelPane.style.pointerEvents = 'none';
 // default overlay pane (400) so the user's own tracks always draw over it, and
 // click-through so it can never swallow a drawing click.
 const REFERENCE_RAIL_PANE = 'reference-rail-pane';
+const UGT_PLAN_PANE = 'ugt-plan-pane';
+map.createPane(UGT_PLAN_PANE).style.zIndex = '385';
 const referenceRailPane = map.createPane(REFERENCE_RAIL_PANE);
 referenceRailPane.style.zIndex = '395';
 referenceRailPane.style.pointerEvents = 'none';
@@ -333,11 +335,126 @@ async function resetBuildBudget() {
     if (!confirmed) return;
     for (const object of getBudgetObjects()) buildLedger.setPaid(object, 0);
     window.cityFinance.reset();
+    if (ugtPlan) ugtPlan.startDay = 0;
+    syncUgtPlan();
     markProjectDirty();
     syncFinanceParcelOverlays();
     setStatusMessage(ui('The build budget starts again at €20M.', 'Proračun ponovno počinje s 20 mil. EUR.'));
 }
 window.resetBuildBudget = resetBuildBudget;
+
+// ─── Neighbourhood plan (UGT) ───────────────────────────────────────────────
+// One published plan. Its months count on the budget calendar from the day it was added.
+const UGT_API_URL = CITY_CONFIG.providers?.ugtApiUrl || null;
+let ugtPlan = null; // { cid, startDay, effects, layers }
+let ugtPlanRequest = 0;
+let ugtPlanFromUrl = window.UgtPlan.cidOf(new URLSearchParams(window.location.search).get('ugtPlan'));
+const budgetDay = () => window.cityFinance?.getState().simDaysElapsed ?? 0;
+const ugtPlanDays = () => Math.max(0, budgetDay() - ugtPlan.startDay);
+
+function clearUgtPlan() {
+    ugtPlanRequest += 1;
+    ugtPlan?.layers?.remove();
+    ugtPlan = null;
+    syncUgtPlan();
+}
+
+function drawUgtPlan({ plots, publicLand, buildings }) {
+    const shape = (item, className) => L.geoJSON(item.geometry, { pane: UGT_PLAN_PANE, interactive: false, style: { className } });
+    const layers = L.layerGroup([
+        ...publicLand.map(item => shape(item, `ugt-plan-land is-${item.kind}`)),
+        ...plots.map(item => shape(item, 'ugt-plan-plot')),
+    ]).addTo(map);
+    for (const building of buildings) {
+        const layer = shape(building, 'ugt-plan-building').addTo(layers);
+        ugtPlan.buildingLayers.push({ building, layer, phase: null });
+    }
+    return layers;
+}
+
+function showUgtPlanOnMap() {
+    const bounds = L.featureGroup(ugtPlan.buildingLayers.map(({ layer }) => layer)).getBounds();
+    if (bounds.isValid()) map.fitBounds(bounds, { maxZoom: 16, paddingBottomRight: [sidebarOpen && !mobileSidebarMedia.matches ? 395 : 50, 50] });
+}
+
+async function openUgtPlan(cid, days = 0) {
+    clearUgtPlan();
+    if (!UGT_API_URL || !cid) return false;
+    const request = ugtPlanRequest;
+    // Known from the start, so a project saved before the answer arrives keeps its plan.
+    ugtPlan = { cid, startDay: budgetDay() - days, effects: null, buildingLayers: [], layers: null };
+    window.refreshFundPanel?.();
+    const { effects, error } = await window.UgtPlan.load(UGT_API_URL, cid).catch(() => ({ error: 'unavailable' }));
+    if (request !== ugtPlanRequest) return false;
+    if (error) {
+        ugtPlan.error = error;
+        window.refreshFundPanel?.();
+        setStatusMessage(error === 'missing'
+            ? ui('That UGT plan was not found. Publish it in UGT first.', 'Taj UGT plan nije pronađen. Prvo ga objavite u UGT-u.')
+            : ui('The UGT plan could not be loaded. Try again.', 'UGT plan nije učitan. Pokušajte ponovno.'), true);
+        return false;
+    }
+    ugtPlan.effects = effects;
+    ugtPlan.layers = drawUgtPlan(effects);
+    syncUgtPlan();
+    return true;
+}
+
+// Bring the stations, the map and the panel to the plan's present day.
+function syncUgtPlan() {
+    const effects = ugtPlan?.effects;
+    const month = effects ? ugtPlanDays() / window.UgtPlan.DAYS_PER_MONTH : 0;
+    let changed = false;
+    for (const station of project.stations) {
+        const { people, jobs } = effects
+            ? window.UgtPlan.change(window.UgtPlan.reach(effects, station.catchmentPolygon, turf), month) : { people: 0, jobs: 0 };
+        if ((station.plannedPopulation || 0) === people && (station.plannedJobs || 0) === jobs) continue;
+        station.plannedPopulation = people;
+        station.plannedJobs = jobs;
+        changed = true;
+    }
+    if (changed && typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
+    if (changed && selectedObject?.type === 'station') refreshSelectedObjectDetails();
+    for (const entry of ugtPlan?.buildingLayers || []) {
+        const phase = window.UgtPlan.phase(entry.building, month);
+        if (phase === entry.phase) continue;
+        entry.layer.eachLayer(path => {
+            path.getElement()?.classList.remove(`is-${entry.phase}`);
+            path.getElement()?.classList.add(`is-${phase}`);
+        });
+        entry.phase = phase;
+    }
+    window.refreshFundPanel?.();
+}
+
+window.ugtPlanView = {
+    available: Boolean(UGT_API_URL),
+    async add(link) {
+        const cid = window.UgtPlan.cidOf(link);
+        if (!cid) {
+            setStatusMessage(ui('Paste the link of a published UGT plan.', 'Zalijepite poveznicu objavljenog UGT plana.'), true);
+            return;
+        }
+        if (await openUgtPlan(cid)) {
+            showUgtPlanOnMap();
+            markProjectDirty();
+        } else if (ugtPlan?.error) clearUgtPlan();
+    },
+    show: showUgtPlanOnMap,
+    remove() {
+        clearUgtPlan();
+        markProjectDirty();
+    },
+    state() {
+        if (!ugtPlan) return null;
+        const { cid, effects, error } = ugtPlan;
+        const href = CITY_CONFIG.providers?.ugtUrl ? new URL(`plans/${cid}`, CITY_CONFIG.providers.ugtUrl).href : null;
+        if (!effects) return { cid, href, error, loading: !error };
+        const progress = window.UgtPlan.progress(effects, ugtPlanDays());
+        return { cid, href, title: effects.title, totals: effects.totals, progress,
+            reached: window.UgtPlan.reachedByAny(effects, project.stations.map(station => station.catchmentPolygon).filter(Boolean), progress.month, turf) };
+    },
+};
 
 function buyTrain(line, offset) {
     if (!canAffordBuild(trainPriceEur(line)) || !addTrainToLine(line, offset)) return false;
@@ -6407,6 +6524,8 @@ function formatNumber(n) {
     return Math.round(n).toLocaleString(UI_LOCALE);
 }
 
+const formatSigned = n => `${n < 0 ? '−' : '+'}${formatNumber(Math.abs(n))}`;
+
 function formatCost(eur) {
     if (eur < 0) return `−${formatCost(-eur)}`;
     if (eur >= 1_000_000_000) return `${I18N.formatDecimal(eur / 1_000_000_000, 2)} ${ui('B', 'mlrd')} EUR`;
@@ -6771,6 +6890,9 @@ function normalizeSavedProjectData(rawData) {
         location,
         // City-finance.js checks every field when the budget is loaded.
         finance: rawData?.finance && typeof rawData.finance === 'object' ? rawData.finance : null,
+        // The neighbourhood plan and the days that have passed in it.
+        ugtPlan: window.UgtPlan.cidOf(rawData?.ugtPlan?.cid)
+            ? { cid: window.UgtPlan.cidOf(rawData.ugtPlan.cid), days: Math.max(0, Number(rawData.ugtPlan.days) || 0) } : null,
     };
 }
 
@@ -6874,6 +6996,7 @@ function buildCanonicalProjectData() {
         })),
         stations,
         transferLinks,
+        ...(ugtPlan ? { ugtPlan: { cid: ugtPlan.cid, days: Math.round(ugtPlanDays()) } } : {}),
         ...(window.cityFinance?.hasSavedActivity?.()
             ? { finance: {
                 ...window.cityFinance.serializeForProject(),
@@ -12148,6 +12271,8 @@ function buildSelectionHTML(type, ref) {
                 <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${station.walkMinutes > 0 ? `${station.walkMinutes} min` : ui('Off', 'Isključeno')}</button></div>
                 <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatReachCount(station.catchmentPopulation)}</span></div>
                 <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatReachCount(station.catchmentJobs)}</span></div>
+                ${station.plannedPopulation || station.plannedJobs
+                    ? `<div class="sel-row"><span class="sel-label">${ui('From the plan', 'Iz plana')}</span><span class="sel-value">${ui(`${formatSigned(station.plannedPopulation)} residents · ${formatSigned(station.plannedJobs)} jobs`, `${formatSigned(station.plannedPopulation)} stanovnika · ${formatSigned(station.plannedJobs)} radnih mjesta`)}</span></div>` : ''}
                 ${stationParcels && station.walkMinutes > 0
                     ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(station)}</div>` : ''}
             </details>
@@ -16390,6 +16515,7 @@ function applyStationCatchmentData(station, derivedData, walkMinutes) {
     }
     station.catchmentLayer = createStationCatchmentLayer(derivedData.catchmentPolygon);
     syncSelectedStationCatchmentHighlight();
+    if (ugtPlan?.effects) syncUgtPlan();
     // Catchment population/jobs affect gravity model attraction weights
     if (typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
 }
@@ -18706,6 +18832,10 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             syncFinanceParcelOverlays();
             window.refreshFundPanel?.();
         }
+        // The plan of the project, or one a link brought along with it.
+        if (ugtPlanFromUrl && !data.ugtPlan) void window.ugtPlanView.add(ugtPlanFromUrl);
+        else void openUgtPlan(data.ugtPlan?.cid, data.ugtPlan?.days);
+        ugtPlanFromUrl = null;
         updateTracksListUI();
         updateProjectSummary();
         projectDirty = false;
@@ -18794,6 +18924,7 @@ const loadProjectId = urlParams.get('project');
 // project here" back into someone else's project.
 const blankProjectRequested = !loadProjectId && urlParams.get('new') === '1';
 if (blankProjectRequested) setEditUnlocked(true, { clearHistory: true });
+if (blankProjectRequested && ugtPlanFromUrl) window.addEventListener('load', () => void window.ugtPlanView.add(ugtPlanFromUrl), { once: true });
 const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === 'live-network';
 // Coordinates are the canonical opening view. `loc` is accepted once for old
 // links, then removed after the page's synchronous boot so legacy lazy-load
@@ -19472,6 +19603,7 @@ function updateDemandClock(timestamp) {
                 ));
             }
         }
+        if (ugtPlan?.effects) syncUgtPlan();
         accumulatePassengers(accDelta);
         if (!isStation3DMapSuspended()) {
             updateDemandLabels(); // Only update labels when demand data changes (not every rAF)
