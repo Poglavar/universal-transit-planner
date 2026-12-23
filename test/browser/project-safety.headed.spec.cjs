@@ -1,7 +1,7 @@
 // What a visitor must be able to rely on: a link or a name cannot run code, a saved proposal opens
 // with the walking time it says, nothing replaces work in progress, and saving keeps what was made.
 const { test, expect } = require('./fixtures.cjs');
-const { drawRoute, openPlanner, placeStation, plannerState, waitForPlanner } = require('./planner-ui.cjs');
+const { clickMap, drawRoute, openPlanner, placeStation, plannerState, startRoute, waitForPlanner } = require('./planner-ui.cjs');
 
 const HOSTILE = '<img src=x onerror="window.injected=1">';
 const area = lon => ({ type: 'Polygon', coordinates: [[[lon, 45.8], [lon + 0.01, 45.8], [lon + 0.01, 45.81], [lon, 45.8]]] });
@@ -103,4 +103,87 @@ test('tracks without a line save, keep their prices and stay unsaved until the s
     projectDirty, PRICING_API.getObjectCosts('project:91')['station|0'], PRICING_API.getObjectCosts('draft'),
   ])).toEqual([false, 99000000, {}]);
   await expect(page.locator('.toast-action-btn')).toHaveText('Pogledaj ljestvicu');
+});
+
+// The planner's budget, limited to this much cash. It counts while the simulation runs.
+const limitBudget = (page, cashEur) => page.evaluate(cash => {
+  if (!document.getElementById('toggleTimeFlow').checked) document.getElementById('toggleTimeFlow').click();
+  cityFinance.loadSnapshot({ infiniteMoney: false, cashEur: cash }, { keepSimulationActive: true });
+}, cashEur);
+const money = page => page.evaluate(() => {
+  const { cashEur, buildSpendEur } = cityFinance.getState();
+  return { cashEur: Math.round(cashEur), buildSpendEur: Math.round(buildSpendEur), cost: Math.round(project.tracks.reduce((sum, track) => sum + track.cost, 0)) };
+});
+
+test('undoing a route returns its money, and a route too dear stays on the map as a draft', async ({ page }) => {
+  await openPlanner(page);
+  await limitBudget(page, 900e6);
+  await drawRoute(page);
+  await expect.poll(async () => (await money(page)).buildSpendEur).toBeGreaterThan(0);
+  const built = await money(page);
+  expect(built.buildSpendEur).toBe(built.cost);
+  // The calendar runs meanwhile, so the cash is only close to what the sum says.
+  expect(Math.abs(built.cashEur - (900e6 - built.cost))).toBeLessThan(5e6);
+  await page.evaluate(() => undoWork());
+  await expect.poll(async () => (await money(page)).buildSpendEur).toBe(0);
+  expect(Math.abs((await money(page)).cashEur - 900e6)).toBeLessThan(10e6);
+
+  await limitBudget(page, 1000);
+  await startRoute(page);
+  await clickMap(page, 0.38, 0.54);
+  await clickMap(page, 0.56, 0.5);
+  const points = await page.evaluate(() => currentLinePoints.length);
+  expect(points).toBeGreaterThan(1);
+  await page.evaluate(() => finishCurrentTrack());
+  await expect(page.locator('.toast-error', { hasText: 'Nedovoljno sredstava' })).toBeVisible();
+  expect(await page.evaluate(() => [currentMode, currentLinePoints.length, project.tracks.length])).toEqual(['drawLine', points, 0]);
+  await limitBudget(page, 900e6);
+  await page.evaluate(() => finishCurrentTrack());
+  await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(1);
+});
+
+test('a saved project opens with everything it was saved with', async ({ page }) => {
+  await openPlanner(page);
+  await limitBudget(page, 900e6);
+  await drawRoute(page);
+  await placeStation(page, 0, 0.3);
+  await placeStation(page, 0, 0.7);
+  await page.evaluate(() => {
+    project.stations[1].name = 'Ilica';
+    project.stations[1].autoNamed = false;
+    cityFinance.takeLoan(10e6);
+    markProjectDirty();
+    document.getElementById('toggleTimeFlow').click(); // stop the calendar
+  });
+  await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
+  const read = () => page.evaluate(() => JSON.parse(JSON.stringify(buildCanonicalProjectData())));
+  const saved = await read();
+  expect(saved.finance.builtPaid.tracks[0]).toBeGreaterThan(0);
+  expect(saved.stations.map(station => station.autoNamed)).toEqual([true, false]);
+
+  await serveProject(page, { ...savedProject(88), project_data: saved, computed_data: null });
+  await page.goto('/transit.html?project=88&lang=hr');
+  await waitForPlanner(page);
+  await expect.poll(() => page.evaluate(() => String(savedProjectId))).toBe('88');
+  await expect.poll(() => page.evaluate(() => projectDirty)).toBe(false);
+  expect(await read()).toEqual(saved);
+});
+
+test('a walking area the server could not give shows a dash, and can be asked for again', async ({ page }) => {
+  await openPlanner(page);
+  let failing = true;
+  await page.route('**/api/transit/station-catchment', route => (failing
+    ? route.fulfill({ status: 500, json: { error: 'down' } })
+    : route.fulfill({ json: { catchmentPolygon: area(15.95), catchmentPopulation: 4800, catchmentJobs: 2400 } })));
+  await serveProject(page, savedProject(88, { walkMinutes: 20 }));
+  await page.goto('/transit.html?project=88&lang=hr');
+  await waitForPlanner(page);
+  const retry = page.locator('.toast-action-btn', { hasText: 'Pokušaj ponovno' });
+  await expect(retry).toBeVisible();
+  await page.evaluate(() => selectObject('station', project.stations[0].id, project.stations[0]));
+  await expect(page.locator('.sel-pop-value')).toHaveText('—');
+  await expect(page.locator('#selectionSheet .ui-spinner')).toHaveCount(0);
+  failing = false;
+  await retry.click();
+  await expect(page.locator('.sel-pop-value')).toHaveText(/4.800/);
 });

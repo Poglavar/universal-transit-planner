@@ -33,15 +33,135 @@ test('infiniteMoney defaults to ON (unconstrained) and budget constrains builds 
     assert.equal(ctrl.canAfford(25_000_000).ok, false);
     assert.equal(ctrl.canAfford(25_000_000).shortfallEur, 5_000_000);
 
-    const spent = ctrl.spendForBuild(12_000_000);
-    assert.equal(spent.ok, true);
+    ctrl.setBuildSpend(12_000_000);
     assert.equal(ctrl.getState().cashEur, 8_000_000);
 
-    ctrl.refundForRemoval(4_000_000);
+    ctrl.setBuildSpend(8_000_000);
     assert.equal(ctrl.getState().cashEur, 12_000_000);
+    assert.equal(ctrl.getState().buildSpendEur, 8_000_000);
 });
 
-test('city parcel sales, loans, sim earnings, annual 20M transfer, and 1-year expropriations update budget accurately', () => {
+// Values from the vm's own realm, made comparable.
+const plain = value => JSON.parse(JSON.stringify(value));
+
+function site() {
+    const ledger = finance.createBuildLedger();
+    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false, cashEur: 200e6 });
+    const built = [];
+    return {
+        ledger, ctrl, built,
+        cash: () => ctrl.getState().cashEur / 1e6,
+        settle: () => ctrl.setBuildSpend(ledger.settle(built, { charge: ctrl.getState().budgetConstrained })),
+    };
+}
+
+test('undoing or removing what the budget built returns exactly what it paid', () => {
+    const { built, cash, settle } = site();
+    const track = { cost: 30e6 };
+    built.push(track); settle();
+    assert.equal(cash(), 170);
+    track.cost = 34e6; settle(); // a node dragged further out
+    track.cost = 30e6; settle(); // and undone
+    assert.equal(cash(), 170);
+    built.pop(); settle(); // the route itself undone
+    assert.equal(cash(), 200);
+    built.push(track); settle(); // redone
+    assert.equal(cash(), 170);
+});
+
+test('a tunnel is paid for when it is made, so removing it earns nothing', () => {
+    const { built, cash, settle } = site();
+    const track = { cost: 10e6 };
+    built.push(track); settle();
+    track.cost = 91e6; settle();
+    assert.equal(cash(), 109);
+    built.pop(); settle();
+    assert.equal(cash(), 200);
+});
+
+test('what was built for free pays nothing out, only later paid work comes back', () => {
+    const { ctrl, built, cash, settle } = site();
+    const track = { cost: 40e6 };
+    ctrl.setInfiniteMoney(true);
+    built.push(track); settle();
+    ctrl.setInfiniteMoney(false); settle();
+    assert.equal(cash(), 200);
+    track.cost = 60e6; settle();
+    assert.equal(cash(), 180);
+    built.pop(); settle();
+    assert.equal(cash(), 200);
+
+    const paused = { cost: 5e6 };
+    ctrl.setSimulationActive(false);
+    built.push(paused); settle();
+    ctrl.setSimulationActive(true); settle();
+    built.pop(); settle();
+    assert.equal(cash(), 200);
+});
+
+test('a split route, new unit prices and a reopened project keep what was already paid', () => {
+    const { ledger, built, cash, settle } = site();
+    const free = { cost: 40e6, lengthKm: 4 };
+    ledger.setPaid(free, 0); // already there when the project was opened
+    built.push(free); settle();
+    const halves = [{ cost: 10e6, lengthKm: 1 }, { cost: 30e6, lengthKm: 3 }];
+    ledger.split(free, halves);
+    built.splice(0, 1, ...halves); settle();
+    assert.equal(cash(), 200);
+
+    halves[0].cost = 25e6;
+    ledger.setPaid(halves[0]); settle();
+    assert.equal(cash(), 200);
+
+    const reopened = { cost: 12e6 };
+    ledger.setPaid(reopened, 9e6);
+    assert.equal(ledger.settle([reopened], { charge: true }), 9e6);
+});
+
+test('costs the cash cannot cover are owed, and stop new building', () => {
+    const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false, cashEur: 1e6 });
+    ctrl.advanceOneYear({ annualOperatingCostEur: 51e6 });
+    assert.equal(Math.round(ctrl.getState().cashEur), -30e6);
+    assert.equal(ctrl.canAfford(1).ok, false);
+    assert.equal(ctrl.repayLoan(10e6).ok, false);
+    ctrl.takeLoan(40e6);
+    assert.equal(ctrl.canAfford(5e6).ok, true);
+});
+
+test('fares follow the budget calendar, and no money moves with infinite money', () => {
+    const daily = finance.createController({ simulationActive: true, infiniteMoney: false });
+    const yearly = finance.createController({ simulationActive: true, infiniteMoney: false });
+    for (let day = 0; day < 365; day += 1) daily.advanceSimDays(1, { annualFareEur: 7.3e6 });
+    yearly.advanceOneYear({ annualFareEur: 7.3e6 });
+    assert.equal(Math.round(daily.getState().simEarningsEur), 7.3e6);
+    assert.equal(Math.round(daily.getState().cashEur), Math.round(yearly.getState().cashEur));
+
+    const free = finance.createController({ simulationActive: true, infiniteMoney: true });
+    free.advanceOneYear({ annualFareEur: 7.3e6, annualOperatingCostEur: 90e6 });
+    assert.equal(free.getState().cashEur, 20e6);
+    assert.equal(free.getState().currentYear, 2);
+    assert.equal(free.serializeForProject(), null);
+});
+
+test('a saved budget is read field by field, whatever it contains', () => {
+    const hostile = '"><img src=x onerror=alert(1)>';
+    const ctrl = finance.createController();
+    ctrl.loadSnapshot({
+        infiniteMoney: false, cashEur: 'lots', simDaysElapsed: -4, nextLoanId: hostile, extra: hostile,
+        loans: [{ id: hostile, remainingEur: 'NaN', annualPaymentEur: 2e6 }, null],
+        soldParcels: [{ parcelId: hostile }, { parcelId: 7, parcelNumber: {}, marketValueEur: 5e5, geometry: { type: 'Polygon', coordinates: 'no' } }],
+        expropriations: [{ id: hostile, parcelId: 8, costEur: 1e6, status: hostile }],
+    });
+    const state = ctrl.serialize();
+    assert.equal(JSON.stringify(state).includes('<img'), false);
+    assert.equal(state.cashEur, 20e6);
+    assert.equal(state.simDaysElapsed, 0);
+    assert.deepEqual(plain(state.soldParcels.map(p => [p.parcelId, p.parcelNumber, p.geometry])), [[7, null, null]]);
+    assert.deepEqual(plain(state.expropriations.map(p => [p.id, p.status, p.durationDays])), [[1, 'pending', 365]]);
+    assert.deepEqual(plain(finance.createController(state).serialize()), plain(state));
+});
+
+test('city parcel sales, loans, annual 20M transfer, and 1-year expropriations update budget accurately', () => {
     const ctrl = finance.createController({ simulationActive: true, infiniteMoney: false });
 
     // 1. Sell city-owned parcel at market value
@@ -62,19 +182,14 @@ test('city parcel sales, loans, sim earnings, annual 20M transfer, and 1-year ex
     // Cannot sell same parcel twice
     assert.equal(ctrl.sellCityParcel(cityParcel).ok, false);
 
-    // 2. Sim fare earnings credit budget
-    ctrl.recordSimEarnings(250_000);
-    assert.equal(ctrl.getState().cashEur, 21_450_000);
-    assert.equal(ctrl.getState().simEarningsEur, 250_000);
-
-    // 3. Municipal loan adds cash & respects debt limit
+    // 2. Municipal loan adds cash & respects debt limit
     const loan = ctrl.takeLoan(25_000_000);
     assert.equal(loan.ok, true);
     assert.equal(ctrl.getState().totalDebtEur, 25_000_000);
-    assert.equal(ctrl.getState().cashEur, 46_450_000);
+    assert.equal(ctrl.getState().cashEur, 46_200_000);
     assert.equal(ctrl.takeLoan(200_000_000).ok, false);
 
-    // 4. Start 1-year expropriation on a private parcel
+    // 3. Start 1-year expropriation on a private parcel
     const privateParcel = {
         parcel_id: 202,
         parcel_number: '88/3',
@@ -88,9 +203,9 @@ test('city parcel sales, loans, sim earnings, annual 20M transfer, and 1-year ex
     const exprop = ctrl.startExpropriation(privateParcel);
     assert.equal(exprop.ok, true);
     assert.equal(exprop.expropriation.status, 'pending');
-    assert.equal(ctrl.getState().cashEur, 45_850_000);
+    assert.equal(ctrl.getState().cashEur, 45_600_000);
 
-    // 5. Advance 1 full year: +20M city transfer, -annual loan payment, expropriation completes
+    // 4. Advance 1 full year: +20M city transfer, -annual loan payment, expropriation completes
     const yearRes = ctrl.advanceOneYear();
     assert.equal(Math.round(yearRes.transferEur), 20_000_000);
     assert.equal(yearRes.completedExpropriations.length, 1);
@@ -98,7 +213,7 @@ test('city parcel sales, loans, sim earnings, annual 20M transfer, and 1-year ex
     assert.ok(ctrl.getState().totalDebtEur < 25_000_000);
     assert.equal(ctrl.getState().currentYear, 2);
 
-    // 6. Early loan repayment reduces debt
+    // 5. Early loan repayment reduces debt
     const repay = ctrl.repayLoan(10_000_000);
     assert.equal(repay.ok, true);
     assert.ok(ctrl.getState().totalDebtEur < 15_000_000);

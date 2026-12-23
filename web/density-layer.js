@@ -574,9 +574,12 @@
         return false;
     }
 
-    function aggregateAreas(preparedAreas, residentsPoints, jobsPoints) {
+    // An area reaching past the loaded points has only part of its total, so it
+    // is marked as not loaded and drawn without a figure.
+    function aggregateAreas(preparedAreas, residentsPoints, jobsPoints, isAreaLoaded = () => true) {
         const areas = (preparedAreas || []).map(a => ({
             ...a,
+            loaded: isAreaLoaded(a.bbox),
             resSum: 0,
             jobSum: 0,
             total: 0,
@@ -925,6 +928,7 @@
                 this._residentsEnabled = Boolean(opts.residentsEnabled);
                 this._jobsEnabled = Boolean(opts.jobsEnabled);
                 this._preparedAreas = prepareAreaFeatures(opts.areasGeoJson);
+                this._isAreaLoaded = opts.isAreaLoaded;
                 this._locale = opts.locale || 'en';
                 this._formatTooltip = opts.formatTooltip || null;
                 this._padding = 0.25;
@@ -1016,6 +1020,10 @@
                     this._cachedKey = null;
                 }
                 if (next.locale !== undefined) this._locale = next.locale;
+                if (next.isAreaLoaded !== undefined) {
+                    this._isAreaLoaded = next.isAreaLoaded;
+                    dataChanged = true;
+                }
                 if (dataChanged) {
                     this._dataVersion += 1;
                     this._cachedKey = null;
@@ -1420,7 +1428,7 @@
                 const cacheKey = `areas:${this._dataVersion}:${this._areasVersion}`;
                 if (this._cachedKey !== cacheKey || !this._cachedData) {
                     this._cachedData = {
-                        areas: aggregateAreas(this._preparedAreas, res, job),
+                        areas: aggregateAreas(this._preparedAreas, res, job, this._isAreaLoaded),
                     };
                     this._cachedKey = cacheKey;
                 }
@@ -1450,7 +1458,7 @@
                         }
                     }
 
-                    if (value > 0) {
+                    if (area.loaded && value > 0) {
                         if (both) {
                             ctx.fillStyle = balanceColorForShare(area.jobShare, palettes.balanceStops);
                             ctx.globalAlpha = balanceAlphaForDensity(density) * (isBuildingZoom ? 0.36 : 0.78);
@@ -1477,7 +1485,7 @@
                     for (let i = 0; i < areas.length; i += 1) {
                         const area = areas[i];
                         const value = both ? area.total : (singleField === 'jobs' ? area.jobSum : area.resSum);
-                        if (!(value >= 50)) continue;
+                        if (!area.loaded || !(value >= 50)) continue;
                         const pt = map.latLngToContainerPoint([area.labelLat, area.labelLng]);
                         if (pt.x < 10 || pt.x > width - 10 || pt.y < 10 || pt.y > height - 10) continue;
                         const text = formatCompactCount(value, this._locale);

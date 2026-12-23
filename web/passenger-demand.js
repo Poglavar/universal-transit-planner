@@ -35,6 +35,19 @@ const PassengerDemand = (() => {
         return Math.exp(-(d * d) / (2 * sigma * sigma));
     }
 
+    // Hours of peak-rate travel in one day, per resident and per job.
+    const DAILY_PEAK_HOURS = (() => {
+        const day = profile => Array.from({ length: 96 }, (_, i) => profile(i / 4)).reduce((sum, v) => sum + v / 4, 0);
+        const base = day(baselineProfile);
+        return { resident: day(commuteProfile) + base, job: day(reverseCommuteProfile) + base };
+    })();
+
+    // The departures compute() spreads over a day at one station.
+    function dailyDepartures(station) {
+        return ((station.catchmentPopulation || 0) * DAILY_PEAK_HOURS.resident
+            + (station.catchmentJobs || 0) * DAILY_PEAK_HOURS.job) * TRIP_RATE_PER_HOUR;
+    }
+
     // Walking penalty for transferring between lines at a transfer station (minutes).
     const TRANSFER_WALK_MINUTES = 3;
 
@@ -303,5 +316,5 @@ const PassengerDemand = (() => {
         return result;
     }
 
-    return { compute, buildStationGraph, computeAllPairsShortestPaths, invalidateTopologyCache, invalidateGravityCache, TRANSFER_WALK_MINUTES };
+    return { compute, dailyDepartures, buildStationGraph, computeAllPairsShortestPaths, invalidateTopologyCache, invalidateGravityCache, TRANSFER_WALK_MINUTES };
 })();

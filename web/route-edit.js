@@ -103,7 +103,7 @@ function restoreRouteEditTransferLinks(snapshot) {
 function restoreRouteEditTrackSnapshot(snapshot) {
     const { track } = snapshot;
     if (!project.tracks.includes(track)) {
-        throw new Error('Trasa za poništavanje više nije u projektu.');
+        throw new Error(ui('The track to restore is no longer in the project.', 'Trasa za poništavanje više nije u projektu.'));
     }
     cancelTrackVerticalProfileWork(track);
     // A step that changed only heights leaves the stations where they are, so
@@ -167,7 +167,7 @@ function undoLastRouteEdit(expectedEntry = null) {
         entry = routeEditUndoHistory.undo();
     } catch (error) {
         console.error('Network edit undo failed:', error);
-        setStatusMessage(error.message || 'Poništavanje izmjene nije uspjelo.', true);
+        setStatusMessage(error.message || ui('The change could not be undone.', 'Poništavanje izmjene nije uspjelo.'), true);
         return false;
     } finally {
         refreshWorkBar();
@@ -367,15 +367,18 @@ function getTrackGeometryProblems(track) {
         problems.push({
             kind: 'curve',
             segmentIndices: [violation.segmentIndex],
-            message: `Zavoj je preoštar: dionici fali ${Math.ceil(violation.shortfallM)} m `
-                + `od potrebnih ${Math.ceil(violation.requiredM)} m.`,
+            message: ui(
+                `The curve is too sharp: the section is ${Math.ceil(violation.shortfallM)} m short of the ${Math.ceil(violation.requiredM)} m it needs.`,
+                `Zavoj je preoštar: dionici fali ${Math.ceil(violation.shortfallM)} m `
+                    + `od potrebnih ${Math.ceil(violation.requiredM)} m.`,
+            ),
         });
     }
     for (const detail of getSteepSegmentDetails(track)) {
         problems.push({
             kind: 'grade',
             segmentIndices: [detail.segmentIndex],
-            message: `Nagib prelazi ${gaugeConfig.maxInclinePct}%: `
+            message: ui(`The grade is over ${gaugeConfig.maxInclinePct}%: `, `Nagib prelazi ${gaugeConfig.maxInclinePct}%: `)
                 + formatSteepSegmentDetail(detail),
         });
     }
@@ -383,8 +386,11 @@ function getTrackGeometryProblems(track) {
         problems.push({
             kind: 'level-run',
             segmentIndices: detail.segmentIndices,
-            message: `Ravna razina ${detail.level > 0 ? '+1' : '−1'} ima ${detail.actualM.toFixed(1)} m, `
-                + `a treba najmanje ${TRACK_MIN_FULL_LEVEL_LENGTH_M} m.`,
+            message: ui(
+                `The level stretch at ${detail.level > 0 ? '+1' : '−1'} is ${detail.actualM.toFixed(1)} m long and needs at least ${TRACK_MIN_FULL_LEVEL_LENGTH_M} m.`,
+                `Ravna razina ${detail.level > 0 ? '+1' : '−1'} ima ${detail.actualM.toFixed(1)} m, `
+                    + `a treba najmanje ${TRACK_MIN_FULL_LEVEL_LENGTH_M} m.`,
+            ),
         });
     }
     for (const { station, alignment } of getUndergroundStationAlignments(track)) {
@@ -393,8 +399,11 @@ function getTrackGeometryProblems(track) {
             kind: 'station-alignment',
             envelopeLatLngs: alignment.envelopeLatLngs,
             segmentIndices: [],
-            message: `Podzemna stanica ${getStationDisplayName(station)} traži ravnu trasu: `
-                + `trasa ${describeUndergroundStationDrift(alignment)}.`,
+            message: ui(
+                `Underground station ${getStationDisplayName(station)} needs a straight track, but the track ${describeUndergroundStationDrift(alignment)}.`,
+                `Podzemna stanica ${getStationDisplayName(station)} traži ravnu trasu: `
+                    + `trasa ${describeUndergroundStationDrift(alignment)}.`,
+            ),
         });
     }
     return problems;
@@ -985,14 +994,14 @@ function updateVertexDragLegalityPreview(handle, track) {
     } else {
         clearVertexDragCurveWarnings();
         const label = validation.legal
-            ? '✓ Dopušten položaj'
+            ? ui('✓ Allowed position', '✓ Dopušten položaj')
             : validation.issueType === 'junction'
-                ? '✕ Spoj s drugom trasom mora ostati povezan'
+                ? ui('✕ The junction with the other track must stay connected', '✕ Spoj s drugom trasom mora ostati povezan')
                 : validation.issueType === 'station-alignment'
-                    ? '⚠ Podzemna stanica traži ravnu trasu'
+                    ? ui('⚠ An underground station needs a straight track', '⚠ Podzemna stanica traži ravnu trasu')
                     : validation.issueType === 'grade'
-                        ? '⚠ Nagib je prevelik'
-                        : '⚠ Puna razina je prekratka';
+                        ? ui('⚠ The grade is too steep', '⚠ Nagib je prevelik')
+                        : ui('⚠ The level stretch is too short', '⚠ Puna razina je prekratka');
         if (handle.getTooltip()) handle.setTooltipContent(label);
         else {
             handle.bindTooltip(label, {
@@ -1033,7 +1042,7 @@ function acceptTrackVertexCurveEdit(track) {
     if (validation.blocking) {
         const droppedLatLngs = track.latlngs.map(point => [point[0], point[1]]);
         flashTrackSegments({ latlngs: droppedLatLngs }, validation.segmentIndices);
-        setStatusMessage('Čvor je spoj s drugom trasom — mora ostati na mjestu spoja.', true);
+        setStatusMessage(ui('This node joins another track and must stay at the junction.', 'Čvor je spoj s drugom trasom — mora ostati na mjestu spoja.'), true);
         restoreRejectedTrackVertexDrag(track, state);
         return false;
     }
@@ -1061,25 +1070,39 @@ function describeSoftGeometryFault(track, validation) {
     const { worsened, worsenedSteep, worsenedShortLevelRuns } = validation;
     if (validation.issueType === 'station-alignment') {
         const worst = validation.worsenedStationAlignments[0];
-        return `Upozorenje: ${getStationDisplayName(worst.station)} je podzemna stanica — njezina `
-            + `peronska dvorana i grla su ravna građevina duga `
-            + `${UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS * 2} m, a trasa unutar stanice sada `
-            + `${describeUndergroundStationDrift(worst.alignment)}.`;
+        const lengthM = UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS * 2;
+        return ui(
+            `Warning: ${getStationDisplayName(worst.station)} is an underground station, a straight structure ${lengthM} m long, `
+                + `and the track inside it now ${describeUndergroundStationDrift(worst.alignment)}.`,
+            `Upozorenje: ${getStationDisplayName(worst.station)} je podzemna stanica — njezina `
+                + `peronska dvorana i grla su ravna građevina duga ${lengthM} m, a trasa unutar stanice sada `
+                + `${describeUndergroundStationDrift(worst.alignment)}.`,
+        );
     }
     if (worsened.length > 0) {
         const worst = worsened.reduce((left, right) => (right.shortfallM > left.shortfallM ? right : left));
-        return `Upozorenje: zavoj je preoštar — dionici fali ${Math.ceil(worst.shortfallM)} m `
-            + `od potrebnih ${Math.ceil(worst.requiredM)} m.`;
+        return ui(
+            `Warning: the curve is too sharp. The section is ${Math.ceil(worst.shortfallM)} m short of the ${Math.ceil(worst.requiredM)} m it needs.`,
+            `Upozorenje: zavoj je preoštar — dionici fali ${Math.ceil(worst.shortfallM)} m `
+                + `od potrebnih ${Math.ceil(worst.requiredM)} m.`,
+        );
     }
     if (worsenedSteep.length > 0) {
         const gaugeConfig = GAUGES[normalizeGauge(track.gauge)];
-        return `Upozorenje: nagib prelazi ${gaugeConfig.maxInclinePct}% za ${gaugeConfig.label}. `
+        return ui(
+            `Warning: the grade is over ${gaugeConfig.maxInclinePct}% for ${gaugeConfig.label}. `,
+            `Upozorenje: nagib prelazi ${gaugeConfig.maxInclinePct}% za ${gaugeConfig.label}. `,
+        )
             + worsenedSteep.map(detail => formatSteepSegmentDetail(detail)).join(' ');
     }
     const detail = worsenedShortLevelRuns[0];
-    return `Upozorenje: ravna razina ${detail.level > 0 ? '+1' : '−1'} mora imati najmanje `
-        + `${TRACK_MIN_FULL_LEVEL_LENGTH_M} m, a označena dionica ima ${detail.actualM.toFixed(1)} m `
-        + `(fali ${detail.shortfallM.toFixed(1)} m).`;
+    return ui(
+        `Warning: a level stretch at ${detail.level > 0 ? '+1' : '−1'} needs at least ${TRACK_MIN_FULL_LEVEL_LENGTH_M} m, `
+            + `and the marked section has ${detail.actualM.toFixed(1)} m (${detail.shortfallM.toFixed(1)} m short).`,
+        `Upozorenje: ravna razina ${detail.level > 0 ? '+1' : '−1'} mora imati najmanje `
+            + `${TRACK_MIN_FULL_LEVEL_LENGTH_M} m, a označena dionica ima ${detail.actualM.toFixed(1)} m `
+            + `(fali ${detail.shortfallM.toFixed(1)} m).`,
+    );
 }
 
 function showPreviewVertex(latlng) {
@@ -1126,8 +1149,11 @@ function canStartVertexPlacement({ notify = false } = {}) {
     const allowed = map.getZoom() >= TRACK_NODE_INSERT_MIN_ZOOM;
     if (!allowed && notify) {
         setStatusMessage(
-            `Približite kartu na razinu ${TRACK_NODE_INSERT_MIN_ZOOM} ili bliže prije dodavanja čvora. `
-            + 'Svi postojeći čvorovi ostaju vidljivi.',
+            ui(
+                `Zoom in to level ${TRACK_NODE_INSERT_MIN_ZOOM} or closer before adding a node. All existing nodes stay visible.`,
+                `Približite kartu na razinu ${TRACK_NODE_INSERT_MIN_ZOOM} ili bliže prije dodavanja čvora. `
+                    + 'Svi postojeći čvorovi ostaju vidljivi.',
+            ),
             true,
         );
     }
@@ -1183,7 +1209,7 @@ function isTooCloseToExistingVertex(track, latlng) {
 
 // Only the junction rule still refuses an insertion.
 function getInsertedVertexInvalidMessage() {
-    return 'Čvor nije dodan: spoj s drugom trasom mora ostati povezan.';
+    return ui('Node not added: the junction with the other track must stay connected.', 'Čvor nije dodan: spoj s drugom trasom mora ostati povezan.');
 }
 
 // Moving one vertex changes only its incoming and outgoing segments. Stations
@@ -1346,12 +1372,15 @@ function getShortFullLevelRunDetails(track, { nearVertexIndex = null } = {}) {
 }
 
 function formatSteepSegmentDetail(detail, vertexIndex = null) {
-    let label = 'Označeni odsjek';
+    let label = ui('The marked section', 'Označeni odsjek');
     if (vertexIndex != null) {
-        label = detail.segmentIndex < vertexIndex ? 'Prethodni odsjek' : 'Sljedeći odsjek';
+        label = detail.segmentIndex < vertexIndex ? ui('The previous section', 'Prethodni odsjek') : ui('The next section', 'Sljedeći odsjek');
     }
-    return `${label} ima ${Math.round(detail.actualM)} m; treba ${Math.ceil(detail.requiredM)} m `
-        + `(fali ${Math.ceil(detail.shortfallM)} m).`;
+    return ui(
+        `${label} is ${Math.round(detail.actualM)} m long and needs ${Math.ceil(detail.requiredM)} m (${Math.ceil(detail.shortfallM)} m short).`,
+        `${label} ima ${Math.round(detail.actualM)} m; treba ${Math.ceil(detail.requiredM)} m `
+            + `(fali ${Math.ceil(detail.shortfallM)} m).`,
+    );
 }
 
 // Collects the connected other-track endpoints that make this vertex a
@@ -1468,7 +1497,7 @@ function getTrackVertexRole(track, vertexIndex) {
 // civil-objects-view.js — one implementation, several nouns, so a fix to the
 // teens case can only be made in one place.
 function nodeCountText(count) {
-    return window.__civilObjectsView.countText(count, ['čvor', 'čvora', 'čvorova']);
+    return window.__civilObjectsView.countText(count, ui(['node', 'nodes', 'nodes'], ['čvor', 'čvora', 'čvorova']));
 }
 
 // A node sitting where the electrification changes is the thing that records
@@ -1531,13 +1560,18 @@ async function requestTrackVertexRemoval(track, vertexIndex) {
         : span;
     if (removable.length > 1) {
         const confirmed = await askConfirm(
-            `Na ovoj razini zumiranja ovdje je nacrtan samo ovaj čvor, a dionica ih ima `
-            + `${removable.length}. Uklanjanjem se brišu svi — inače bi zavoj ostao `
-            + 'gotovo isti, jer ga opisuju i susjedni čvorovi koji sada nisu vidljivi. '
-            + 'Želite li ukloniti samo jedan čvor, približite kartu.',
+            ui(
+                `At this zoom level only this node is drawn, but the section has ${removable.length}. All of them will be removed, `
+                    + 'because the hidden neighbours would otherwise keep the curve almost the same. '
+                    + 'To remove just one node, zoom in.',
+                `Na ovoj razini zumiranja ovdje je nacrtan samo ovaj čvor, a dionica ih ima `
+                    + `${removable.length}. Uklanjanjem se brišu svi — inače bi zavoj ostao `
+                    + 'gotovo isti, jer ga opisuju i susjedni čvorovi koji sada nisu vidljivi. '
+                    + 'Želite li ukloniti samo jedan čvor, približite kartu.',
+            ),
             {
-                title: 'Ukloniti cijelu dionicu čvorova?',
-                confirmLabel: `Ukloni ${nodeCountText(removable.length)}`,
+                title: ui('Remove the whole run of nodes?', 'Ukloniti cijelu dionicu čvorova?'),
+                confirmLabel: ui(`Remove ${nodeCountText(removable.length)}`, `Ukloni ${nodeCountText(removable.length)}`),
             },
         );
         if (!confirmed) return false;
@@ -1563,18 +1597,21 @@ function removeTrackVertices(track, requestedIndices) {
     const removable = requested.filter((index) => {
         const role = getTrackVertexRole(track, index);
         if (!role.removable) {
-            blocked.push(role.reason || 'Ovaj čvor ne može se ukloniti.');
+            blocked.push(role.reason || ui('This node cannot be removed.', 'Ovaj čvor ne može se ukloniti.'));
             return false;
         }
         if (isElectrificationBoundaryVertex(track, chainage, index)) {
-            blocked.push('Čvor ostaje jer je granica elektrifikacije. '
-                + 'Prvo postavite isto stanje na obje susjedne dionice.');
+            blocked.push(ui(
+                'The node stays because electrification changes there. Set both neighbouring sections to the same state first.',
+                'Čvor ostaje jer je granica elektrifikacije. '
+                    + 'Prvo postavite isto stanje na obje susjedne dionice.',
+            ));
             return false;
         }
         return true;
     });
     if (removable.length === 0) {
-        setStatusMessage(blocked[0] || 'Ovaj čvor ne može se ukloniti.', true);
+        setStatusMessage(blocked[0] || ui('This node cannot be removed.', 'Ovaj čvor ne može se ukloniti.'), true);
         return false;
     }
 
@@ -1611,21 +1648,21 @@ function removeTrackVertices(track, requestedIndices) {
     const candidateCurveShortfall = candidateCurve.violations
         .reduce((sum, violation) => sum + violation.shortfallM, 0);
     if (candidateCurveShortfall > baselineCurveShortfall + TRACK_CURVE_LENGTH_EPSILON_M) {
-        warnings.push('zavoj je sada preoštar');
+        warnings.push(ui('the curve is now too sharp', 'zavoj je sada preoštar'));
     }
     const baselineSteepShortfall = getSteepSegmentDetails(track)
         .reduce((sum, detail) => sum + detail.shortfallM, 0);
     const candidateSteepShortfall = getSteepSegmentDetails(candidateTrack)
         .reduce((sum, detail) => sum + detail.shortfallM, 0);
     if (candidateSteepShortfall > baselineSteepShortfall + 0.2) {
-        warnings.push('rampa je sada prestrma');
+        warnings.push(ui('the ramp is now too steep', 'rampa je sada prestrma'));
     }
     const baselineLevelRunShortfall = getShortFullLevelRunDetails(track)
         .reduce((sum, detail) => sum + detail.shortfallM, 0);
     const candidateLevelRunShortfall = getShortFullLevelRunDetails(candidateTrack)
         .reduce((sum, detail) => sum + detail.shortfallM, 0);
     if (candidateLevelRunShortfall > baselineLevelRunShortfall + 0.2) {
-        warnings.push('puna razina je sada prekratka');
+        warnings.push(ui('the level stretch is now too short', 'puna razina je sada prekratka'));
     }
     // Removing a node straightens the chord it spanned — which can just as
     // easily bow the route through an underground station box as a drag can.
@@ -1635,8 +1672,8 @@ function removeTrackVertices(track, requestedIndices) {
     );
     if (candidateAlignments.length > 0) {
         const worst = candidateAlignments[0];
-        warnings.push(`trasa kroz ${getStationDisplayName(worst.station)} `
-            + `${describeUndergroundStationDrift(worst.alignment)}`);
+        warnings.push(ui('the track through ', 'trasa kroz ')
+            + `${getStationDisplayName(worst.station)} ${describeUndergroundStationDrift(worst.alignment)}`);
     }
 
     track.latlngs.splice(0, track.latlngs.length, ...candidateLatLngs);
@@ -1665,18 +1702,18 @@ function removeTrackVertices(track, requestedIndices) {
         effectElement.addEventListener('animationend', () => map.removeLayer(removalMarker), { once: true });
     }
     const removedText = removable.length === 1
-        ? 'Čvor je uklonjen'
-        : `Uklonjeno čvorova: ${removable.length}`;
-    const skipped = blocked.length > 0 ? ` Zadržano čvorova: ${blocked.length}.` : '';
+        ? ui('Node removed', 'Čvor je uklonjen')
+        : ui(`Nodes removed: ${removable.length}`, `Uklonjeno čvorova: ${removable.length}`);
+    const skipped = blocked.length > 0 ? ui(` Nodes kept: ${blocked.length}.`, ` Zadržano čvorova: ${blocked.length}.`) : '';
     const undoEntry = pushRouteEditUndoSnapshot(
         undoSnapshot,
         I18N.t(removable.length === 1 ? 'stepRemoveNode' : 'stepRemoveNodes'),
         removable.length === 1 ? I18N.t('undoneRemoveNode') : I18N.t('undoneRemoveNodes', { count: removable.length }),
     );
     setStatusMessage(warnings.length > 0
-        ? `${removedText}, ali: ${warnings.join('; ')}.${skipped}`
+        ? `${removedText}, ${ui('but', 'ali')}: ${warnings.join('; ')}.${skipped}`
         : `${removedText}.${skipped}`, warnings.length > 0, {
-        label: 'Poništi',
+        label: ui('Undo', 'Poništi'),
         onClick: () => undoLastRouteEdit(undoEntry),
     });
     return true;
@@ -1772,8 +1809,8 @@ function removeEdgeNode(track, vertexIndex) {
         effectElement.addEventListener('animationend', () => map.removeLayer(removalMarker), { once: true });
     }
     const undoEntry = pushRouteEditUndoSnapshot(undoSnapshot, I18N.t('stepRemoveNode'), I18N.t('undoneRemoveNode'));
-    setStatusMessage('Čvor je uklonjen.', false, {
-        label: 'Poništi',
+    setStatusMessage(ui('Node removed.', 'Čvor je uklonjen.'), false, {
+        label: ui('Undo', 'Poništi'),
         onClick: () => undoLastRouteEdit(undoEntry),
     });
     return true;
@@ -2252,7 +2289,7 @@ function insertTrackVertex(track, lat, lon) {
 
     const snappedLatLng = L.latLng(snap.lat, snap.lon);
     if (isTooCloseToExistingVertex(track, snappedLatLng)) {
-        setStatusMessage('Ovdje već postoji čvor. Povucite postojeći ili kliknite dalje od njega.', true);
+        setStatusMessage(ui('There is already a node here. Drag it, or click further away.', 'Ovdje već postoji čvor. Povucite postojeći ili kliknite dalje od njega.'), true);
         return false;
     }
     return insertTrackVertexOnSegment(track, snap.segmentIndex, [snap.lat, snap.lon]);
@@ -2387,7 +2424,7 @@ function syncExclusiveEditInteractivity() {
 // the one just drawn.
 function enterEditMode({ focusTrack = null } = {}) {
     if ((project.tracks || []).length === 0) {
-        setStatusMessage('Nema mreže za uređivanje. Nacrtajte prvo trasu.', true);
+        setStatusMessage(ui('There is no network to edit. Draw a track first.', 'Nema mreže za uređivanje. Nacrtajte prvo trasu.'), true);
         return false;
     }
     if (selectedObject) deselectObject();
@@ -2410,7 +2447,7 @@ function finishEditMode() {
     routeEditFocusTrack = null;
     setMode('explore');
     closeSelectionDisplay();
-    setStatusMessage('Uređivanje mreže završeno.');
+    setStatusMessage(ui('Network editing finished.', 'Uređivanje mreže završeno.'));
 }
 
 // Live legality while a station is being dragged, mirroring what vertex drags
@@ -2560,9 +2597,13 @@ function attachStationDrag(station) {
                 showUndergroundStationAlignmentFault(
                     track,
                     alignment,
-                    `${getStationDisplayName(station)} ne može stajati ovdje: `
-                    + `trasa skreće ${alignment.driftM.toFixed(1)} m od osi stanice. `
-                    + 'Podzemna stanica traži ravnu trasu po cijeloj svojoj duljini.',
+                    ui(
+                        `${getStationDisplayName(station)} cannot stand here: the track ${describeUndergroundStationDrift(alignment)}. `
+                            + 'An underground station needs a straight track along its whole length.',
+                        `${getStationDisplayName(station)} ne može stajati ovdje: `
+                            + `trasa ${describeUndergroundStationDrift(alignment)}. `
+                            + 'Podzemna stanica traži ravnu trasu po cijeloj svojoj duljini.',
+                    ),
                 );
                 return;
             }
@@ -2575,7 +2616,7 @@ function attachStationDrag(station) {
         const undoSnapshot = station._moveUndoSnapshot;
         delete station._moveStartLatLng;
         delete station._moveUndoSnapshot;
-        setStatusMessage(`${getStationDisplayName(station)} pomaknuta ${Math.round(movedM)} m.`);
+        setStatusMessage(ui(`${getStationDisplayName(station)} moved ${Math.round(movedM)} m.`, `${getStationDisplayName(station)} pomaknuta ${Math.round(movedM)} m.`));
         finalizeStationDrag(station);
         if (undoSnapshot && movedM > 0.05) {
             pushRouteEditUndoSnapshot(
@@ -2601,7 +2642,7 @@ async function finalizeStationDrag(station) {
         })
         .map(l => l.id);
     for (const linkId of brokenLinkIds) removeTransferLink(linkId);
-    if (brokenLinkIds.length > 0) setStatusMessage('Presjedanje uklonjeno — stanice su predaleko.');
+    if (brokenLinkIds.length > 0) setStatusMessage(ui('Transfer removed: the stations are too far apart.', 'Presjedanje uklonjeno — stanice su predaleko.'));
 
     markProjectDirty();
     // A newer refresh (another drag, a vertex edit on this track, a new walking
@@ -2613,16 +2654,16 @@ async function finalizeStationDrag(station) {
         station.catchmentLayer = null;
     }
 
-    let data = { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
+    beginCatchmentBusy();
+    let data;
     try {
-        if (walkMinutes > 0) {
-            data = await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
-        }
-    } catch (err) {
-        console.error('Station catchment refresh error:', err);
+        data = await loadStationCatchment(station, walkMinutes);
+    } finally {
+        endCatchmentBusy();
     }
     if (!project.stations.includes(station)) return;
     if (isCurrent()) applyStationCatchmentData(station, data, walkMinutes);
+    reportMissingCatchments();
 
     if (line) rebuildLineProfilePreservingTrains(line);
     updateProjectSummary({ markDirty: false });
@@ -2649,6 +2690,6 @@ async function finalizeStationDrag(station) {
 function blockSidebarRouteActionDuringEdit() {
     if (currentMode !== 'edit') return false;
     removeSidebarHighlight();
-    setStatusMessage('Najprije završite uređivanje mreže.');
+    setStatusMessage(ui('Finish editing the network first.', 'Najprije završite uređivanje mreže.'));
     return true;
 }

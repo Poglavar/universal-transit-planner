@@ -398,6 +398,10 @@
     // literal. Exact matching prevents project names and imported data from
     // being translated accidentally.
     const ENGLISH_TEXT = Object.freeze({
+        'Projekt nema valjane podatke.': 'The project has no valid data.',
+        'Projekt nema valjanih trasa.': 'The project has no valid tracks.',
+        'Datoteka je prevelika za ovaj ZIP izvoz.': 'The file is too large for this ZIP export.',
+        'Neispravan datum izvoza.': 'The export date is not valid.',
         'Ljestvica': 'Leaderboard',
         'Planer': 'Planner',
         'Info i upute': 'Help',

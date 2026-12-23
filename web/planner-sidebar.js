@@ -632,7 +632,7 @@
     fundEls.expropList.hidden = !hasExprop;
     if (hasExprop) {
       const ordered = st.expropriations.slice().reverse();
-      const structureKey = ordered.map(ex => `${ex.id}:${ex.status}`).join('|');
+      const structureKey = ordered.map(ex => `${ex.id}:${ex.parcelId}:${ex.status}`).join('|');
       if (structureKey !== lastExpropStructureKey) {
         fundEls.expropList.innerHTML = ordered.map(ex => {
           const isDone = ex.status === 'completed';
@@ -688,7 +688,8 @@
       const annualOp = typeof window.getNetworkAnnualOperatingCostEur === 'function'
         ? window.getNetworkAnnualOperatingCostEur()
         : 0;
-      const res = window.cityFinance?.advanceOneYear({ annualOperatingCostEur: annualOp });
+      const annualFareEur = window.getNetworkAnnualFareEur?.() ?? 0;
+      const res = window.cityFinance?.advanceOneYear({ annualFareEur, annualOperatingCostEur: annualOp });
       if (typeof markProjectDirty === 'function') markProjectDirty();
       const done = res?.completedExpropriations?.length || 0;
       setStatusMessage(done > 0

@@ -280,15 +280,26 @@
         return projectId == null || projectId === '' ? 'draft' : `project:${projectId}`;
     }
 
+    // An unsaved draft exists only on the page it is drawn on, and so do its
+    // prices: kept in the browser they would turn up in the next draft.
+    let draftObjectCosts = null;
+
     function loadObjectCosts() {
-        const raw = readStorage(OBJECT_COST_STORAGE_KEY);
-        if (!raw) return {};
+        let all = {};
         try {
-            const parsed = JSON.parse(raw);
-            return parsed && typeof parsed === 'object' ? parsed : {};
+            const parsed = JSON.parse(readStorage(OBJECT_COST_STORAGE_KEY) || '{}');
+            if (parsed && typeof parsed === 'object') all = parsed;
         } catch (error) {
-            return {};
+            /* unreadable prices are no prices */
         }
+        delete all.draft;
+        if (draftObjectCosts) all.draft = { ...draftObjectCosts };
+        return all;
+    }
+
+    function saveObjectCosts({ draft = null, ...saved }) {
+        draftObjectCosts = draft;
+        writeStorage(OBJECT_COST_STORAGE_KEY, JSON.stringify(saved));
     }
 
     function getObjectCosts(scope, all = loadObjectCosts()) {
@@ -315,7 +326,7 @@
             delete bucket[chainage];
             changed = true;
         }
-        if (changed) writeStorage(OBJECT_COST_STORAGE_KEY, JSON.stringify(all));
+        if (changed) saveObjectCosts(all);
     }
 
     function setObjectCost(scope, objectKey, costEur) {
@@ -323,7 +334,7 @@
         if (!objectKey || !Number.isFinite(eur) || eur < 0) return getObjectCosts(scope);
         const all = loadObjectCosts();
         all[scope] = { ...(all[scope] || {}), [objectKey]: Math.round(eur) };
-        writeStorage(OBJECT_COST_STORAGE_KEY, JSON.stringify(all));
+        saveObjectCosts(all);
         return getObjectCosts(scope);
     }
 
@@ -332,7 +343,7 @@
         if (all[scope]) {
             delete all[scope][objectKey];
             if (Object.keys(all[scope]).length === 0) delete all[scope];
-            writeStorage(OBJECT_COST_STORAGE_KEY, JSON.stringify(all));
+            saveObjectCosts(all);
         }
         return getObjectCosts(scope);
     }
@@ -340,7 +351,7 @@
     function clearObjectCosts(scope) {
         const all = loadObjectCosts();
         delete all[scope];
-        writeStorage(OBJECT_COST_STORAGE_KEY, JSON.stringify(all));
+        saveObjectCosts(all);
         return {};
     }
 

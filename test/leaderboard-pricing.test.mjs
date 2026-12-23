@@ -8,6 +8,7 @@ const browser = vm.createContext({ localStorage: {
     getItem: key => local.get(key), setItem: (key, value) => local.set(key, value),
     removeItem: key => local.delete(key),
 } });
+const pricingSource = await readFile(new URL('../web/transit-pricing.js', import.meta.url), 'utf8');
 for (const name of ['planner-grade/civil-objects', 'transit-pricing']) {
     vm.runInContext(await readFile(new URL('../web/' + name + '.js', import.meta.url), 'utf8'), browser);
 }
@@ -80,4 +81,28 @@ test('public mode retains custom rates and per-project overrides for the next co
     assert.equal(pricing.getObjectCosts(objectCostScope(1))['station|0'], 53000);
     assert.equal(pricing.isPriceChange(pricing.OBJECT_COST_STORAGE_KEY), true);
     assert.equal(pricing.isPriceChange('other-setting'), false);
+});
+
+test('prices typed for an unsaved draft last as long as its page, and never reach the browser store', () => {
+    const store = new Map();
+    const page = () => {
+        const context = vm.createContext({ localStorage: {
+            getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value),
+        } });
+        vm.runInContext(pricingSource, context);
+        return context.TransitPricing;
+    };
+    const first = page();
+    first.setObjectCost('project:5', 'track|0', 7);
+    first.setObjectCost('draft', 'track|0', 9);
+    assert.equal(first.getObjectCosts('draft')['track|0'], 9);
+    first.clearObjectCost('project:5', 'missing');
+    assert.equal(first.getObjectCosts('draft')['track|0'], 9);
+
+    // What an older version of the planner left behind.
+    const [key] = [...store.keys()];
+    store.set(key, JSON.stringify({ ...JSON.parse(store.get(key)), draft: { 'track|0': 11 } }));
+    const next = page();
+    assert.equal(next.hasObjectCosts('draft'), false);
+    assert.equal(next.getObjectCosts('project:5')['track|0'], 7);
 });

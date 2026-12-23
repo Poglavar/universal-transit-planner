@@ -132,3 +132,32 @@ test('both entrypoints request the matching localization revision instead of cac
         for (const script of scripts) assert.ok(version(page, script), script);
     }
 });
+
+// A message shown in English must have English text: both languages at the call, or a catalogue entry.
+test('no planner message exists only in Croatian', async () => {
+    const { translateText } = i18n('en');
+    const literal = /'[^'\n]*'|`[^`]*`/g;
+    const croatianOnly = [];
+    for (const file of ['transit', 'route-edit', 'work-bar', 'planner-sidebar']) {
+        const code = (await read(`web/${file}.js`)).replace(/^\s*(?:\/\/|\*|<!--).*$/gm, '');
+        // Take out ui(...) with everything inside it.
+        let rest = '';
+        for (let at = 0; at < code.length;) {
+            const call = code.slice(at).search(/\bui\(/);
+            if (call < 0) { rest += code.slice(at); break; }
+            rest += code.slice(at, at + call);
+            at += call + 2;
+            let depth = 0;
+            do {
+                if (code[at] === '(') depth += 1;
+                if (code[at] === ')') depth -= 1;
+                at += 1;
+            } while (depth > 0 && at < code.length);
+        }
+        for (const [quoted] of rest.matchAll(literal)) {
+            const text = quoted.slice(1, -1).replace(/\$\{[^}]*\}/g, '7').trim();
+            if (/[čćžšđ]/i.test(text) && !/[<>;]/.test(text) && translateText(text) === text) croatianOnly.push(`${file}: ${text}`);
+        }
+    }
+    assert.deepEqual(croatianOnly, []);
+});

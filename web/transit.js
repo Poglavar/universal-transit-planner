@@ -94,7 +94,6 @@ const PARCEL_VALUATION_URL = apiEndpoint('/parcels/ownership-valuation');
 const CITY_FINANCE_STORAGE_KEY = 'utp-city-finance-v1';
 let financeParcelOverlaysLayer = null;
 let fundSelectedParcelLayer = null;
-let lastSyncedFinanceRevenue = 0;
 let lastFinancePersistAt = 0;
 
 function loadSavedCityFinanceState() {
@@ -129,6 +128,32 @@ function getNetworkAnnualOperatingCostEur() {
     });
 }
 window.getNetworkAnnualOperatingCostEur = getNetworkAnnualOperatingCostEur;
+
+// A year of fares at today's network, for the budget calendar: the riders the
+// demand model sends out in a day, as far as the line's trains can carry them.
+const SERVICE_HOURS_PER_DAY = 18;
+function getNetworkAnnualFareEur() {
+    if (typeof PassengerDemand === 'undefined') return 0;
+    const counted = new Set();
+    let ridersPerDay = 0;
+    for (const line of project.lines) {
+        const trains = (line.trains || []).length;
+        const stops = (line.stationIds || []).map(id => _stationById.get(id))
+            .filter(station => station && station.stationType !== 'depot');
+        if (!trains || stops.length < 2) continue;
+        const gauge = normalizeGauge(line.gauge);
+        const oneWayHours = getLineLengthKm(line) / LINE_SPEED_KMH[gauge]
+            + stops.length * getLineStopDwellSeconds(line) / 3600;
+        if (!(oneWayHours > 0)) continue;
+        const places = trains * TRAIN_CAPACITY[gauge] * SERVICE_HOURS_PER_DAY / oneWayHours;
+        const riders = stops.filter(station => !counted.has(station))
+            .reduce((sum, station) => sum + PassengerDemand.dailyDepartures(station), 0);
+        stops.forEach(station => counted.add(station));
+        ridersPerDay += Math.min(riders, places);
+    }
+    return Math.round(ridersPerDay * 365 * FARE_EUR);
+}
+window.getNetworkAnnualFareEur = getNetworkAnnualFareEur;
 
 window.cityFinance = window.__cityFinance
     ? window.__cityFinance.createController(loadSavedCityFinanceState(), {
@@ -223,9 +248,33 @@ function highlightFundParcelGeometry(parcel) {
     }).addTo(map);
 }
 
-function trySpendBuildCost(costEur) {
+const buildLedger = window.__cityFinance?.createBuildLedger() ?? null;
+
+// Brings the budget in line with what stands on the map. Runs with every project
+// summary, so building, undo, removal and a dearer alignment all count the same.
+function settleBuildBudget() {
+    if (!buildLedger || !window.cityFinance) return;
+    const before = window.cityFinance.getState();
+    window.cityFinance.setBuildSpend(
+        buildLedger.settle([...project.tracks, ...project.stations], { charge: before.budgetConstrained }),
+    );
+    if (before.cashEur >= 0 && window.cityFinance.getState().cashEur < 0) {
+        setStatusMessage(ui(
+            'The budget is overdrawn. Nothing new can be built until it is positive again.',
+            'Proračun je u minusu. Nova gradnja nije moguća dok ponovno ne bude u plusu.',
+        ), true, { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') });
+    }
+}
+
+// The price of these objects changed without anything being built: other unit
+// prices, or a project whose terrain arrived after it was opened.
+function keepPaidBuildCosts(objects) {
+    if (buildLedger) for (const object of objects) buildLedger.setPaid(object);
+}
+
+function canAffordBuild(costEur) {
     if (!window.cityFinance) return true;
-    const res = window.cityFinance.spendForBuild(costEur);
+    const res = window.cityFinance.canAfford(costEur);
     if (res.ok) return true;
     setStatusMessage(
         ui(
@@ -236,10 +285,6 @@ function trySpendBuildCost(costEur) {
         { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') },
     );
     return false;
-}
-
-function refundBuildCost(amountEur) {
-    window.cityFinance?.refundForRemoval(amountEur);
 }
 
 function estimateDraftTrackCost(gauge, latlngs, trackLevel) {
@@ -264,22 +309,27 @@ async function inspectParcelValuationAt(latlng) {
         latlng: [latlng.lat, latlng.lng],
     };
     selectObject('parcelValuation', 'loading', loadingRef, latlng);
+    // A newer click, or closing the panel, replaces what this answer was for.
+    const stillWanted = () => selectedObject?.ref === loadingRef;
     try {
         const url = `${PARCEL_VALUATION_URL}?lat=${encodeURIComponent(latlng.lat.toFixed(6))}&lng=${encodeURIComponent(latlng.lng.toFixed(6))}`;
-        const response = await fetch(url, { cache: 'no-store' });
+        const response = await fetchWhenFree(url, { cache: 'no-store' });
+        if (!stillWanted()) return;
         if (response.status === 404) {
-            if (selectedObject?.type === 'parcelValuation') deselectObject();
+            deselectObject();
             setStatusMessage(ui('No cadastral parcel at that point.', 'Na toj točki nema katastarske čestice.'));
             return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const parcel = await response.json();
+        if (!stillWanted()) return;
         parcel.latlng = [latlng.lat, latlng.lng];
         selectObject('parcelValuation', parcel.parcel_id, parcel, latlng);
         highlightFundParcelGeometry(parcel);
     } catch (error) {
         console.warn('[fund] parcel valuation lookup failed:', error?.message || error);
-        if (selectedObject?.type === 'parcelValuation') deselectObject();
+        if (!stillWanted()) return;
+        deselectObject();
         setStatusMessage(ui('Could not load parcel valuation.', 'Učitavanje vrijednosti čestice nije uspjelo.'), true);
     }
 }
@@ -820,6 +870,7 @@ let densityDisplayMode = DENSITY_LAYER_API
     : 'heatmap';
 let densityCompositeLayer = null;
 let densityAreasGeoJson = null;
+let densityAreaBoxes = []; // the extent of each area, as map bounds
 let densityAreasPromise = null;
 let densityAreasFailed = false;
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
@@ -867,6 +918,8 @@ function endCatchmentBusy() {
     if (catchmentBusyCount === 0 && typeof window.syncProjectReach === 'function') {
         window.syncProjectReach();
     }
+    // An open station shows a spinner until the last request is done.
+    if (catchmentBusyCount === 0 && selectedObject?.type === 'station') refreshSelectedObjectDetails();
 }
 window.isCatchmentRecalculating = () => catchmentBusyCount > 0;
 const catchmentStatsDiv = document.getElementById('catchmentStats');
@@ -908,9 +961,9 @@ function updateParcelHelp() {
 }
 
 function stationParcelMarkup(target) {
-    const data = target?.loading || !target?.catchmentPolygon || (target?.id != null && isCatchmentRecalculating())
-        ? undefined
-        : stationParcels.read(target.catchmentPolygon);
+    const loading = target?.loading || (target?.id != null && target.id !== 'point' && isCatchmentRecalculating());
+    const data = loading ? undefined
+        : target?.catchmentPolygon ? stationParcels.read(target.catchmentPolygon) : null;
     return window.__stationParcels.markup(data, parcelMode, ui, formatNumber);
 }
 
@@ -2777,7 +2830,7 @@ async function removeLocalPvi(track, dM) {
         const regenerated = track.verticalProfile.pvis.some(
             (p) => Math.abs(p.dM - removedDM) <= PVI_SAME_NODE_TOLERANCE_M);
         if (regenerated) {
-            setStatusMessage('Ovaj čvor drži stanica ili nagib — ne može se ukloniti.', true);
+            setStatusMessage(ui('A station or a grade needs this node, so it cannot be removed.', 'Ovaj čvor drži stanica ili nagib — ne može se ukloniti.'), true);
         } else {
             recordProfileEdit(before, I18N.t('stepRemoveHeightNode'));
             markTrackProfileEdited();
@@ -2831,8 +2884,11 @@ async function recomputeTrackProfile(track) {
         recordProfileEdit(before, I18N.t('stepStraightenProfile'));
         markTrackProfileEdited();
         setStatusMessage(
-            `Visinski profil izravnan između ${pins.length} pričvršćenih čvorova `
-            + '(ravne dionice; pričvršćene visine nepromijenjene).',
+            ui(
+                `Height profile straightened between ${pins.length} pinned nodes. The pinned heights are unchanged.`,
+                `Visinski profil izravnan između ${pins.length} pričvršćenih čvorova `
+                    + '(ravne dionice; pričvršćene visine nepromijenjene).',
+            ),
         );
     }
 }
@@ -2874,6 +2930,10 @@ let editProfileVisible = true;
 // panel refreshes the strip too), else the strip if it shows that route, as it
 // does for the route being edited, which is not a selection.
 function refreshTrackViews(track) {
+    if (track._openedWithoutProfile) {
+        delete track._openedWithoutProfile;
+        keepPaidBuildCosts([track, ...project.stations.filter(station => station.trackId === track.id)]);
+    }
     updateProjectSummary({ pricesOnly: true });
     if (selectedObject?.type === 'track' && selectedObject.ref === track) renderSelectionSheet();
     else if (elevationDockTargetTrack() === track) updateElevationDock();
@@ -3261,15 +3321,15 @@ function stripCabRideDirection(track) {
 function rideCabToTrackChainage(track, dM) {
     if (!track || !Number.isFinite(dM)) return;
     const line = linesUsingTrack(track)[0];
-    if (!line) { setStatusMessage('Trasa nije dio linije — nema vozila za kabinu.', true); return; }
+    if (!line) { setStatusMessage(ui('This track is not part of a line, so there is no vehicle to ride.', 'Trasa nije dio linije — nema vozila za kabinu.'), true); return; }
     const profile = getLineMotionProfile(line);
-    if (!profile || profile.totalLengthMeters <= 0) { setStatusMessage('Linija nema voznu trasu.', true); return; }
+    if (!profile || profile.totalLengthMeters <= 0) { setStatusMessage(ui('This line has no track to run on.', 'Linija nema voznu trasu.'), true); return; }
     const [lat, lng] = latLngAtChainage(track, dM);
     const offset = getOffsetOnLine(L.latLng(lat, lng), profile);
-    if (offset == null) { setStatusMessage('Ne mogu odrediti mjesto na liniji.', true); return; }
+    if (offset == null) { setStatusMessage(ui('Could not find this place on the line.', 'Ne mogu odrediti mjesto na liniji.'), true); return; }
     const clampedOffset = Math.max(0, Math.min(profile.totalLengthMeters, offset));
     const train = (line.trains && line.trains[0]) || addTrainToLine(line, clampedOffset);
-    if (!train) { setStatusMessage('Ne mogu pripremiti vozilo na liniji.', true); return; }
+    if (!train) { setStatusMessage(ui('Could not prepare a vehicle on this line.', 'Ne mogu pripremiti vozilo na liniji.'), true); return; }
     train.distanceMeters = clampedOffset;
     train.pendingDirection = null;
     train.pauseRemainingSeconds = 0;
@@ -5029,6 +5089,7 @@ function splitTrackAtPoint(track, lat, lng) {
     });
 
     carrySplitProfile(track, trackA, trackB, junctionPt);
+    buildLedger?.split(track, [trackA, trackB]);
 
     // Reassign stations to the correct half based on proximity
     for (const station of project.stations) {
@@ -6224,7 +6285,7 @@ function startExtendFromEndpoint(track, endpointIndex) {
 
     currentLinePoints.push([latlng.lat, latlng.lng]);
     renderDraft();
-    setStatusMessage('Produžite trasu — kliknite točke, spojite na drugu trasu ili završite.');
+    setStatusMessage(ui('Extend the track: click points, connect to another track or finish.', 'Produžite trasu — kliknite točke, spojite na drugu trasu ili završite.'));
 }
 
 window.addEventListener('beforeunload', event => {
@@ -6257,6 +6318,7 @@ function formatNumber(n) {
 }
 
 function formatCost(eur) {
+    if (eur < 0) return `−${formatCost(-eur)}`;
     if (eur >= 1_000_000_000) return `${I18N.formatDecimal(eur / 1_000_000_000, 2)} ${ui('B', 'mlrd')} EUR`;
     if (eur >= 1_000_000) return `${I18N.formatDecimal(eur / 1_000_000, 1)} ${ui('M', 'mil.')} EUR`;
     return `${formatNumber(eur)} EUR`;
@@ -6353,6 +6415,7 @@ function refreshSelectedObjectDetails() {
 
 function applyPricingOverrides() {
     recomputeProjectCostsFromPricing();
+    keepPaidBuildCosts([...project.tracks, ...project.stations]);
     syncPricingLabels();
     updateTracksListUI();
     updateProjectSummary({ pricesOnly: true });
@@ -6533,7 +6596,7 @@ function normalizeStationName(value) {
 // never on open (inserting vertices would invalidate the saved height profile).
 function normalizeSavedProjectData(rawData) {
     if (!PROJECT_LIFECYCLE_API.isCurrentProject(rawData)) {
-        throw new Error('Projekt nema valjanih trasa.');
+        throw new Error(ui('The project has no valid tracks.', 'Projekt nema valjanih trasa.'));
     }
     const rawTracks = rawData.tracks;
     const tracks = rawTracks
@@ -6582,6 +6645,7 @@ function normalizeSavedProjectData(rawData) {
                 latlng,
                 stationType: st?.stationType === 'depot' ? 'depot' : 'normal',
                 name: normalizeStationName(st?.name),
+                autoNamed: typeof st?.autoNamed === 'boolean' ? st.autoNamed : undefined,
             };
         })
         .filter(Boolean);
@@ -6615,6 +6679,8 @@ function normalizeSavedProjectData(rawData) {
         stations,
         transferLinks,
         location,
+        // City-finance.js checks every field when the budget is loaded.
+        finance: rawData?.finance && typeof rawData.finance === 'object' ? rawData.finance : null,
     };
 }
 
@@ -6719,7 +6785,13 @@ function buildCanonicalProjectData() {
         stations,
         transferLinks,
         ...(window.cityFinance?.hasSavedActivity?.()
-            ? { finance: window.cityFinance.serializeForProject() }
+            ? { finance: {
+                ...window.cityFinance.serializeForProject(),
+                builtPaid: {
+                    tracks: project.tracks.map(track => Math.round(buildLedger.paidFor(track))),
+                    stations: validStations.map(({ station }) => Math.round(buildLedger.paidFor(station))),
+                },
+            } }
             : {}),
     };
 }
@@ -7269,17 +7341,24 @@ function showTrackCurveViolation(gauge, latlngs, violations) {
         { gauge, curveViolations: violations },
     );
     const shortfallLabel = violations.length === 1
-        ? `Označenom odsjeku nedostaje ${Math.ceil(worstShortfallM)} m`
-        : `Na označenim odsjecima nedostaje do ${Math.ceil(worstShortfallM)} m`;
+        ? ui(`The marked section is ${Math.ceil(worstShortfallM)} m too short`, `Označenom odsjeku nedostaje ${Math.ceil(worstShortfallM)} m`)
+        : ui(`The marked sections are up to ${Math.ceil(worstShortfallM)} m too short`, `Na označenim odsjecima nedostaje do ${Math.ceil(worstShortfallM)} m`);
     const angleCount = getCurveViolationVertexIndices(violations).length;
     const anglePointerLabel = angleCount === 1
-        ? 'Crveni znak ∠ pokazuje problematični zavoj.'
-        : 'Crveni znakovi ∠ pokazuju problematične zavoje.';
+        ? ui('The red ∠ sign shows the curve.', 'Crveni znak ∠ pokazuje problematični zavoj.')
+        : ui('The red ∠ signs show the curves.', 'Crveni znakovi ∠ pokazuju problematične zavoje.');
+    const centerlineRadiusM = Math.ceil(getPlannerCenterlineMinCurveRadiusMeters(gauge));
     setStatusMessage(
-        `Zavoj je preoštar za dvokolosiječnu ${config.label} trasu `
-        + `(min unutarnji polumjer ${config.minCurveRadiusM} m; os trase ${Math.ceil(getPlannerCenterlineMinCurveRadiusMeters(gauge))} m). `
-        + `${anglePointerLabel} ${shortfallLabel} za neprekinuti luk. `
-        + 'Pomaknite točku ili produžite odsjek.',
+        ui(
+            `The curve is too sharp for a double ${config.label} track `
+                + `(smallest inner radius ${config.minCurveRadiusM} m; centreline ${centerlineRadiusM} m). `
+                + `${anglePointerLabel} ${shortfallLabel} for an unbroken arc. `
+                + 'Move the point or lengthen the section.',
+            `Zavoj je preoštar za dvokolosiječnu ${config.label} trasu `
+                + `(min unutarnji polumjer ${config.minCurveRadiusM} m; os trase ${centerlineRadiusM} m). `
+                + `${anglePointerLabel} ${shortfallLabel} za neprekinuti luk. `
+                + 'Pomaknite točku ili produžite odsjek.',
+        ),
         true,
     );
 }
@@ -8268,12 +8347,12 @@ function getStationUndergroundAlignment(track, station) {
 function describeUndergroundStationAlignment(alignment) {
     const faults = [];
     if (alignment.driftM > UNDERGROUND_STATION_STRAIGHT_TOLERANCE_METERS) {
-        faults.push(`trasa skreće ${alignment.driftM.toFixed(1)} m od osi stanice`);
+        faults.push(ui(`the track bends ${alignment.driftM.toFixed(1)} m off the station's axis`, `trasa skreće ${alignment.driftM.toFixed(1)} m od osi stanice`));
     }
     if (alignment.levelErrorM > UNDERGROUND_STATION_LEVEL_TOLERANCE_METERS) {
-        faults.push(`trasa mijenja visinu za ${alignment.levelErrorM.toFixed(1)} m unutar stanice`);
+        faults.push(ui(`the track changes height by ${alignment.levelErrorM.toFixed(1)} m inside the station`, `trasa mijenja visinu za ${alignment.levelErrorM.toFixed(1)} m unutar stanice`));
     }
-    return faults.join(' i ');
+    return faults.join(ui(' and ', ' i '));
 }
 
 // Whether a station may be PLACED (or moved) here. Deliberately the horizontal
@@ -8301,7 +8380,7 @@ function isUndergroundStationPlaceable(alignment) {
 // the grade. (describeUndergroundStationAlignment still reports both faults —
 // that one belongs to the station's sheet, where the level error is real news.)
 function describeUndergroundStationDrift(alignment) {
-    return `skreće ${alignment.driftM.toFixed(1)} m od osi stanice`;
+    return ui(`bends ${alignment.driftM.toFixed(1)} m off the station's axis`, `skreće ${alignment.driftM.toFixed(1)} m od osi stanice`);
 }
 
 // A station's structure has to FIT on the route it sits on. The profile-span
@@ -8320,8 +8399,12 @@ function stationFitsOnTrack(track, dM, halfSpanM) {
 }
 
 function getStationFitMessage(halfSpanM, typeLabel) {
-    return `${typeLabel} je duga ${Math.round(halfSpanM * 2)} m i mora cijela stati na trasu — `
-        + `postavite je barem ${Math.round(halfSpanM)} m od kraja trase, ili produžite trasu.`;
+    return ui(
+        `${I18N.translateText(typeLabel)}: ${Math.round(halfSpanM * 2)} m long, and all of it must fit on the track. `
+            + `Place it at least ${Math.round(halfSpanM)} m from the end, or extend the track.`,
+        `${typeLabel} je duga ${Math.round(halfSpanM * 2)} m i mora cijela stati na trasu — `
+            + `postavite je barem ${Math.round(halfSpanM)} m od kraja trase, ili produžite trasu.`,
+    );
 }
 
 // Name of the STRUCTURE (distinct from getStationTypeLabel above, which names
@@ -8338,10 +8421,13 @@ function getStationStructureLabel(kind) {
 }
 
 function getUndergroundStationAlignmentMessage(alignment) {
-    return `Podzemna stanica traži ravnu trasu kroz cijelu stanicu `
-        + `(${UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS * 2} m: peronska dvorana i oba grla): `
-        + `trasa skreće ${alignment.driftM.toFixed(1)} m od osi stanice. `
-        + 'Izravnajte trasu, pa postavite stanicu.';
+    const lengthM = UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS * 2;
+    return ui(
+        `An underground station needs a straight track through its whole length (${lengthM} m), `
+            + `but the track ${describeUndergroundStationDrift(alignment)}. Straighten the track, then place the station.`,
+        `Podzemna stanica traži ravnu trasu kroz cijelu stanicu (${lengthM} m: peronska dvorana i oba grla): `
+            + `trasa ${describeUndergroundStationDrift(alignment)}. Izravnajte trasu, pa postavite stanicu.`,
+    );
 }
 
 // Every underground station on this track that the caller has to keep legal.
@@ -9621,10 +9707,26 @@ function getNetworkErrorMessage(url) {
     return url === ISOCHRONE_URL ? valhallaUnavailableMessage : apiUnavailableMessage;
 }
 
+// The API answers 429 or 503 with Retry-After when it is busy and has not
+// started the work. Asks again after that wait, unless it is a long one.
+const BUSY_RETRIES = 4;
+const BUSY_MAX_WAIT_S = 15;
+async function fetchWhenFree(url, init = {}) {
+    for (let attempt = 0; ; attempt += 1) {
+        const response = await fetch(url, init);
+        const waitS = Number(response.headers.get('Retry-After'));
+        if (![429, 503].includes(response.status) || attempt >= BUSY_RETRIES
+            || !(waitS > 0) || waitS > BUSY_MAX_WAIT_S) return response;
+        // Spread out, so that many waiting stations do not all return at once.
+        await new Promise(resolve => setTimeout(resolve, waitS * 1000 * (1 + Math.random())));
+        init.signal?.throwIfAborted();
+    }
+}
+
 async function fetchJson(url, payload, options = {}) {
     let response;
     try {
-        response = await fetch(url, {
+        response = await fetchWhenFree(url, {
             method: 'POST',
             headers: getPostHeaders(url),
             body: JSON.stringify(payload),
@@ -9659,18 +9761,43 @@ async function fetchCatchmentStats(polygon, options = {}) {
 }
 
 async function fetchCachedStationCatchment(lat, lng, walkMinutes, options = {}) {
-    const response = await fetch(STATION_CATCHMENT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lat, lng, walkMinutes }),
-        signal: options.signal,
-    });
-    if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || `Station catchment request failed (${response.status})`);
-    }
-    return response.json();
+    return fetchJson(STATION_CATCHMENT_URL, { lat, lng, walkMinutes }, options);
 }
+
+// A walking area that is switched off has nobody in it. One that could not be
+// loaded is unknown, which must never read as zero residents.
+const NO_CATCHMENT = Object.freeze({ catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 });
+const UNKNOWN_CATCHMENT = Object.freeze({ catchmentPolygon: null, catchmentPopulation: null, catchmentJobs: null });
+
+async function loadStationCatchment(station, walkMinutes) {
+    if (walkMinutes <= 0) return NO_CATCHMENT;
+    try {
+        return window.__networkReach.original(station, walkMinutes)
+            || await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
+    } catch (error) {
+        console.error('Station catchment error:', error);
+        return UNKNOWN_CATCHMENT;
+    }
+}
+
+const stationCatchmentMissing = station => station.walkMinutes > 0 && !Number.isFinite(station.catchmentPopulation);
+
+// Returns whether anything is missing, after telling the user and offering another try.
+function reportMissingCatchments() {
+    const count = project.stations.filter(stationCatchmentMissing).length;
+    if (!count) return false;
+    setStatusMessage(ui(
+        `The walking area could not be loaded for ${count} of ${project.stations.length} stations.`,
+        `Pješački doseg nije učitan za ${count} od ${project.stations.length} stanica.`,
+    ), true, {
+        label: ui('Try again', 'Pokušaj ponovno'),
+        onClick: () => recalculatePlacedStationsForCurrentWalkTime(null, { missingOnly: true }),
+    });
+    return true;
+}
+
+// People or jobs in a walking area; a dash when the figure is unknown.
+const formatReachCount = value => Number.isFinite(value) ? formatNumber(value) : '—';
 
 function getOutermostPolygon(polygonData) {
     if (!polygonData || !polygonData.features || polygonData.features.length === 0) return null;
@@ -9728,6 +9855,10 @@ function showDisabledCatchmentStatsPanel() {
 function formatDensityAreaTooltip(area, { residentsEnabled, jobsEnabled, locale }) {
     const fmt = n => Math.round(n).toLocaleString(locale);
     const rows = [`<strong>${escapeHtml(area.name)}</strong>`];
+    if (!area.loaded) {
+        rows.push(`<div class="tip-meta">${ui('Loading…', 'Učitavam…')}</div>`);
+        return rows.join('');
+    }
     if (residentsEnabled) {
         rows.push(`<div class="tip-row"><span class="tip-res">${ui('Residents', 'Stanovnici')}</span><span>${fmt(area.resSum)} (${fmt(area.resDensity)}/km²)</span></div>`);
     }
@@ -9753,6 +9884,8 @@ async function ensureDensityAreasLoaded() {
             const data = await resp.json();
             if (Array.isArray(data?.features) && data.features.length > 0) {
                 densityAreasGeoJson = data;
+                densityAreaBoxes = DENSITY_LAYER_API.prepareAreaFeatures(data)
+                    .map(({ bbox: [west, south, east, north] }) => L.latLngBounds([south, west], [north, east]));
                 return data;
             }
         }
@@ -9766,6 +9899,7 @@ async function ensureDensityAreasLoaded() {
         if (densityDisplayMode === 'areas') {
             syncDensityLayers();
             updateHeatmapButtons();
+            refreshVisibleHeatmaps();
         }
     });
     return densityAreasPromise;
@@ -9895,8 +10029,11 @@ function syncDensityLayers() {
         void ensureDensityAreasLoaded();
     }
 
+    const loaded = Object.values(heatmaps).filter(state => state.enabled).map(state => state.fetchedBounds);
     const nextState = {
         mode,
+        isAreaLoaded: ([west, south, east, north]) =>
+            loaded.every(bounds => bounds?.contains([[south, west], [north, east]])),
         residentsEnabled: heatmaps.residents.enabled,
         jobsEnabled: heatmaps.jobs.enabled,
         residentsPoints: heatmaps.residents.points,
@@ -9930,6 +10067,7 @@ function setDensityDisplayMode(nextMode, { syncUrl = true } = {}) {
     }
     syncDensityLayers();
     updateHeatmapButtons();
+    refreshVisibleHeatmaps();
     if (syncUrl) syncMapLayersToUrl();
 }
 
@@ -9956,6 +10094,17 @@ function clearHeatmapLayer(field, { syncUrl = true } = {}) {
     if (syncUrl) syncMapLayersToUrl();
 }
 
+// What has to be loaded for the current view. An area's total needs all of its
+// buildings, so the areas display reaches to the far edge of every area in view.
+function densityBoundsNeeded() {
+    const view = map.getBounds();
+    const needed = L.latLngBounds(view.getSouthWest(), view.getNorthEast());
+    if (densityDisplayMode === 'areas') {
+        for (const box of densityAreaBoxes) if (box.intersects(view)) needed.extend(box);
+    }
+    return needed;
+}
+
 async function loadHeatmap(field) {
     const state = heatmaps[field];
     if (!state.enabled) return;
@@ -9963,7 +10112,7 @@ async function loadHeatmap(field) {
     const controller = new AbortController();
     state.request = controller;
     updateHeatmapButtons();
-    const paddedBounds = map.getBounds().pad(0.25);
+    const paddedBounds = map.getBounds().pad(0.25).extend(densityBoundsNeeded());
     const bbox = [paddedBounds.getWest(), paddedBounds.getSouth(), paddedBounds.getEast(), paddedBounds.getNorth()].join(',');
     try {
         const response = await fetch(BUILDINGS_HEATMAP_URL+'?bbox='+bbox+'&field='+field, {signal:controller.signal});
@@ -9996,11 +10145,11 @@ function toggleHeatmap(field) {
 }
 
 function refreshVisibleHeatmaps() {
-    const viewBounds = map.getBounds();
+    const boundsNeeded = densityBoundsNeeded();
     const needed = [];
     for (const [field, state] of Object.entries(heatmaps)) {
         if (!state.enabled) continue;
-        if (state.fetchedBounds && state.fetchedBounds.contains(viewBounds)) continue;
+        if (state.fetchedBounds && state.fetchedBounds.contains(boundsNeeded)) continue;
         state.request?.abort();
         state.request = null;
         needed.push(field);
@@ -10250,7 +10399,7 @@ function createRailStationsLayer(stations) {
         stations,
         'rail-station-marker',
         '<span class="rail-station-marker-diamond"></span>',
-        'Postojeća željeznička stanica'
+        ui('Existing railway station', 'Postojeća željeznička stanica')
     );
 }
 
@@ -10259,7 +10408,7 @@ function createTramStopsLayer(stops) {
         stops,
         'tram-stop-marker',
         '<span class="tram-stop-marker-dot"></span>',
-        'Postojeća tramvajska stanica'
+        ui('Existing tram stop', 'Postojeća tramvajska stanica')
     );
 }
 
@@ -10272,7 +10421,7 @@ async function loadRailStationsData() {
             })
             .then(payload => {
                 if (!Array.isArray(payload)) {
-                    throw new Error('Neispravan format popisa zeljeznickih stanica.');
+                    throw new Error(ui('The railway station list is not valid.', 'Neispravan format popisa zeljeznickih stanica.'));
                 }
                 railStationsResolvedData = payload;
                 return payload;
@@ -10295,7 +10444,7 @@ async function loadTramStopsData() {
             })
             .then(payload => {
                 if (!Array.isArray(payload)) {
-                    throw new Error('Neispravan format popisa tramvajskih stanica.');
+                    throw new Error(ui('The tram stop list is not valid.', 'Neispravan format popisa tramvajskih stanica.'));
                 }
                 tramStopsResolvedData = payload;
                 return payload;
@@ -10334,8 +10483,8 @@ async function toggleRailStations() {
         if (window.railwaySim) window.railwaySim.setEnabled(simulationAvailable);
         if (simulationAvailable && !referenceRailVisible && !referenceRailLoading) void toggleReferenceRailProjects({keepView:true});
         setStatusMessage(stations.length > 0
-            ? `Prikazano ${formatNumber(stations.length)} postojećih željezničkih stanica.`
-            : 'Prikazan je željeznički promet.');
+            ? ui(`Showing ${formatNumber(stations.length)} existing railway stations.`, `Prikazano ${formatNumber(stations.length)} postojećih željezničkih stanica.`)
+            : ui('Showing railway traffic.', 'Prikazan je željeznički promet.'));
     } catch (error) {
         console.error('Rail stations load error:', error);
         setStatusMessage('Učitavanje željezničkih stanica nije uspjelo.', true);
@@ -10374,8 +10523,8 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
         }
         if (!keepView) fitMapToConnectedReferenceRailContext();
         setStatusMessage(count > 0
-            ? `Prikazano ${formatNumber(count)} dionica drugih projekata na karti i u 3D prikazu.`
-            : 'Za ovo područje nema pripremljenih drugih željezničkih projekata.');
+            ? ui(`Showing ${formatNumber(count)} sections of other projects on the map and in 3D.`, `Prikazano ${formatNumber(count)} dionica drugih projekata na karti i u 3D prikazu.`)
+            : ui('No other railway projects are prepared for this area.', 'Za ovo područje nema pripremljenih drugih željezničkih projekata.'));
     } catch (error) {
         console.error('Reference rail projects load error:', error);
         referenceRailVisible = false;
@@ -10424,7 +10573,7 @@ async function ensureRailStationsVisible() {
     if (railStationsVisible) return;
     await toggleRailStations();
     if (!railStationsVisible) {
-        throw new Error('Učitavanje željezničke mreže nije uspjelo.');
+        throw new Error(ui('The railway network could not be loaded.', 'Učitavanje željezničke mreže nije uspjelo.'));
     }
 }
 
@@ -10432,7 +10581,7 @@ async function ensureTramStopsVisible() {
     if (tramStopsVisible) return;
     await toggleTramStops();
     if (!tramStopsVisible) {
-        throw new Error('Učitavanje tramvajske mreže nije uspjelo.');
+        throw new Error(ui('The tram network could not be loaded.', 'Učitavanje tramvajske mreže nije uspjelo.'));
     }
 }
 
@@ -10472,7 +10621,7 @@ async function waitForStation3D() {
             ? station3D.preload()
             : station3D;
     }
-    const detail = window.__station3DLoadError?.message || 'nepoznata pogreška modula';
+    const detail = window.__station3DLoadError?.message || ui('unknown module error', 'nepoznata pogreška modula');
     throw new Error(`Station3D module failed to load: ${detail}`);
 }
 
@@ -10508,7 +10657,7 @@ async function applyLiveNetworkScene(options = {}) {
     if (linkedCabStation) {
         if (!planner3DOpenIntentIsCurrent(openGeneration)) return false;
         if (typeof tramSim.openCabAtStop !== 'function') {
-            throw new Error('Ova verzija tramvajske mreže ne podržava duboki link za stanicu.');
+            throw new Error(ui('This version of the tram network does not support links to a stop.', 'Ova verzija tramvajske mreže ne podržava duboki link za stanicu.'));
         }
         selection = tramSim.openCabAtStop({
             station: linkedCabStation,
@@ -10519,7 +10668,7 @@ async function applyLiveNetworkScene(options = {}) {
         const routeLabel = escapeHtml(selection.trip.routeName || '?');
         const startLabel = escapeHtml(selection.startStop?.name || linkedCabStation);
         const goalLabel = escapeHtml(selection.goalStop?.name || '?');
-        setStatusMessage(`Otvorena kabina na stanici ${startLabel}, linija ${routeLabel}, cilj ${goalLabel}.`);
+        setStatusMessage(ui(`Cab opened at ${startLabel}, line ${routeLabel} to ${goalLabel}.`, `Otvorena kabina na stanici ${startLabel}, linija ${routeLabel}, cilj ${goalLabel}.`));
     } else {
         const focusOptions = {
             openCab: openRandomTramCab,
@@ -10540,14 +10689,14 @@ async function applyLiveNetworkScene(options = {}) {
             });
         }
         if (!selection) {
-            throw new Error('Nije moguće pripremiti tramvaj za ovu poveznicu.');
+            throw new Error(ui('No tram could be prepared for this link.', 'Nije moguće pripremiti tramvaj za ovu poveznicu.'));
         }
 
         const routeLabel = escapeHtml(selection.trip.routeName || '?');
         if (openRandomTramCab) {
-            setStatusMessage(`Otvorena kabina nasumičnog tramvaja linije ${routeLabel}.`);
+            setStatusMessage(ui(`Cab opened on a random line ${routeLabel} tram.`, `Otvorena kabina nasumičnog tramvaja linije ${routeLabel}.`));
         } else {
-            setStatusMessage(`Nasumični tramvaj linije ${routeLabel} je označen na karti.`);
+            setStatusMessage(ui(`A random line ${routeLabel} tram is marked on the map.`, `Nasumični tramvaj linije ${routeLabel} je označen na karti.`));
         }
     }
 }
@@ -10610,9 +10759,12 @@ function validateNewTrackLocation(latlngs) {
     if (newLoc === projLoc) return { ok: true };
     const supported = registry.ids.map(locationLabel).join(', ');
     if (!newLoc) {
-        return { ok: false, message: `Crtanje je podržano samo u pripremljenim lokacijama: ${supported}. Ovo područje još nije pripremljeno.` };
+        return { ok: false, message: ui(`Drawing works only in prepared places: ${supported}. This area is not prepared yet.`, `Crtanje je podržano samo u pripremljenim lokacijama: ${supported}. Ovo područje još nije pripremljeno.`) };
     }
-    return { ok: false, message: `Ovaj projekt je u lokaciji ${locationLabel(projLoc)}. Za planiranje u ${locationLabel(newLoc)} započnite novi projekt (odaberite tu lokaciju).` };
+    return { ok: false, message: ui(
+        `This project is in ${locationLabel(projLoc)}. To plan in ${locationLabel(newLoc)}, start a new project there.`,
+        `Ovaj projekt je u lokaciji ${locationLabel(projLoc)}. Za planiranje u ${locationLabel(newLoc)} započnite novi projekt (odaberite tu lokaciju).`,
+    ) };
 }
 
 // An empty project adopts the location of its first point in memory. The point
@@ -10665,7 +10817,7 @@ function checkFirstDrawPointLocation(lat, lng) {
     if (newLoc === projLoc) return 'ok';
     if (!newLoc) {
         const supported = registry.ids.map(locationLabel).join(', ');
-        setStatusMessage(`Crtanje je podržano samo u pripremljenim lokacijama: ${supported}. Ovo područje još nije pripremljeno.`, true);
+        setStatusMessage(ui(`Drawing works only in prepared places: ${supported}. This area is not prepared yet.`, `Crtanje je podržano samo u pripremljenim lokacijama: ${supported}. Ovo područje još nije pripremljeno.`), true);
         return 'blocked';
     }
     const hasContent = project.tracks.length > 0 || project.stations.length > 0;
@@ -10675,10 +10827,10 @@ function checkFirstDrawPointLocation(lat, lng) {
         return 'ok';
     }
     openDiscardDraftModal(() => startFreshProjectInLocation(newLoc), {
-        title: 'Nova lokacija?',
-        message: `Ova točka je u lokaciji ${locationLabel(newLoc)}, a vaš projekt je u ${locationLabel(projLoc)}. Želite li započeti novi projekt ovdje? Trenutni projekt bit će uklonjen.`,
-        cancelLabel: 'Odustani',
-        confirmLabel: `Novi projekt u ${locationLabel(newLoc)}`,
+        title: ui('New place?', 'Nova lokacija?'),
+        message: ui(`This point is in ${locationLabel(newLoc)}, but your project is in ${locationLabel(projLoc)}. Start a new project here? The current project will be removed.`, `Ova točka je u lokaciji ${locationLabel(newLoc)}, a vaš projekt je u ${locationLabel(projLoc)}. Želite li započeti novi projekt ovdje? Trenutni projekt bit će uklonjen.`),
+        cancelLabel: I18N.t('cancel'),
+        confirmLabel: ui(`New project in ${locationLabel(newLoc)}`, `Novi projekt u ${locationLabel(newLoc)}`),
     });
     return 'prompt';
 }
@@ -10692,7 +10844,7 @@ async function applyWalk3DLink(options = {}) {
         proposalIds = null,
     } = options;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-        throw new Error('Za 3D šetnju trebate zadati lat i lon.');
+        throw new Error(ui('A 3D walk link needs lat and lon.', 'Za 3D šetnju trebate zadati lat i lon.'));
     }
     const openGeneration = beginPlanner3DOpenIntent();
     const hasReferenceTramSimulation = deeplinkHasReferenceTramSimulation(lat, lon);
@@ -10730,7 +10882,7 @@ async function applyWalk3DLink(options = {}) {
         proposalIds: proposalRail.proposalIds.length > 0 ? proposalRail.proposalIds : proposalIds,
         prefetchedProposals: proposalRail.prefetchedProposals,
     });
-    setStatusMessage('Otvorena 3D šetnja na podijeljenoj lokaciji.');
+    setStatusMessage(ui('3D walk opened at the shared place.', 'Otvorena 3D šetnja na podijeljenoj lokaciji.'));
     return true;
 }
 
@@ -10916,7 +11068,7 @@ async function applySharedTram3DLink(options = {}) {
     }
     await waitForStation3D();
     if (typeof tramSim.openCabFromSharedPosition !== 'function') {
-        throw new Error('Ova verzija tramvajske mreže ne podržava dijeljenje 3D vožnje.');
+        throw new Error(ui('This version of the tram network does not support shared 3D rides.', 'Ova verzija tramvajske mreže ne podržava dijeljenje 3D vožnje.'));
     }
     const selection = tramSim.openCabFromSharedPosition({
         line,
@@ -10932,7 +11084,7 @@ async function applySharedTram3DLink(options = {}) {
     const routeLabel = escapeHtml(selection.trip.routeName || '?');
     const startLabel = escapeHtml(selection.startStop?.name || station || stop || '?');
     const goalLabel = escapeHtml(selection.goalStop?.name || '?');
-    setStatusMessage(`Otvorena podijeljena 3D vožnja: ${routeLabel}, od ${startLabel} prema ${goalLabel}.`);
+    setStatusMessage(ui(`Shared 3D ride opened: ${routeLabel}, from ${startLabel} to ${goalLabel}.`, `Otvorena podijeljena 3D vožnja: ${routeLabel}, od ${startLabel} prema ${goalLabel}.`));
 }
 
 for (const [field,state] of Object.entries(heatmaps)) {
@@ -11025,7 +11177,7 @@ function createTrackCurveWarningMarkers(gauge, latlngs, violations, { flashing =
                     iconSize: [28, 28],
                     iconAnchor: [14, 14],
                 }),
-            }).bindTooltip(`Preoštar zavoj${angleLabel}`, {
+            }).bindTooltip(ui(`Curve too sharp${angleLabel}`, `Preoštar zavoj${angleLabel}`), {
                 permanent: true,
                 direction: 'top',
                 offset: [0, -15],
@@ -11291,14 +11443,7 @@ async function refreshTrackStationCatchments(track) {
         for (const station of trackStations) {
             const isCurrent = owned.get(station);
             if (!isCurrent()) continue;
-            let data = { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
-            try {
-                if (walkMinutes > 0) {
-                    data = await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
-                }
-            } catch (err) {
-                console.error('Station catchment refresh error:', err);
-            }
+            const data = await loadStationCatchment(station, walkMinutes);
             if (!isCurrent()) continue;
             applyStationCatchmentData(station, data, walkMinutes);
             if (selectedObject?.ref === station) refreshSelectedObjectDetails();
@@ -11306,6 +11451,7 @@ async function refreshTrackStationCatchments(track) {
         // The edit that moved the stations already marked the project as changed.
         if (trackStations.some(station => project.stations.includes(station))) {
             updateProjectSummary({ markDirty: false });
+            reportMissingCatchments();
         }
     } finally {
         endCatchmentBusy();
@@ -11394,11 +11540,14 @@ function deleteTrack(trackId) {
     // Block deletion if any line depends on this track
     const affectedLines = project.lines.filter(l => lineUsesTrack(l, trackId));
     if (affectedLines.length > 0) {
-        const lineNames = affectedLines.map(l => `Linija ${l.number}`).join(', ');
+        const lineNames = affectedLines.map(l => I18N.t('lineName', { number: l.number })).join(', ');
         setStatusMessage(
-            `Nije moguće obrisati trasu — koristi je ${lineNames}. Uklonite liniju prije brisanja trase.`,
+            ui(
+                `This track cannot be deleted because it is used by ${lineNames}. Remove the line first.`,
+                `Nije moguće obrisati trasu — koristi je ${lineNames}. Uklonite liniju prije brisanja trase.`,
+            ),
             true,
-            { label: affectedLines.length > 1 ? 'Prikaži linije →' : 'Prikaži liniju →', onClick: () => revealLineInSidebar(affectedLines[0].id) }
+            { label: affectedLines.length > 1 ? ui('Show lines →', 'Prikaži linije →') : ui('Show line →', 'Prikaži liniju →'), onClick: () => revealLineInSidebar(affectedLines[0].id) }
         );
         return;
     }
@@ -11409,11 +11558,6 @@ function deleteTrack(trackId) {
     }
 
     // Remove track map layers
-    const refundedTrackCost = (Number(track.cost) || 0)
-        + project.stations
-            .filter(s => s.trackId === trackId)
-            .reduce((sum, s) => sum + (Number(s.cost) || 0), 0);
-    refundBuildCost(refundedTrackCost);
     if (track.hitLayer) map.removeLayer(track.hitLayer);
     if (track.layer) map.removeLayer(track.layer);
     if (track.decorGroup) map.removeLayer(track.decorGroup);
@@ -11532,10 +11676,10 @@ function trackElectrificationSummaryLabel(track) {
         ? { status: assumed.status, totalM: Number(track.lengthKm) * 1000 }
         : trackElectrificationSummary(track);
     if (summary.status === 'overhead') {
-        return `Kontaktni vod · ${formatTrackElectrificationLength(summary.totalM)}`;
+        return ui(`Overhead line · ${formatTrackElectrificationLength(summary.totalM)}`, `Kontaktni vod · ${formatTrackElectrificationLength(summary.totalM)}`);
     }
     if (summary.status === 'conductor-rail') {
-        return `Treća tračnica · ${formatTrackElectrificationLength(summary.totalM)}`;
+        return ui(`Third rail · ${formatTrackElectrificationLength(summary.totalM)}`, `Treća tračnica · ${formatTrackElectrificationLength(summary.totalM)}`);
     }
     if (summary.status === 'none') return 'Nije elektrificirana';
     if (summary.status === 'unknown') return 'Nepoznato';
@@ -11586,10 +11730,12 @@ function applyTrackElectrificationRange(track, fromM, toM) {
     markProjectDirty();
     renderSelectionSheet();
     setStatusMessage(
-        `Elektrifikacija dionice ${formatTrackElectrificationLength(Math.abs(toM - fromM))} je ažurirana. `
-        + (savedProjectId
-            ? 'Spremite projekt kao novu verziju.'
-            : 'Spremite projekt.'),
+        ui(
+            `Electrification updated for ${formatTrackElectrificationLength(Math.abs(toM - fromM))}. `
+                + (savedProjectId ? 'Save the project as a new version.' : 'Save the project.'),
+            `Elektrifikacija dionice ${formatTrackElectrificationLength(Math.abs(toM - fromM))} je ažurirana. `
+                + (savedProjectId ? 'Spremite projekt kao novu verziju.' : 'Spremite projekt.'),
+        ),
     );
 }
 
@@ -11600,7 +11746,7 @@ function handleTrackElectrificationNodeClick(track, nodeIndex) {
         trackElectrificationEditor.rangeStartIndex = nodeIndex;
         rebuildTrackElectrificationEditorLayers();
         renderSelectionSheet();
-        setStatusMessage(`Početni čvor ${nodeIndex + 1} odabran — kliknite završni čvor raspona.`);
+        setStatusMessage(ui(`First node ${nodeIndex + 1} selected. Click the last node of the range.`, `Početni čvor ${nodeIndex + 1} odabran — kliknite završni čvor raspona.`));
         return;
     }
     if (startIndex === nodeIndex) {
@@ -11685,7 +11831,7 @@ function rebuildTrackElectrificationEditorLayers() {
             bubblingMouseEvents: false,
             className: `track-electrification-node${selected ? ' is-range-start' : ''}`,
         }).addTo(map);
-        marker.bindTooltip(`Čvor ${nodeIndex + 1}`, { direction: 'top' });
+        marker.bindTooltip(ui(`Node ${nodeIndex + 1}`, `Čvor ${nodeIndex + 1}`), { direction: 'top' });
         marker.on('click', event => {
             L.DomEvent.stopPropagation(event);
             handleTrackElectrificationNodeClick(track, nodeIndex);
@@ -11725,7 +11871,7 @@ function startTrackElectrificationEditor(track) {
     renderSelectionSheet();
     refreshWorkBar();
     setStatusMessage(
-        'Elektrifikacija: odaberite stanje pa kliknite dionicu, ili dva čvora za cijeli raspon.',
+        ui('Electrification: choose a state, then click a section, or two nodes for a whole range.', 'Elektrifikacija: odaberite stanje pa kliknite dionicu, ili dva čvora za cijeli raspon.'),
     );
 }
 
@@ -11856,10 +12002,15 @@ function buildSelectionHTML(type, ref) {
         const undergroundAlignment = getStationUndergroundAlignment(track, station);
         const alignmentFix = undergroundAlignment
             && undergroundAlignment.driftM > UNDERGROUND_STATION_STRAIGHT_TOLERANCE_METERS
-            ? `Podzemna stanica je ravna građevina duga `
-                + `${UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS * 2} m — izravnajte trasu kroz nju.`
-            : 'Peron mora biti vodoravan: povucite njegovu šipku u visinskom profilu '
-                + 'da cijeli peron sjedne na jednu visinu (ili maknite ručne čvorove unutar njega).';
+            ? ui(
+                `An underground station is a straight structure ${UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS * 2} m long, so straighten the track through it.`,
+                `Podzemna stanica je ravna građevina duga ${UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS * 2} m — izravnajte trasu kroz nju.`,
+            )
+            : ui(
+                'The platform must be level: drag its bar in the height profile until the whole platform sits at one height (or remove the manual nodes inside it).',
+                'Peron mora biti vodoravan: povucite njegovu šipku u visinskom profilu '
+                    + 'da cijeli peron sjedne na jednu visinu (ili maknite ručne čvorove unutar njega).',
+            );
         const alignmentWarningHTML = undergroundAlignment && !undergroundAlignment.ok
             ? `<div class="sel-row sel-row-warning"><span class="sel-label">⚠︎ Trasa:</span><span class="sel-value">`
                 + `${escapeHtml(describeUndergroundStationAlignment(undergroundAlignment))}. `
@@ -11898,14 +12049,14 @@ function buildSelectionHTML(type, ref) {
             </div>
             ${depotLinesHTML}
         `;
-        const stationCatchmentLoading = station.walkMinutes > 0 && (isCatchmentRecalculating() || !station.catchmentPolygon);
+        const stationCatchmentLoading = station.walkMinutes > 0 && isCatchmentRecalculating();
         const inlineSpinnerHTML = '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>';
         catchmentHTML = `
             <details class="sel-catchment-group sel-popup-details" ${catchmentOpen ? 'open' : ''}>
                 <summary>${ui('Catchment stats', 'Statistika pješačkog dosega')}</summary>
                 <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${station.walkMinutes > 0 ? `${station.walkMinutes} min` : ui('Off', 'Isključeno')}</button></div>
-                <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatNumber(station.catchmentPopulation)}</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatNumber(station.catchmentJobs)}</span></div>
+                <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatReachCount(station.catchmentPopulation)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatReachCount(station.catchmentJobs)}</span></div>
                 ${stationParcels && station.walkMinutes > 0
                     ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(station)}</div>` : ''}
             </details>
@@ -11950,8 +12101,8 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${walkLabel}</button></div>
             ${point.walkMinutes <= 0
                 ? `<div class="sel-row"><span class="sel-label">${ui('Catchment disabled.', 'Doseg isključen.')}</span></div>`
-                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatNumber(point.population)}</span></div>
-                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatNumber(point.jobs)}</span></div>
+                : `<div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatReachCount(point.population)}</span></div>
+                   <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${point.loading ? '<span class="ui-spinner ui-spinner--sm sel-inline-spinner" aria-hidden="true"></span>' : formatReachCount(point.jobs)}</span></div>
                    ${stationParcels && point.walkMinutes > 0
                        ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(point)}</div>` : ''}`}
         `;
@@ -11996,12 +12147,17 @@ function buildSelectionHTML(type, ref) {
             const rateText = parcel.rate_eur_m2 != null
                 ? `${formatNumber(Math.round(parcel.rate_eur_m2))} EUR/m²${parcel.valuation_year ? ` (${parcel.valuation_year})` : ''}`
                 : '—';
+            const restriction = parcel.sale_restriction === 'co_owned'
+                ? ui('Co-owned (not for sale)', 'Suvlasništvo (nije za prodaju)')
+                : parcel.sale_restriction === 'public_good'
+                    ? ui('Public good (not for sale)', 'Javno dobro (nije za prodaju)')
+                    : parcel.is_road ? ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)') : '';
             const statusRow = sold
                 ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Sold (proceeds credited)', 'Prodano (uplaćeno u proračun)')}</span></div>`
                 : exprop
                     ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${exprop.status === 'completed' ? ui('Completed — acquired by city', 'Dovršeno — gradsko') : ui('In progress (~1 year)', 'U tijeku (~1 god.)')}</span></div>`
-                    : parcel.is_road
-                        ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)')}</span></div>`
+                    : restriction
+                        ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${restriction}</span></div>`
                         : '';
             detailsHTML = `
                 ${parcel.district ? `<div class="sel-row"><span class="sel-label">${ui('District', 'K.O.')}:</span><span class="sel-value">${escapeHtml(parcel.district)}</span></div>` : ''}
@@ -14413,10 +14569,10 @@ function openPlannerTrainCab(train, line, opts = {}) {
     train._cabStepMs = null;
     if ((needsProfile || needsTerrain || needsReferenceRail) && !opts._profilesEnsured) {
         setStatusMessage(needsProfile
-            ? 'Računam visinski profil…'
+            ? ui('Calculating the height profile…', 'Računam visinski profil…')
             : needsTerrain
-                ? 'Dohvaćam visinski teren…'
-                : 'Dohvaćam postojeću željezničku mrežu…');
+                ? ui('Loading terrain heights…', 'Dohvaćam visinski teren…')
+                : ui('Loading the existing railway network…', 'Dohvaćam postojeću željezničku mrežu…'));
         Promise.all([
             ensureLineTrackProfiles(line, { includeTerrain: true }),
             ensureReferenceRailProjects(),
@@ -14441,7 +14597,7 @@ function openPlannerTrainCab(train, line, opts = {}) {
                 if (!planner3DOpenIntentIsCurrent(openGeneration)) return;
                 console.error('[planner-cab] terrain/profile preflight failed:', error?.stack || error);
                 setStatusMessage(
-                    'Nije moguće dohvatiti visinski teren. Pokušajte ponovno.',
+                    ui('The terrain heights could not be loaded. Try again.', 'Nije moguće dohvatiti visinski teren. Pokušajte ponovno.'),
                     true,
                 );
                 document.querySelectorAll('.sel-popup-btn-3d.is-loading')
@@ -14499,7 +14655,7 @@ function openPlannerTrainCab(train, line, opts = {}) {
         // the same rails with the same controls, only the track is wider. The
         // driver builds its graph from the line's own geometry, exactly as the
         // consensus-builder cab does.
-        driverUnavailableMessage: 'Ručna vožnja na ovoj trasi nije moguća — trasa nema vozivu geometriju.',
+        driverUnavailableMessage: ui('This track cannot be driven by hand because it has no drivable geometry.', 'Ručna vožnja na ovoj trasi nije moguća — trasa nema vozivu geometriju.'),
         driverTracks: plannerCabTracks,
         otherTrainsFn: makeOtherTrainsFn(train),
         // Existing rail is visible from the cab but is NOT part of driverTracks or
@@ -14572,8 +14728,8 @@ function openPlannerTrainCab(train, line, opts = {}) {
 
 async function applyPlannerCab3DLink(options = {}) {
     const lineRef = String(options.line ?? '').trim();
-    if (!savedProjectId) throw new Error('Za kabinu prijedloga trebate zadati spremljeni projekt.');
-    if (!lineRef) throw new Error('Za kabinu prijedloga trebate zadati parametar line.');
+    if (!savedProjectId) throw new Error(ui('A cab link needs a saved project.', 'Za kabinu prijedloga trebate zadati spremljeni projekt.'));
+    if (!lineRef) throw new Error(ui('A cab link needs the line parameter.', 'Za kabinu prijedloga trebate zadati parametar line.'));
     await waitForStation3D();
 
     const line = project.lines.find(candidate =>
@@ -14596,7 +14752,7 @@ async function applyPlannerCab3DLink(options = {}) {
             : closest;
     }, null);
     if (!train) train = addTrainToLine(line, offset);
-    if (!train) throw new Error(`Nije moguće pripremiti vozilo na liniji ${lineRef}.`);
+    if (!train) throw new Error(ui(`No vehicle could be prepared on line ${lineRef}.`, `Nije moguće pripremiti vozilo na liniji ${lineRef}.`));
 
     train.distanceMeters = offset;
     train.direction = Number(options.direction) < 0 ? -1 : 1;
@@ -14632,7 +14788,7 @@ async function applyPlannerCab3DLink(options = {}) {
     }
     if (!opened) {
         train._cabRidden = false;
-        throw new Error('Otvaranje kabine prijedloga nije uspjelo.');
+        throw new Error(ui('The cab could not be opened.', 'Otvaranje kabine prijedloga nije uspjelo.'));
     }
     setStatusMessage(`Otvorena kabina na liniji ${line.number ?? line.id}.`);
 }
@@ -15220,8 +15376,8 @@ async function renderCatchmentCheckerAt(latlng) {
         id: 'point',
         latlng: [latlng.lat, latlng.lng],
         walkMinutes,
-        population: 0,
-        jobs: 0,
+        population: null,
+        jobs: null,
         catchmentPolygon: null,
         loading: walkMinutes > 0,
         elevationText: null,
@@ -15273,8 +15429,8 @@ async function renderCatchmentCheckerAt(latlng) {
             pointRef.catchmentPolygon = geometry;
             const stats = await fetchCatchmentStats(geometry);
             if (requestToken !== catchmentRequestToken) return;
-            pointRef.population = Number(stats?.catchment_population) || 0;
-            pointRef.jobs = Number(stats?.catchment_jobs) || 0;
+            pointRef.population = Number(stats.catchment_population);
+            pointRef.jobs = Number(stats.catchment_jobs);
         }
         pointRef.loading = false;
         if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
@@ -15845,7 +16001,7 @@ function finishCurrentTrack() {
     if (extendingTrack) {
         const extended = extendingTrack.track;
         const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
-        if (!trySpendBuildCost(extCost)) { endDrawingSession(extended); return; }
+        if (!canAffordBuild(extCost)) return;
         mergeExtensionIntoTrack(latlngs);
         pushNetworkCommit(networkBefore, I18N.t('stepExtendTrack'));
         endDrawingSession(extended);
@@ -15854,7 +16010,7 @@ function finishCurrentTrack() {
     }
 
     const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!trySpendBuildCost(newTrackCost)) { endDrawingSession(); return; }
+    if (!canAffordBuild(newTrackCost)) return;
 
     // Snapping to an existing track: may involve track split
     // Handle start junction: split/snap the start target track
@@ -15902,7 +16058,7 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
     if (extendingTrack) {
         const sourceTrack = extendingTrack.track;
         const extCost = estimateDraftTrackCost(sourceTrack.gauge, latlngs, sourceTrack.levels[sourceTrack.levels.length - 1] ?? 0);
-        if (!trySpendBuildCost(extCost)) { endDrawingSession(sourceTrack); return; }
+        if (!canAffordBuild(extCost)) return;
         const sourceEndpoint = extendingTrack.endpoint;
         const pointBeforeJunction = latlngs[latlngs.length - 2];
         mergeExtensionIntoTrack(latlngs);
@@ -15916,13 +16072,13 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
         } else if (isTram) {
             setStatusMessage(formatRailConnectionPreparedMessage(endReferenceConnection));
         } else {
-            setStatusMessage('Trasa produžena i pripremljena za spajanje na postojeću prugu. Spremite projekt za potvrdu veze.');
+            setStatusMessage(ui('Track extended and ready to join the existing railway. Save the project to confirm the connection.', 'Trasa produžena i pripremljena za spajanje na postojeću prugu. Spremite projekt za potvrdu veze.'));
         }
         return;
     }
 
     const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!trySpendBuildCost(newTrackCost)) { endDrawingSession(); return; }
+    if (!canAffordBuild(newTrackCost)) return;
 
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
@@ -15944,7 +16100,7 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
     } else if (isTram) {
         setStatusMessage(formatRailConnectionPreparedMessage(endReferenceConnection));
     } else {
-        setStatusMessage('Trasa pripremljena za spajanje na postojeću prugu. Dodajte liniju i spremite projekt za potvrdu veze.');
+        setStatusMessage(ui('Track ready to join the existing railway. Add a line and save the project to confirm the connection.', 'Trasa pripremljena za spajanje na postojeću prugu. Dodajte liniju i spremite projekt za potvrdu veze.'));
     }
     updateTracksListUI();
     updateProjectSummary();
@@ -15970,7 +16126,7 @@ function finishCurrentTrackWithJunction(endTrackId) {
     if (extendingTrack) {
         const extended = extendingTrack.track;
         const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
-        if (!trySpendBuildCost(extCost)) { endDrawingSession(extended); return; }
+        if (!canAffordBuild(extCost)) return;
         // Handle end junction: split/snap the target track at the endpoint
         const endResult = connectToTrack(endTrackId, latlngs[latlngs.length - 1][0], latlngs[latlngs.length - 1][1]);
         latlngs[latlngs.length - 1] = endResult.latlng;
@@ -15979,15 +16135,15 @@ function finishCurrentTrackWithJunction(endTrackId) {
         endDrawingSession(extended);
         const brokenExt = validateAllLinesConnectivity();
         if (brokenExt) {
-            setStatusMessage(`Upozorenje: ${brokenExt} možda ima prekinutu vezu.`, true);
+            setStatusMessage(ui(`Warning: ${brokenExt} may be disconnected.`, `Upozorenje: ${brokenExt} možda ima prekinutu vezu.`), true);
         } else {
-            setStatusMessage('Trasa produžena i spojena skretnicom.');
+            setStatusMessage(ui('Track extended and connected with a switch.', 'Trasa produžena i spojena skretnicom.'));
         }
         return;
     }
 
     const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!trySpendBuildCost(newTrackCost)) { endDrawingSession(); return; }
+    if (!canAffordBuild(newTrackCost)) return;
 
     // Handle start junction: split/snap the start target track
     if (drawingStartJunctionTrackId != null) {
@@ -16021,7 +16177,7 @@ function finishCurrentTrackWithJunction(endTrackId) {
     // After track topology changes (splits), verify all lines are still connected
     const brokenLine = validateAllLinesConnectivity();
     if (brokenLine) {
-        setStatusMessage(`Upozorenje: ${brokenLine} možda ima prekinutu vezu. Provjerite stanke.`, true);
+        setStatusMessage(ui(`Warning: ${brokenLine} may be disconnected. Check its stations.`, `Upozorenje: ${brokenLine} možda ima prekinutu vezu. Provjerite stanke.`), true);
     } else {
         setStatusMessage(`Trasa spojena skretnicom: ${I18N.formatDecimal(track.lengthKm, 1)} km`);
     }
@@ -16140,22 +16296,21 @@ function applyStationCatchmentData(station, derivedData, walkMinutes) {
     if (typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
 }
 
-async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = null) {
-    if (project.stations.length === 0) return;
-
+async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = null, { missingOnly = false } = {}) {
     const walkMinutes = getCurrentWalkMinutes();
+    const stations = project.stations.filter(station => !missingOnly || stationCatchmentMissing(station));
+    if (stations.length === 0) return;
     const refreshToken = ++stationCatchmentRefreshToken;
-    const owned = new Map(project.stations.map(station => [station, claimStationCatchment(station)]));
+    const owned = new Map(stations.map(station => [station, claimStationCatchment(station)]));
     const selectedStationId = selectedObject?.type === 'station' ? selectedObject.id : null;
 
     // Reorder stations so the priority station is processed first
-    const stations = [...project.stations];
     if (priorityStationId != null) {
         const idx = stations.findIndex(s => s.id === priorityStationId);
         if (idx > 0) stations.unshift(stations.splice(idx, 1)[0]);
     }
 
-    const stationLabel = stations.length === 1 ? 'stanice' : 'stanica';
+    const stationLabel = stations.length === 1 ? 'stanice' : 'stanica'; // Croatian only
     const inform = message => {
         if (!sidebarOpen || !document.querySelector('#group-doseg[open]')) setStatusMessage(message);
     };
@@ -16164,9 +16319,9 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
     // the rest of the side panel and map stay interactive.
     beginCatchmentBusy();
     if (walkMinutes <= 0) {
-        inform(`Ažuriram doseg ${stationLabel} (isključen)...`);
+        inform(ui('Updating walking areas (off)…', `Ažuriram doseg ${stationLabel} (isključen)...`));
     } else {
-        inform(`Ponovno računam doseg ${stationLabel} za ${walkMinutes} min hodanja...`);
+        inform(ui(`Recalculating walking areas for a ${walkMinutes}-minute walk…`, `Ponovno računam doseg ${stationLabel} za ${walkMinutes} min hodanja...`));
     }
 
     try {
@@ -16176,10 +16331,7 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
             const priorityStation = stations.find(s => s.id === priorityStationId);
             if (priorityStation) {
                 if (refreshToken !== stationCatchmentRefreshToken) return;
-                const data = walkMinutes <= 0
-                    ? { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 }
-                    : window.__networkReach.original(priorityStation, walkMinutes)
-                        || await fetchCachedStationCatchment(priorityStation.latlng[0], priorityStation.latlng[1], walkMinutes);
+                const data = await loadStationCatchment(priorityStation, walkMinutes);
                 if (refreshToken !== stationCatchmentRefreshToken) return;
                 if (owned.get(priorityStation)()) applyStationCatchmentData(priorityStation, data, walkMinutes);
                 if (selectedStationId === priorityStationId) refreshSelectedObjectDetails();
@@ -16189,13 +16341,7 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
 
         // Fetch remaining stations in parallel
         if (remaining.length > 0) {
-            const results = await Promise.all(remaining.map(station => {
-                if (walkMinutes <= 0) {
-                    return Promise.resolve({ catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 });
-                }
-                return window.__networkReach.original(station, walkMinutes)
-                    || fetchCachedStationCatchment(station.latlng[0], station.latlng[1], walkMinutes);
-            }));
+            const results = await Promise.all(remaining.map(station => loadStationCatchment(station, walkMinutes)));
             if (refreshToken !== stationCatchmentRefreshToken) return;
             remaining.forEach((station, i) => {
                 if (owned.get(station)()) applyStationCatchmentData(station, results[i], walkMinutes);
@@ -16214,8 +16360,8 @@ async function recalculatePlacedStationsForCurrentWalkTime(priorityStationId = n
         updateProjectSummary();
         if (walkMinutes <= 0) {
             inform('Doseg isključen.');
-        } else {
-            inform(`Doseg ${stationLabel} ažuriran: ${walkMinutes} min hodanja.`);
+        } else if (!reportMissingCatchments()) {
+            inform(ui(`Walking areas updated: ${walkMinutes}-minute walk.`, `Doseg ${stationLabel} ažuriran: ${walkMinutes} min hodanja.`));
         }
     } catch (err) {
         if (refreshToken !== stationCatchmentRefreshToken) return;
@@ -16241,7 +16387,7 @@ async function handleStationClick(e, stationType = 'normal') {
     );
     if (!fullLevelPlacement) {
         setStatusMessage(
-            'Stanice se mogu postaviti samo na ravnom dijelu pune razine −1, 0 ili +1, ne na rampi.',
+            ui('A station needs a level stretch at −1, 0 or +1, not a ramp.', 'Stanice se mogu postaviti samo na ravnom dijelu pune razine −1, 0 ili +1, ne na rampi.'),
             true
         );
         return;
@@ -16284,7 +16430,7 @@ async function handleStationClick(e, stationType = 'normal') {
     const stationCost = computeStationConstructionCost(
         stationType, track.gauge, PRICING_API.stationKindFromLevel(stationLevel),
     );
-    if (!trySpendBuildCost(stationCost)) return;
+    if (!canAffordBuild(stationCost)) return;
 
     beginCatchmentBusy();
     setStatusMessage('Postavljam stanicu...');
@@ -16295,7 +16441,7 @@ async function handleStationClick(e, stationType = 'normal') {
         const [derivedData, autoRoadName] = await Promise.all([
             walkMinutes > 0
                 ? fetchCachedStationCatchment(latlng.lat, latlng.lng, walkMinutes)
-                : Promise.resolve({ catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 }),
+                : NO_CATCHMENT,
             stationType === 'depot' ? Promise.resolve(null) : nearestNamedRoadName(latlng.lat, latlng.lng),
         ]);
         // Another project was opened, or the track deleted, while this one waited.
@@ -16338,8 +16484,12 @@ async function handleStationClick(e, stationType = 'normal') {
         attachStationClickHandler(station);
         refreshStationMarkerPresentation(station);
         if (line) updateLineStationStops(line);
-        const typeLabel = stationType === 'depot' ? 'Remiza' : 'Stanica';
-        setStatusMessage(`${typeLabel} dodana (${formatCost(stationCost)}): ${formatNumber(derivedData.catchmentPopulation)} stan., ${formatNumber(derivedData.catchmentJobs)} radnih mj.`);
+        const people = formatNumber(derivedData.catchmentPopulation);
+        const jobs = formatNumber(derivedData.catchmentJobs);
+        setStatusMessage(ui(
+            `${stationType === 'depot' ? 'Depot' : 'Station'} added (${formatCost(stationCost)}): ${people} residents, ${jobs} jobs.`,
+            `${stationType === 'depot' ? 'Remiza' : 'Stanica'} dodana (${formatCost(stationCost)}): ${people} stan., ${jobs} radnih mj.`,
+        ));
         updateProjectSummary();
 
         // Offer transfer links to nearby stations
@@ -16366,9 +16516,9 @@ function removeStation(stationId) {
     const owningLine = station.lineId != null ? project.lines.find(l => l.id === station.lineId) : null;
     if (owningLine) {
         setStatusMessage(
-            `Nije moguće obrisati stanicu — pripada Liniji ${owningLine.number}. Uklonite liniju prvo.`,
+            ui(`This station cannot be deleted because line ${owningLine.number} uses it. Remove the line first.`, `Nije moguće obrisati stanicu — pripada Liniji ${owningLine.number}. Uklonite liniju prvo.`),
             true,
-            { label: 'Prikaži liniju →', onClick: () => revealLineInSidebar(owningLine.id) }
+            { label: ui('Show line →', 'Prikaži liniju →'), onClick: () => revealLineInSidebar(owningLine.id) }
         );
         return;
     }
@@ -16385,7 +16535,6 @@ function removeStation(stationId) {
     const demandLabel = demandLabelLayers.get(stationId);
     if (demandLabel) { map.removeLayer(demandLabel); demandLabelLayers.delete(stationId); }
     project.stations.splice(idx, 1);
-    refundBuildCost(station.cost);
     rebuildStationIndex();
     const stationTrack = project.tracks.find((track) => track.id === station.trackId);
     if (stationTrack) scheduleTrackVerticalProfile(stationTrack);
@@ -16549,7 +16698,7 @@ function showTransferLinkPopup(newStation, nearbyStations) {
                 );
                 if (!exists) {
                     const link = createTransferLink(newStation, target);
-                    setStatusMessage(`Presjedanje povezano: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`);
+                    setStatusMessage(ui(`Transfer connected: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`, `Presjedanje povezano: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`));
                 }
             }
 
@@ -16901,6 +17050,7 @@ function updateProjectSummary({ pricesOnly = false, markDirty = !pricesOnly } = 
     const stationCost = project.stations.reduce((sum, s) => sum + (s.cost || 0), 0);
     const transferLinkCost = project.transferLinks.reduce((sum, l) => sum + (l.cost || 0), 0);
     summaryCost = trackCost + stationCost + transferLinkCost;
+    settleBuildBudget();
 
     document.getElementById('sumLength').textContent = `${I18N.formatDecimal(totalLength, 1)} km`;
     document.getElementById('sumCost').textContent = formatCost(summaryCost);
@@ -17114,7 +17264,7 @@ function updateShareActionAvailability() {
 
 function ensureHtml2CanvasAvailable() {
     if (typeof window.html2canvas !== 'function') {
-        throw new Error('Screenshot alat trenutno nije dostupan.');
+        throw new Error(ui('The screenshot tool is not available right now.', 'Screenshot alat trenutno nije dostupan.'));
     }
 }
 
@@ -17122,7 +17272,7 @@ function canvasToBlob(canvas) {
     return new Promise((resolve, reject) => {
         canvas.toBlob(blob => {
             if (!blob) {
-                reject(new Error('Izvoz slike nije uspio.'));
+                reject(new Error(ui('The image could not be exported.', 'Izvoz slike nije uspio.')));
                 return;
             }
             resolve(blob);
@@ -17144,7 +17294,7 @@ async function downloadCanvas(canvas, filename) {
 
 async function copyCanvasToClipboard(canvas) {
     if (!navigator.clipboard || typeof window.ClipboardItem !== 'function') {
-        throw new Error('Kopiranje slike nije podrzano u ovom pregledniku.');
+        throw new Error(ui('This browser cannot copy images.', 'Kopiranje slike nije podrzano u ovom pregledniku.'));
     }
 
     const blob = await canvasToBlob(canvas);
@@ -17401,10 +17551,10 @@ function openDiscardDraftModal(action, {
 } = {}) {
     pendingDraftDiscardAction = action;
     pendingDraftFinishAction = finishLabel && finishAction ? finishAction : null;
-    discardDraftTitle.textContent = title ?? 'Odbaciti skicu linije?';
-    discardDraftMessage.textContent = message ?? 'Linija nije dovršena. Ako nastavite, trenutna skica će biti odbačena.';
-    discardDraftCancelBtn.textContent = cancelLabel ?? 'Nastavi crtati';
-    discardDraftConfirmBtn.textContent = confirmLabel ?? 'Odbaci liniju';
+    discardDraftTitle.textContent = title ?? ui('Discard the line sketch?', 'Odbaciti skicu linije?');
+    discardDraftMessage.textContent = message ?? ui('The line is not finished. If you continue, the current sketch will be discarded.', 'Linija nije dovršena. Ako nastavite, trenutna skica će biti odbačena.');
+    discardDraftCancelBtn.textContent = cancelLabel ?? ui('Keep drawing', 'Nastavi crtati');
+    discardDraftConfirmBtn.textContent = confirmLabel ?? ui('Discard line', 'Odbaci liniju');
     discardDraftFinishBtn.textContent = finishLabel || '';
     discardDraftFinishBtn.classList.toggle('hidden', !pendingDraftFinishAction);
     discardDraftModal.classList.remove('hidden');
@@ -17444,10 +17594,10 @@ function requestNavigationGuard(action) {
 
     if (projectDirty) {
         openDiscardDraftModal(action, {
-            title: 'Napustiti bez spremanja?',
-            message: 'Projekt ima nespremljene izmjene. Ako nastavite, izmjene će biti izgubljene.',
-            cancelLabel: 'Ostani',
-            confirmLabel: 'Napusti',
+            title: ui('Leave without saving?', 'Napustiti bez spremanja?'),
+            message: ui('The project has unsaved changes. If you continue, they will be lost.', 'Projekt ima nespremljene izmjene. Ako nastavite, izmjene će biti izgubljene.'),
+            cancelLabel: ui('Stay', 'Ostani'),
+            confirmLabel: ui('Leave', 'Napusti'),
         });
     } else {
         openDiscardDraftModal(action);
@@ -17683,21 +17833,21 @@ async function refreshLoadedRailJunctions(projectId = savedProjectId) {
 function sourcePortForIntent(intent, projectId) {
     const trackIndex = project.tracks.findIndex(track => track.id === intent.sourceTrackId);
     const track = project.tracks[trackIndex];
-    if (!track) throw new Error('Spojena trasa više ne postoji.');
+    if (!track) throw new Error(ui('The connected track no longer exists.', 'Spojena trasa više ne postoji.'));
     const lineIndex = project.lines.findIndex(line => lineUsesTrack(line, track.id));
     const line = project.lines[lineIndex];
     const profile = line ? getLineMotionProfile(line) : null;
     if (!line || !profile?.totalLengthMeters) {
-        throw new Error('Spojena trasa mora pripadati dovršenoj liniji.');
+        throw new Error(ui('The connected track must belong to a finished line.', 'Spojena trasa mora pripadati dovršenoj liniji.'));
     }
     const endpointLatLng = intent.sourceEndpoint === 'start'
         ? track.latlngs[0]
         : track.latlngs[track.latlngs.length - 1];
     const lineOffsetM = getOffsetOnLine(L.latLng(endpointLatLng[0], endpointLatLng[1]), profile);
-    if (!Number.isFinite(lineOffsetM)) throw new Error('Nije moguće pronaći spoj na voznoj liniji.');
+    if (!Number.isFinite(lineOffsetM)) throw new Error(ui('The connection could not be found on the line.', 'Nije moguće pronaći spoj na voznoj liniji.'));
     const nearStart = lineOffsetM <= 2;
     const nearEnd = profile.totalLengthMeters - lineOffsetM <= 2;
-    if (!nearStart && !nearEnd) throw new Error('Vanjski spoj mora biti na kraju vozne linije.');
+    if (!nearStart && !nearEnd) throw new Error(ui('An outside connection must be at the end of a line.', 'Vanjski spoj mora biti na kraju vozne linije.'));
     const trackChainages = trackVertexChainages(track);
     return {
         projectId: Number(projectId),
@@ -17768,7 +17918,7 @@ modalConfirm.onclick = async () => {
         });
         if (!resp.ok) {
             const body = await resp.json().catch(() => ({}));
-            throw new Error(body.error || `Greska: ${resp.status}`);
+            throw new Error(body.error || ui(`Error: ${resp.status}`, `Greska: ${resp.status}`));
         }
         const result = await resp.json();
         // Each version owns its prices: the new one starts with those it was saved with.
@@ -17821,16 +17971,16 @@ modalConfirm.onclick = async () => {
                 `Projekt spremljen kao nova verzija #${result.id}. Za drugi preglednik upotrijebite trenutačnu adresu.`,
             );
         const connectionMessage = connectionResult.saved > 0
-            ? ` Spremljeno spojeva: ${connectionResult.saved}.`
+            ? ui(` Connections saved: ${connectionResult.saved}.`, ` Spremljeno spojeva: ${connectionResult.saved}.`)
             : '';
         const connectionError = connectionResult.failed.length > 0
-            ? ` Spoj nije spremljen: ${connectionResult.failed.join('; ')}`
+            ? ui(` Connection not saved: ${connectionResult.failed.join('; ')}`, ` Spoj nije spremljen: ${connectionResult.failed.join('; ')}`)
             : '';
         // Broken geometry no longer blocks an edit, so saving is the one moment
         // that says out loud how much of it is being carried along.
         const problemCount = getProjectGeometryProblems().length;
         const problemMessage = problemCount > 0
-            ? ` Označenih dionica s upozorenjem: ${problemCount}.`
+            ? ui(` Sections marked with a warning: ${problemCount}.`, ` Označenih dionica s upozorenjem: ${problemCount}.`)
             : '';
         setStatusMessage(
             savedMessage + connectionMessage + problemMessage + connectionError,
@@ -18039,7 +18189,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         let data = importedData;
         if (!data) {
             const resp = await fetch(`${API_BASE_URL}/transit/projects/${projectId}`);
-            if (!resp.ok) throw new Error(`Projekt nije pronaden (${resp.status})`);
+            if (!resp.ok) throw new Error(ui(`Project not found (${resp.status})`, `Projekt nije pronaden (${resp.status})`));
             saved = await resp.json();
             data = normalizeSavedProjectData(saved.project_data);
         }
@@ -18102,7 +18252,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         syncWalkTimeControls(effectiveWalkTime);
 
         if (data.tracks.length === 0) {
-            throw new Error('Projekt nema valjanih trasa.');
+            throw new Error(ui('The project has no valid tracks.', 'Projekt nema valjanih trasa.'));
         }
 
         // Reconstruct tracks (physical infrastructure)
@@ -18259,6 +18409,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             // only that missing fetch; stale/missing data gets the PVI-preserving
             // rederive above.
             if (!trackHasFreshAslProfile(track) || !trackHasFreshTerrainProfile(track)) {
+                track._openedWithoutProfile = true;
                 scheduleTrackVerticalProfile(track);
             }
         }
@@ -18268,20 +18419,14 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
             beginCatchmentBusy();
             Promise.allSettled(stationsNeedingCatchmentHydration.map(async station => {
                 const isCurrent = claimStationCatchment(station);
-                const derivedData = effectiveWalkMinutes > 0
-                    ? await fetchCachedStationCatchment(station.latlng[0], station.latlng[1], effectiveWalkMinutes)
-                    : { catchmentPolygon: null, catchmentPopulation: 0, catchmentJobs: 0 };
+                const derivedData = await loadStationCatchment(station, effectiveWalkMinutes);
                 if (hydrationToken !== stationCatchmentRefreshToken || !isCurrent()) return;
                 applyStationCatchmentData(station, derivedData, effectiveWalkMinutes);
                 if (selectedObject?.ref === station) refreshSelectedObjectDetails();
-            })).then(hydrationResults => {
-                hydrationResults.forEach(result => {
-                    if (result.status === 'rejected') {
-                        console.error('Saved station catchment recompute error:', result.reason);
-                    }
-                });
+            })).then(() => {
                 if (hydrationToken === stationCatchmentRefreshToken) {
                     updateProjectSummary({ markDirty: false });
+                    reportMissingCatchments();
                 }
             }).finally(() => {
                 endCatchmentBusy();
@@ -18445,11 +18590,16 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         migrateLoadedStationPrices();
         recomputeProjectCostsFromPricing();
         if (window.cityFinance) {
-            lastSyncedFinanceRevenue = 0;
-            window.cityFinance.loadSnapshot(
-                data.finance && typeof data.finance === 'object' ? data.finance : null,
-                { keepSimulationActive: true },
-            );
+            const paid = data.finance?.builtPaid;
+            runtimeTrackIds.forEach((id, index) => {
+                buildLedger.setPaid(project.tracks.find(track => track.id === id), paid?.tracks?.[index] ?? 0);
+            });
+            project.stations.forEach((station, index) => buildLedger.setPaid(station, paid?.stations?.[index] ?? 0));
+            // The saved cash already has the building taken off. Counting it from
+            // the objects keeps a budget saved without their payments from
+            // getting that money back.
+            const buildSpendEur = buildLedger.settle([...project.tracks, ...project.stations], { charge: false });
+            window.cityFinance.loadSnapshot(data.finance && { ...data.finance, buildSpendEur }, { keepSimulationActive: true });
             syncFinanceParcelOverlays();
             window.refreshFundPanel?.();
         }
@@ -18503,8 +18653,11 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         }
         if (savedMetricsPending) {
             setStatusMessage(
-                `Projekt "${saved.author_name}" učitan. `
-                + 'Pokazatelji dosega još čekaju Valhallu; API će ih dopuniti automatski kad bude dostupna.',
+                ui(
+                    `Project “${saved.author_name}” loaded. Its reach figures are still being calculated and will be added automatically.`,
+                    `Projekt "${saved.author_name}" učitan. `
+                        + 'Pokazatelji dosega još čekaju Valhallu; API će ih dopuniti automatski kad bude dostupna.',
+                ),
             );
         } else {
             setStatusMessage(`Projekt "${saved.author_name}" učitan.`);
@@ -18667,7 +18820,7 @@ const initialProjectLoadPromise = (async () => {
     }
     if (openWalk3DLinkRequested) {
         if (!Number.isFinite(linkedWalkLatParam) || !Number.isFinite(linkedWalkLonParam)) {
-            setStatusMessage('Za 3D šetnju trebate zadati valjane lat i lon parametre.', true);
+            setStatusMessage(ui('A 3D walk link needs valid lat and lon parameters.', 'Za 3D šetnju trebate zadati valjane lat i lon parametre.'), true);
             return;
         }
         applyWalk3DLink({
@@ -18684,7 +18837,7 @@ const initialProjectLoadPromise = (async () => {
     }
     if (openPlannerCab3DLinkRequested) {
         if (!loadProjectId || !linkedPlannerCabLineParam) {
-            setStatusMessage('Za kabinu prijedloga trebate zadati project i line.', true);
+            setStatusMessage(ui('A cab link needs project and line.', 'Za kabinu prijedloga trebate zadati project i line.'), true);
             return;
         }
         applyPlannerCab3DLink({
@@ -18699,7 +18852,7 @@ const initialProjectLoadPromise = (async () => {
     }
     if (openSharedTram3DLinkRequested) {
         if (!linkedTramLineParam || (!linkedTramStopParam && !linkedTramStationParam)) {
-            setStatusMessage('Za 3D vožnju trebate zadati line i stop/station parametre.', true);
+            setStatusMessage(ui('A 3D ride link needs line and stop or station.', 'Za 3D vožnju trebate zadati line i stop/station parametre.'), true);
             return;
         }
         applySharedTram3DLink({
@@ -18718,7 +18871,7 @@ const initialProjectLoadPromise = (async () => {
     }
     if (liveNetworkSceneRequested) {
         if (openStationCabRequested && !linkedCabStationParam) {
-            setStatusMessage('Za cab=station morate zadati parametar stop ili station.', true);
+            setStatusMessage(ui('A cab=station link needs stop or station.', 'Za cab=station morate zadati parametar stop ili station.'), true);
         } else {
             applyLiveNetworkScene({
                 openRandomTramCab: openRandomTramCabRequested,
@@ -18754,14 +18907,7 @@ const revenueHud = document.getElementById('revenueHud');
 
 function updateRevenueDisplay() {
     if (isStation3DMapSuspended()) return;
-    const rawRevenue = Number(project.totalRevenue) || 0;
-    if (window.cityFinance) {
-        if (rawRevenue > lastSyncedFinanceRevenue) {
-            window.cityFinance.recordSimEarnings(rawRevenue - lastSyncedFinanceRevenue);
-        }
-        lastSyncedFinanceRevenue = rawRevenue;
-    }
-    const revenue = Math.floor(rawRevenue);
+    const revenue = Math.floor(Number(project.totalRevenue) || 0);
     if (revenueDisplay) revenueDisplay.textContent = formatNumber(revenue);
     const stationRevenue = selectionSheet.querySelector('.sel-revenue');
     if (stationRevenue) stationRevenue.textContent = formatNumber(revenue);
@@ -19199,9 +19345,10 @@ function updateDemandClock(timestamp) {
         if (window.cityFinance && speedMult > 0) {
             // Strategic fiscal calendar: 0.5 fiscal days per sim-second
             // (2 fiscal days/sec at default 4x => 1 fiscal year in ~3 real minutes,
-            // so expropriation bars, annual transfers, and operating costs progress visibly).
+            // so expropriation bars, annual transfers, fares and operating costs progress visibly).
             const fiscalDaysDelta = accDelta * speedMult * 0.5;
             const res = window.cityFinance.advanceSimDays(fiscalDaysDelta, {
+                annualFareEur: getNetworkAnnualFareEur(),
                 annualOperatingCostEur: getNetworkAnnualOperatingCostEur(),
             });
             if (res?.completedExpropriations?.length) {

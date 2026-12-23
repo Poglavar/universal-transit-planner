@@ -104,6 +104,11 @@ test('draft prices end with the draft, and a saved project keeps its own', async
     assert.ok(!saved.events.some(event => event.startsWith('clear')));
 });
 
+// The page's rules for walking areas that are off, unknown or loaded.
+const CATCHMENT_RULES = source.match(/^const NO_CATCHMENT[\s\S]*?(?=^async function loadStationCatchment)/m)[0]
+    + cut('loadStationCatchment', 'reportMissingCatchments')
+    + source.match(/^const (?:stationCatchmentMissing|formatReachCount) = .*$/gm).join('\n');
+
 function catchments() {
     const requests = [];
     const summaries = [];
@@ -112,7 +117,7 @@ function catchments() {
         project: { stations: [station] }, minutes: 10, selectedObject: null, PassengerDemand: undefined,
         stationCatchmentRefreshToken: 0, sidebarOpen: false, _stationById: new Map(), window: { __networkReach: { original: () => null } },
         map: { removeLayer: noop }, beginCatchmentBusy: noop, endCatchmentBusy: noop, console: { error: noop },
-        setStatusMessage: noop, refreshSelectedObjectDetails: noop, syncSelectedStationCatchmentHighlight: noop,
+        setStatusMessage: noop, ui: en => en, refreshSelectedObjectDetails: noop, syncSelectedStationCatchmentHighlight: noop,
         getCurrentWalkMinutes: () => context.minutes,
         createStationCatchmentLayer: polygon => ({ polygon }),
         fetchCachedStationCatchment: (lat, lng, minutes) => {
@@ -122,7 +127,7 @@ function catchments() {
         },
         updateProjectSummary: options => summaries.push(options),
     });
-    vm.runInContext(cut('claimStationCatchment', 'refreshTrackStationCatchments', 'applyStationCatchmentData',
+    vm.runInContext(CATCHMENT_RULES + '\n' + cut('claimStationCatchment', 'refreshTrackStationCatchments', 'applyStationCatchmentData',
         'recalculatePlacedStationsForCurrentWalkTime'), context);
     const answer = (index, polygon) => requests[index].reply.resolve({ catchmentPolygon: polygon, catchmentPopulation: 1, catchmentJobs: 1 });
     return { context, station, requests, summaries, answer };
@@ -169,4 +174,84 @@ test('renaming a station is a change to save; closing the field is not', () => {
         assert.equal(dirty, expected);
         assert.equal(station.name, typed);
     }
+});
+
+test('only the parcel clicked last is shown, and closing the panel ends the lookup', async () => {
+    const shown = [];
+    const replies = [];
+    const context = vm.createContext({
+        PARCEL_VALUATION_URL: '/parcel', selectedObject: null, ui: en => en, encodeURIComponent, console: { warn: noop },
+        setStatusMessage: text => shown.push(text), highlightFundParcelGeometry: noop,
+        selectObject(type, id, ref) { context.selectedObject = { type, id, ref }; if (id !== 'loading') shown.push(id); },
+        deselectObject() { context.selectedObject = null; },
+        fetch: () => { const reply = Promise.withResolvers(); replies.push(reply); return reply.promise; },
+    });
+    context.fetchWhenFree = context.fetch;
+    vm.runInContext(cut('inspectParcelValuationAt'), context);
+    const answer = (index, status, id) => replies[index].resolve({ status, ok: status === 200, json: async () => ({ parcel_id: id }) });
+
+    const first = context.inspectParcelValuationAt({ lat: 45, lng: 15 });
+    const second = context.inspectParcelValuationAt({ lat: 46, lng: 16 });
+    answer(1, 200, 'second');
+    await second;
+    answer(0, 404);
+    await first;
+    assert.deepEqual(shown, ['second']);
+
+    const third = context.inspectParcelValuationAt({ lat: 47, lng: 17 });
+    context.deselectObject();
+    answer(2, 200, 'third');
+    await third;
+    assert.deepEqual(shown, ['second']);
+});
+
+test('a busy server is asked again after its wait; other refusals are final', async () => {
+    const answers = [];
+    const waits = [];
+    let asked = 0;
+    const reply = (status, retryAfter = null) => ({ status, ok: status === 200, headers: { get: () => retryAfter } });
+    const context = vm.createContext({
+        Math: { random: () => 0 }, setTimeout: (done, ms) => { waits.push(ms); done(); },
+        fetch: async () => { asked += 1; return answers.shift(); },
+    });
+    vm.runInContext(source.match(/^const BUSY_RETRIES[\s\S]*?(?=^async function fetchWhenFree)/m)[0]
+        + cut('fetchWhenFree'), context);
+    const ask = async (...queue) => {
+        answers.splice(0, answers.length, ...queue);
+        waits.length = asked = 0;
+        const { status } = await context.fetchWhenFree('/x');
+        return { status, asked, waits: [...waits] };
+    };
+    assert.deepEqual(await ask(reply(503, '2'), reply(429, '5'), reply(200)), { status: 200, asked: 3, waits: [2000, 5000] });
+    assert.deepEqual(await ask(reply(429, '3000')), { status: 429, asked: 1, waits: [] });
+    assert.deepEqual(await ask(reply(503)), { status: 503, asked: 1, waits: [] });
+    assert.deepEqual(await ask(reply(400, '2')), { status: 400, asked: 1, waits: [] });
+    assert.equal((await ask(...Array(9).fill(reply(503, '1')))).asked, 5);
+});
+
+test('a walking area that failed to load is unknown, and the user can try those stations again', async () => {
+    const messages = [];
+    const station = (over) => ({ walkMinutes: 10, catchmentPopulation: 5, latlng: [45, 15], ...over });
+    const context = vm.createContext({
+        window: { __networkReach: { original: () => null } }, console: { error: noop }, ui: en => en, formatNumber: String,
+        project: { stations: [] }, setStatusMessage: (...args) => messages.push(args),
+        recalculatePlacedStationsForCurrentWalkTime: (...args) => messages.push(args),
+        fetchCachedStationCatchment: async () => { throw new Error('down'); },
+    });
+    vm.runInContext(CATCHMENT_RULES + '\nglobalThis.format = formatReachCount;', context);
+
+    const failed = await context.loadStationCatchment(station(), 10);
+    assert.equal(context.format(failed.catchmentPopulation), '—');
+    const off = await context.loadStationCatchment(station(), 0);
+    assert.equal(context.format(off.catchmentPopulation), '0');
+
+    context.project.stations = [station(), station({ walkMinutes: 0, catchmentPopulation: 0 })];
+    assert.equal(context.reportMissingCatchments(), false);
+    context.project.stations.push(station({ ...failed }));
+    assert.equal(context.reportMissingCatchments(), true);
+    const [text, isError, action] = messages.pop();
+    assert.match(text, /1 of 3 stations/);
+    assert.equal(isError, true);
+    action.onClick();
+    assert.equal(messages.pop()[1].missingOnly, true);
 });

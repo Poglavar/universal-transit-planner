@@ -348,6 +348,13 @@
                     if (status.status === 'failed') {
                         throw new Error(status.error || ui('Recalculation failed.', 'Preračun nije uspio.'));
                     }
+                    // Nothing is running any more, for example after a server restart.
+                    if (status.status === 'idle') {
+                        throw new Error(ui(
+                            'The recalculation was interrupted. Click Recalculate to start it again.',
+                            'Preračun je prekinut. Kliknite Preračunaj za ponovno pokretanje.',
+                        ));
+                    }
                     updateWalkProgress(status);
                     walkPollTimer = setTimeout(poll, 1500);
                 } catch (error) {

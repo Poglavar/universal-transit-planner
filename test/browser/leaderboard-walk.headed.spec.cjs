@@ -181,3 +181,19 @@ test('walk-time slider shows time estimate, recalculates only on click, re-ranks
     await page.locator('#tabUnranked').click();
     await expect(page.locator('#walkTimeBar')).toBeHidden();
 });
+
+test('a recalculation the server has forgotten stops, says so and can be started again', async ({ page }) => {
+    const state = { phase: 'idle', postCalls: [], getCalls: [], pollCount: 0 };
+    await mockBoard(page, state);
+    await page.goto('/leaderboard.html?lang=en');
+    const recalc = page.locator('#recalcWalkBtn');
+    await page.locator('#walkTimeSlider').fill('15');
+    await expect(recalc).toHaveText('Recalculate (~3 min)');
+    await recalc.click();
+    await expect.poll(() => state.postCalls.length).toBe(1);
+    state.phase = 'idle'; // the API restarted
+    await expect(page.getByText('The recalculation was interrupted.')).toBeVisible();
+    await expect(recalc).toBeEnabled();
+    await recalc.click();
+    await expect(page.locator('.project-row .project-link').first()).toHaveText('Line B', { timeout: 10000 });
+});

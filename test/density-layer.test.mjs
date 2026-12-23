@@ -131,6 +131,10 @@ test('prepareAreaFeatures and aggregateAreas bin points into polygons and comput
     assert.equal(agg[0].jobSum, 250);
     assert.equal(agg[0].total, 750);
     assert.ok(Math.abs(agg[0].jobShare - (1 / 3)) < 1e-6);
+    assert.equal(agg[0].loaded, true);
+    // Points loaded only for a part of the district: its total would be too low.
+    const partly = density.aggregateAreas(prepared, [], [], ([, , east]) => east <= 15.98);
+    assert.equal(partly[0].loaded, false);
 });
 
 test('computeDensityContours extracts smooth marching-squares isoline segments around dense peaks', () => {

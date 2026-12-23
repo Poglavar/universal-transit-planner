@@ -1151,7 +1151,7 @@ test.describe('at 300 px wide', () => {
     await expect.poll(async () => (await plannerState(page)).stations.length).toBe(1);
 
     // Selecting the route opens the map handles and editable height strip directly.
-    await clickRoute(page, 0, 0.8);
+    await clickRoute(page, 0, 0.55); // clear of the station and of every node
     await profileHandles(page);
     const platform = () => page.evaluate(() => {
       const track = project.tracks[0];
