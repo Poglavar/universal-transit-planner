@@ -50,6 +50,8 @@ for (const width of [1280, 390]) {
     expect(Object.fromEntries(url.searchParams)).toEqual({ project: '88', lang: 'hr', structures: '2' });
     await close.click();
     await expect(panel).toBeHidden();
+    await expect(page.locator('#elevationDock')).toBeHidden(); // the list brought it, so it goes with it
+    expect(await page.evaluate(() => currentMode)).toBe('explore');
     expect(new URL(page.url()).searchParams.has('structures')).toBe(false);
     await page.goto(url.href);
     await expect(panel).toBeVisible();

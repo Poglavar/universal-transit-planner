@@ -1953,9 +1953,11 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     margin: 0 2px 3px;
 }
 .elevation-dock .elevation-dock-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.elevation-dock-title { min-width: 0; overflow-wrap: anywhere; }
+.elevation-dock-title { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 @container (max-width: 780px) {
-    .elevation-dock .elevation-dock-header { flex-direction: column; align-items: stretch; }
+    /* The name and × share the first row, the tools take the second. */
+    .elevation-dock .elevation-dock-header { flex-wrap: wrap; }
+    .elevation-dock .elevation-dock-actions { order: 1; flex-basis: 100%; }
     .elevation-dock .elevation-dock-actions { gap: 4px; }
     .elevation-dock .elevation-dock-actions button:not([hidden]) {
         flex: 1;

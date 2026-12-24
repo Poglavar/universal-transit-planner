@@ -28,7 +28,13 @@ function fixture() {
         fitCivilObjectBounds: bounds => calls.push(['fit',bounds]),
         requestAnimationFrame: callback => { scope.frame = callback; },
     };
-    vm.runInNewContext([fn('chainageTrack'),fn('openStructuresWithProfile'),fn('openSidebarStructures')].join('\n'),scope);
+    Object.assign(scope,{
+        editUnlocked:false, selectedObject:null, structuresCameFrom:null,
+        setMode(mode) { scope.currentMode=mode; calls.push(['mode',mode]); },
+        setEditUnlocked(on) { scope.editUnlocked=on; scope.setMode('explore'); },
+        closeSelectionDisplay() {}, selectObject: (type,id) => calls.push(['select',id]),
+    });
+    vm.runInNewContext([fn('chainageTrack'),fn('closeStructuresProfile'),fn('openStructuresWithProfile'),fn('openSidebarStructures')].join('\n'),scope);
     return { scope, calls, solved, other };
 }
 
@@ -77,4 +83,28 @@ test('an unfinished track is preserved and an empty project cannot enter editing
     scope.project.tracks=[];
     scope.openSidebarStructures();
     assert.deepEqual(calls,['finishTrackHint']);
+});
+
+test('closing the structures puts back what was there before they opened', () => {
+    const {scope,calls,solved,other}=fixture();
+    scope.selectedObject={type:'track',id:solved.id,ref:solved};
+    scope.openSidebarStructures(other);
+    scope.currentMode='edit'; scope.editUnlocked=true;
+    calls.length=0;
+    scope.closeStructuresProfile();
+    assert.equal(scope.editUnlocked,false);
+    assert.deepEqual(calls,[['mode','explore'],['select',solved.id]]);
+    calls.length=0;
+    scope.closeStructuresProfile();
+    assert.deepEqual(calls,[]);
+});
+
+test('closing the structures leaves editing that was already under way', () => {
+    const {scope,calls,other}=fixture();
+    scope.currentMode='edit'; scope.focus=other;
+    scope.openSidebarStructures(other);
+    calls.length=0;
+    scope.closeStructuresProfile();
+    assert.deepEqual(calls,[]);
+    assert.equal(scope.currentMode,'edit');
 });

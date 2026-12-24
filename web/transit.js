@@ -2710,11 +2710,8 @@ async function resetTrackProfileLocks(track) {
 // here; the drawing stays pure in profile-strip.js / profile-render.js.
 let elevationDockStrip = null;      // handle from __profileStrip.attach
 let elevationDockEditable = false;  // whether the strip accepts height edits now
-// The work bar's "Visine" switch: whether editing shows the height strip.
-let editProfileVisible = true;
+let profileClosedFor = null;        // the selection whose strip was closed with its ×
 
-// The route whose heights the dock shows: while editing, the route being
-// worked on (unless "Visine" is off); otherwise the selected route.
 // After a route's data changes: its panel if it is the selected object (the
 // panel refreshes the strip too), else the strip if it shows that route, as it
 // does for the route being edited, which is not a selection.
@@ -2733,19 +2730,33 @@ function refreshTrackViews(track) {
     }
 }
 
+// The route whose heights the dock shows: while editing, the route being
+// worked on; otherwise the selected route, until its strip is closed.
 function elevationDockTargetTrack() {
     if (currentMode === 'edit') {
         const focused = typeof routeEditFocusTrack !== 'undefined' ? routeEditFocusTrack : null;
-        return editProfileVisible && focused && project.tracks.includes(focused) ? focused : null;
+        return focused && project.tracks.includes(focused) ? focused : null;
     }
-    return selectedObject?.type === 'track' ? selectedObject.ref : null;
+    return selectedObject?.type === 'track' && selectedObject !== profileClosedFor ? selectedObject.ref : null;
+}
+
+// × on the strip. Selecting the route again, or working on it, brings it back.
+function closeElevationDock() {
+    if (structuresCameFrom) {
+        closeStructuresProfile();
+    } else if (currentMode === 'edit') {
+        routeEditFocusTrack = null;
+        refreshRouteEditMidpointHandles();
+        refreshWorkBar();
+    }
+    profileClosedFor = selectedObject;
+    updateElevationDock();
 }
 
 // "Uredi visine" on a selected route's strip: edit that route with its
 // heights showing.
 function startHeightEditing(track) {
     if (!track || !project.tracks.includes(track)) return;
-    editProfileVisible = true;
     setElevationDockExpanded(true);
     enterEditMode({ focusTrack: track });
 }
@@ -4012,6 +4023,20 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
     }
 }
 
+// What the structures list replaced when it opened a route's heights for
+// editing, so closing the list puts it back. Null when it opened nothing.
+let structuresCameFrom = null;
+
+function closeStructuresProfile() {
+    const before = structuresCameFrom;
+    structuresCameFrom = null;
+    if (!before || currentMode !== 'edit') return;
+    if (before.unlocked) setMode('explore');
+    else setEditUnlocked(false);
+    closeSelectionDisplay();
+    if (project.tracks.includes(before.track)) selectObject('track', before.track.id, before.track);
+}
+
 // The sidebar shortcut and shared links open the same view. Keep the active
 // editing session when reopening the panel from the sidebar.
 function openStructuresWithProfile(track) {
@@ -4019,7 +4044,12 @@ function openStructuresWithProfile(track) {
     if (currentMode === 'edit' && elevationDockTargetTrack() === track) {
         setElevationDockExpanded(true);
     } else {
+        const before = structuresCameFrom || (currentMode === 'edit' ? null : {
+            unlocked: editUnlocked,
+            track: selectedObject?.type === 'track' ? selectedObject.ref : null,
+        });
         startHeightEditing(track);
+        structuresCameFrom = before;
     }
     openCivilObjectsPanel();
     requestAnimationFrame(() => {
@@ -4065,6 +4095,7 @@ function closeCivilObjectsPanel() {
     syncCivilObjectsLink();
     syncViewportChrome();
     clearCivilObjectLocate();
+    closeStructuresProfile();
 }
 
 function isCivilObjectsPanelOpen() {
@@ -5168,6 +5199,7 @@ function setMode(mode) {
     }
     const previousMode = currentMode;
     if (previousMode === 'edit' && mode !== 'edit') {
+        structuresCameFrom = null;
         clearFreshVertex({ rerender: false });
         removeVertexHandles();
         removePreviewVertex();
@@ -8108,8 +8140,6 @@ function getUndergroundStationAlignment(track, latlng) {
     const stationElevM = getStationCheckElevationM(track, stationPoint[0], stationPoint[1]);
     const measure = (point) => {
         const local = toLocal(point);
-        const alongM = local.x * axisX + local.y * axisY;
-        if (Math.abs(alongM) > UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS) return;
         alignment.envelopeLatLngs.push(point);
         alignment.driftM = Math.max(
             alignment.driftM,
@@ -8120,25 +8150,27 @@ function getUndergroundStationAlignment(track, latlng) {
         if (elevM == null) return;
         alignment.levelErrorM = Math.max(alignment.levelErrorM, Math.abs(elevM - stationElevM));
     };
-    // Skip whole segments that lie entirely off one end of the envelope, so the
-    // fixed-step sampling only runs on the two or three segments that touch it.
-    for (let index = 0; index < centreline.length - 1; index++) {
-        const fromLocal = toLocal(centreline[index]);
-        const toLocalEnd = toLocal(centreline[index + 1]);
-        const fromAlongM = fromLocal.x * axisX + fromLocal.y * axisY;
-        const toAlongM = toLocalEnd.x * axisX + toLocalEnd.y * axisY;
-        const half = UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS;
-        if ((fromAlongM > half && toAlongM > half) || (fromAlongM < -half && toAlongM < -half)) continue;
-        const segmentLengthM = distanceMetersLatLng(
-            centreline[index][0], centreline[index][1],
-            centreline[index + 1][0], centreline[index + 1][1],
-        );
-        const steps = Math.max(1, Math.ceil(segmentLengthM / UNDERGROUND_STATION_ENVELOPE_SAMPLE_M));
-        for (let step = 0; step < steps; step++) {
-            measure(interpolateSegmentPosition(centreline, index, step / steps));
+    // The station's stretch is measured along the track. Another part of the
+    // same track can lie beside the station, and is not in it.
+    const half = UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS;
+    const lengths = centreline.slice(1).map((point, index) => distanceMetersLatLng(
+        centreline[index][0], centreline[index][1], point[0], point[1],
+    ));
+    let fromM = -lengths[anchor.segmentIndex] * anchor.t
+        - lengths.slice(0, anchor.segmentIndex).reduce((sum, lengthM) => sum + lengthM, 0);
+    for (let index = 0; index < lengths.length && fromM <= half; index++) {
+        const lengthM = lengths[index];
+        const start = Math.max(fromM, -half);
+        const end = Math.min(fromM + lengthM, half);
+        if (lengthM > 0 && end > start) {
+            const steps = Math.ceil((end - start) / UNDERGROUND_STATION_ENVELOPE_SAMPLE_M);
+            for (let step = alignment.envelopeLatLngs.length ? 1 : 0; step <= steps; step++) {
+                const atM = start + (end - start) * step / steps;
+                measure(interpolateSegmentPosition(centreline, index, (atM - fromM) / lengthM));
+            }
         }
+        fromM += lengthM;
     }
-    measure(centreline[centreline.length - 1]);
     alignment.ok = alignment.driftM <= UNDERGROUND_STATION_STRAIGHT_TOLERANCE_METERS
         && alignment.levelErrorM <= UNDERGROUND_STATION_LEVEL_TOLERANCE_METERS;
     return alignment;
@@ -17510,6 +17542,7 @@ document.getElementById('saveModalClose').onclick = () => saveModal.classList.ad
 document.getElementById('discardDraftClose').onclick = () => closeDiscardDraftModal();
 clearGameLogBtn.onclick = () => { gameLog.length = 0; renderGameLog(); };
 gameLogModal.onclick = (e) => { if (e.target === gameLogModal) closeGameLog(); };
+document.querySelector('.elevation-dock-close').onclick = () => closeElevationDock();
 document.getElementById('closeCivilObjects').onclick = () => closeCivilObjectsPanel();
 // "Nastavi crtati" means it: a drawing paused by Esc picks up again.
 discardDraftCancelBtn.onclick = () => {
