@@ -244,17 +244,19 @@
   actionGrid.id='projectActions';
   actionGrid.setAttribute('role','group');
   actionGrid.setAttribute('aria-label',ui('Project actions','Radnje na projektu'));
-  const sectionBtn=make('button','sidebar-secondary-btn',ui('Section cost','Cijena dionice'));
+  // Under the list of tracks and lines: a section can run over several of them.
+  const sectionBtn=make('button','row-tool-btn is-labelled');
+  sectionBtn.innerHTML=SECTION_ICON+'<span>'+ui('Select section','Odaberi dionicu')+'</span>';
   sectionBtn.id='openSectionPicker';
   sectionBtn.type='button';
-  sectionBtn.title=ui('Choose stations to see what the track between them costs','Odaberite stanice i vidite koliko stoji pruga između njih');
+  sectionBtn.title=ui('Select stations to see how long the track between them is and what it costs','Odaberite stanice i vidite koliko je pruga između njih duga i koliko stoji');
   sectionBtn.onclick=()=>window.sectionPicker.open();
   // The work bar can wrap after the profile opens or the phone rotates.
   new ResizeObserver(()=>{
     if (mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) syncViewportChrome();
   }).observe(id('elevationDock'));
   files.prepend(viewer, ugt);
-  files.append(sectionBtn);
+  list.append(sectionBtn);
   actionGrid.append(files);
   settingsHead.append(actionGrid);
 

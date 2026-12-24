@@ -11,6 +11,7 @@ const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 </svg>`;
 const rowIcon = path => TRASH_ICON.replace(/<path d="[^"]*"/, `<path d="${path}"`);
 const STRUCTURES_ICON = rowIcon('M2 6h20v3H2ZM4 9v10M12 9v10M20 9v10M4 15a4 4 0 0 1 8 0a4 4 0 0 1 8 0'); // a viaduct
+const SECTION_ICON = rowIcon('M2 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M16 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M8 12h8'); // two stations and the track between
 const CHAINAGE_ICON = rowIcon('M2 8h20v8H2ZM6 8v4M10 8v3M14 8v4M18 8v3'); // a ruler
 document.getElementById('simSpeedDown').setAttribute('aria-label', ui('Slow down simulation', 'Uspori simulaciju'));
 document.getElementById('simSpeedUp').setAttribute('aria-label', ui('Speed up simulation', 'Ubrzaj simulaciju'));

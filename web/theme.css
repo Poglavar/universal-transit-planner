@@ -1855,6 +1855,14 @@ body.is-choosing-section .toast-container {
     background: transparent;
     color: var(--b-gray);
 }
+#controls .row-tool-btn.is-labelled {
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 0 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
 #controls .row-tool-btn:hover {
     background: var(--b-ice);
     color: var(--b-blue);

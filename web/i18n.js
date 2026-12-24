@@ -707,7 +707,7 @@
         <section>
             <h4>Build it with a budget</h4>
             <p>In the <strong>Play</strong> tab you can start a game with a city budget. What you drew becomes a plan, dashed on the map. Click the stations of a section and build it; fares, loans and city land pay for the next one. Draw more whenever you like.</p>
-            <p><strong>Section cost</strong> in the Draw tab shows what any part of the network costs, with or without a game.</p>
+            <p><strong>Select section</strong>, under the list of tracks, shows how long any part of the network is and what it costs, with or without a game.</p>
         </section>
         <section>
             <h4>Data and availability</h4>
@@ -763,7 +763,7 @@
         <section>
             <h4>Gradnja s proračunom</h4>
             <p>U kartici <strong>Igra</strong> možete početi igru s gradskim proračunom. Nacrtano postaje plan, na karti isprekidan. Kliknite stanice jedne dionice i izgradite je; sljedeću plaćaju karte, krediti i gradsko zemljište. Crtati možete u svakom trenutku.</p>
-            <p><strong>Cijena dionice</strong> u kartici Crtanje pokazuje koliko stoji bilo koji dio mreže, s igrom ili bez nje.</p>
+            <p><strong>Odaberi dionicu</strong>, ispod popisa trasa, pokazuje koliko je bilo koji dio mreže dug i koliko stoji, s igrom ili bez nje.</p>
         </section>
         <section>
             <h4>Podaci i dostupnost</h4>
