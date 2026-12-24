@@ -177,6 +177,10 @@
         "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/SLJEME.mp3",
         "name": "Radio Sljeme"
       },
+      "waterSounds": {
+        "wade": "https://zagreb.lol/prijevoz/station-3d/audio/sfx/water-wade/deep-mud-loop.mp3",
+        "splash": "https://zagreb.lol/prijevoz/station-3d/audio/sfx/water-wade/entry-splash.mp3"
+      },
       "bakedTiles": {
         "manifestUrl": "station3d/baked-city/manifest.json",
         "zoom": 16,
