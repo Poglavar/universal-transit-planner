@@ -143,6 +143,7 @@
     "campaigns": false
   },
   "station3d": {
+    "realityMeshEndpoint": "https://zagreb.lol/api/reality-mesh/endpoint?app=station3d",
     "loadingScreen": {
       "logoUrl": "city-pack/zagreb-prijevoz-logo.svg",
       "logoAlt": "Zagreb prijevoz",
