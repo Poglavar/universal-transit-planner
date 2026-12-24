@@ -44,6 +44,7 @@
   },
   "providers": {
     "ugtUrl": "https://urbangametheory.xyz/",
+    "ugtApiUrl": "https://api.urbangametheory.xyz/",
     "proposalViewers": ["zagreb-city-map", "hr-reljef"],
     "apiBaseUrl": null,
     "valhallaIsochroneUrl": null,
@@ -56,13 +57,28 @@
     "population": "zagreb-buildings",
     "jobs": "zagreb-buildings",
     "stationParcels": "land-register",
-    "referenceTransit": "zagreb-static-data",
-    "referenceRail": "zagreb-static-data",
+    "referenceTransit": "planner-api",
+    "referenceRail": "planner-api",
     "persistence": "planner-api"
   },
-  "staticData": {
-    "tramStops": "city-pack/data/zagreb_tram_stops.json",
-    "railTracks": "city-pack/data/zagreb_rail_tracks.geojson"
+  "demand": {
+    "model": "four-step",
+    "today": {
+      "shares": { "car": 0.46, "transit": 0.40, "bike": 0.03, "walk": 0.11 },
+      "boardingsPerYear": 179095000,
+      "boardingsPerTrip": 1.3
+    }
+  },
+  "budget": {
+    "fareEur": 0.2,
+    "trainHourEur": 39,
+    "placeKmEur": 0.011,
+    "trackKmYearEur": { "g1000": 120000, "g1435": 200000, "monorail": 150000 },
+    "stationYearEur": { "g1000": 60000, "g1435": 120000, "monorail": 60000 },
+    "depotYearEur": { "g1000": 250000, "g1435": 400000, "monorail": 250000 },
+    "trainEur": { "g1000": 3500000, "g1435": 6000000, "monorail": 4500000 },
+    "developmentChargeEurM3": 16,
+    "expropriationDays": 530
   },
   "cityPack": {
     "prePlanner": ["croatia-boundary.js", "location-registry.js"],
@@ -194,6 +210,12 @@
     {
       "name": "OpenStreetMap",
       "url": "https://www.openstreetmap.org/copyright",
+      "license": "ODbL 1.0",
+      "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/"
+    },
+    {
+      "name": "Overture Maps Foundation",
+      "url": "https://docs.overturemaps.org/attribution/",
       "license": "ODbL 1.0",
       "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/"
     },

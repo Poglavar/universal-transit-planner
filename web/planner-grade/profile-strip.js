@@ -42,6 +42,9 @@
     // Blue ⊕ cursor over the trasa line, where a single click inserts a node.
     const ADD_NODE_CURSOR = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><circle cx='12' cy='12' r='9' fill='rgba(37,99,235,0.18)' stroke='%232563eb' stroke-width='2'/><path d='M12 7v10M7 12h10' stroke='%232563eb' stroke-width='2' stroke-linecap='round'/></svg>\") 12 12, copy";
 
+    const say = (en, hr) => (root.__transitI18n?.currentLanguage === 'en' ? en : hr);
+    const translated = text => (text && root.__transitI18n?.translateText?.(text)) || text;
+
     function readChartPalette() {
         const defaults = {
             grid: 'rgba(0,0,0,0.08)',
@@ -53,6 +56,10 @@
             handleBg: '#fff',
             chipBg: 'rgba(255,255,255,0.96)',
             chipText: '#222',
+            station: '#1d4ed8',
+            fault: '#dc2626',
+            above: '#0d6b6b',
+            below: '#8a4b12',
         };
         const docEl = root.document?.documentElement;
         if (!docEl || typeof root.getComputedStyle !== 'function') return defaults;
@@ -71,6 +78,10 @@
             handleBg: pick('--chart-handle-bg', defaults.handleBg),
             chipBg: pick('--chart-chip-bg', defaults.chipBg),
             chipText: pick('--chart-chip-text', defaults.chipText),
+            station: pick('--chart-station', defaults.station),
+            fault: pick('--chart-fault', defaults.fault),
+            above: pick('--chart-above', defaults.above),
+            below: pick('--chart-below', defaults.below),
         };
     }
 
@@ -104,7 +115,7 @@
     }
     function snapTargets(terrainAsl) {
         return [
-            { elev: terrainAsl, label: 'na terenu' },
+            { elev: terrainAsl, label: say('at grade', 'na terenu') },
             { elev: terrainAsl + snapOverM, label: `nadvožnjak (+${snapOverM} m, kamion prolazi)` },
             { elev: terrainAsl - snapUnderM, label: `tunel (−${snapUnderM} m, natkriveno)` },
             { elev: terrainAsl - SNAP_TRAM_UNDER_M, label: `tramvaj ispod (−${SNAP_TRAM_UNDER_M} m)` },
@@ -141,7 +152,7 @@
     // (grade-solver.js evaluateClearanceRequirements): why a bridge or an
     // underpass is there, and the clearance it reaches.
     const CLEARANCE_READOUT_REACH_M = 25;
-    function clearanceReadoutRows(clearance, dM) {
+    function clearanceReadoutRows(clearance, dM, palette) {
         const rows = [];
         for (const requirement of clearance || []) {
             const dMs = requirement?.dMs || [];
@@ -149,11 +160,11 @@
                 || dM > dMs[dMs.length - 1] + CLEARANCE_READOUT_REACH_M) continue;
             const known = (requirement.clearancesM || []).filter(Number.isFinite);
             const reached = known.length
-                ? `${Math.min(...known.map(Math.abs)).toFixed(1)} m ${known[0] >= 0 ? 'iznad' : 'ispod'}`
+                ? `${Math.min(...known.map(Math.abs)).toFixed(1)} m ${known[0] >= 0 ? say('above', 'iznad') : say('below', 'ispod')}`
                 : '—';
             rows.push({
                 text: `${requirement.status === 'violation' ? '⚠︎ ' : ''}${requirement.label} · ${reached}`,
-                color: requirement.status === 'violation' ? '#dc2626' : '#0d6b6b',
+                color: requirement.status === 'violation' ? palette.fault : palette.above,
             });
         }
         return rows;
@@ -800,6 +811,8 @@
         // review. Clicking a span opens its OSM way.
         const structureBandY = plot.y0 + 5;
         const structureBandHeight = 8;
+        // Station names go in the first row, or under that rail when it is drawn.
+        const nameY = plot.y0 + (vis.structures !== false && scene.structureBands?.length ? 14 : 0);
         if (vis.structures !== false) {
             for (const band of scene.structureBands || []) {
                 const left = Math.min(band.x0, band.x1);
@@ -818,7 +831,7 @@
                     ctx.font = '8px system-ui, sans-serif';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'middle';
-                    ctx.fillText(band.label, left + width / 2, structureBandY + structureBandHeight / 2, width - 4);
+                    ctx.fillText(translated(band.label), left + width / 2, structureBandY + structureBandHeight / 2, width - 4);
                 }
             }
         }
@@ -1024,11 +1037,11 @@
             const rows = [
                 { key: 'terrain', color: 'rgba(100, 110, 95, 0.95)', dash: [], width: 2, label: state.terrainLabel || 'terrain', present: hasTerrain },
                 { key: 'model', color: 'rgba(150, 90, 30, 0.9)', dash: [5, 4], width: 1.5, label: 'model', present: hasModel },
-                { key: 'foto', color: '#1f6fd0', dash: [], width: 2, label: 'trasa', present: true },
-                { key: 'tunnelRoof', color: palette.tunnelRoof, dash: [4, 3], width: 1.5, label: 'krov tunela', present: !!scene.tunnelRoof?.present },
-                { key: 'electrification', color: ELECTRIFICATION_STYLES.contact_line, dash: [], width: 2, label: 'elektrificirano', present: electrificationPresent },
+                { key: 'foto', color: '#1f6fd0', dash: [], width: 2, label: say('track', 'trasa'), present: true },
+                { key: 'tunnelRoof', color: palette.tunnelRoof, dash: [4, 3], width: 1.5, label: say('tunnel roof', 'krov tunela'), present: !!scene.tunnelRoof?.present },
+                { key: 'electrification', color: ELECTRIFICATION_STYLES.contact_line, dash: [], width: 2, label: say('electrified', 'elektrificirano'), present: electrificationPresent },
                 { key: 'google', color: 'rgba(13, 148, 136, 0.95)', dash: [2, 3], width: 1.5, label: 'Google', present: hasPhotoGround },
-                { key: 'structures', color: '#6b4f9d', dash: [], width: 4, label: 'OSM objekti', present: scene.structureBands?.length > 0 },
+                { key: 'structures', color: '#6b4f9d', dash: [], width: 4, label: say('OSM structures', 'OSM objekti'), present: scene.structureBands?.length > 0 },
             ].filter((r) => r.present);
             ctx.font = '10px system-ui, sans-serif';
             ctx.textBaseline = 'middle';
@@ -1037,7 +1050,7 @@
             const lx = plot.x0 + plot.w - lw;
             // Leave the first top row to the usually-present terminal station
             // name at the right edge.
-            let ly = plot.y0 + 24;
+            let ly = nameY + 24;
             for (const row of rows) {
                 const on = vis[row.key] !== false;
                 ctx.globalAlpha = on ? 1 : 0.4;
@@ -1089,8 +1102,9 @@
                 ctx.fillStyle = 'rgba(37, 99, 235, 0.14)';
                 ctx.fillRect(xa - (bw - (xb - xa)) / 2, plot.y0, bw, plot.h);
             }
-            names.push({ name: String(st.name || '').trim(), x: sx, selected: focus?.dM === st.dM });
+            names.push({ name: translated(String(st.name || '').trim()), x: sx, selected: focus?.dM === st.dM });
         }
+        const boxLabels = [];
         for (const bar of stationBars) {
             const dragged = stationGhost && stationGhost.station.span === bar.span;
             // A dragged bar is level by construction, so it never shows the fault
@@ -1149,22 +1163,29 @@
                     }
                     const compact = root.__stationContract
                         && boxProfile.form === root.__stationContract.STATION_VERTICAL_FORM.COMPACT_COVERED;
-                    ctx.fillStyle = STATION_BAR_COLOR;
+                    const text = `${compact ? say('covered', 'natkrivena') : say('underground', 'podzemna')} · `
+                        + `${Math.round(boxProfile.lengthM)} × ${Number(boxProfile.selected.heightAboveRailM).toFixed(2)} m`;
+                    ctx.fillStyle = palette.station;
                     ctx.font = '9px system-ui, sans-serif';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'bottom';
-                    ctx.fillText(
-                        `${compact ? 'natkrivena' : 'podzemna'} · `
-                        + `${Math.round(boxProfile.lengthM)} × ${Number(boxProfile.selected.heightAboveRailM).toFixed(2)} m`,
-                        (bx0 + bx1) * 0.5,
-                        roofY - 3,
-                    );
+                    // One that would run over its neighbour is left out; zooming
+                    // in, or taking hold of the platform, shows it.
+                    const halfPx = ctx.measureText(text).width / 2 + 3;
+                    const x = Math.max(plot.x0 + halfPx,
+                        Math.min(plot.x0 + plot.w - halfPx, (bx0 + bx1) * 0.5));
+                    // A platform's warning takes this place.
+                    const warned = !bar.fits || (!bar.level && !dragged);
+                    if (dragged || !warned && !boxLabels.some(taken => Math.abs(taken.x - x) < taken.halfPx + halfPx)) {
+                        boxLabels.push({ x, halfPx });
+                        ctx.fillText(text, x, roofY - 3);
+                    }
                 } else if (boxProfile.form === root.__stationContract?.STATION_VERTICAL_FORM.OPEN_CUT) {
-                    ctx.fillStyle = STATION_BAR_COLOR;
+                    ctx.fillStyle = palette.station;
                     ctx.font = '9px system-ui, sans-serif';
                     ctx.textAlign = 'center';
                     ctx.textBaseline = 'bottom';
-                    ctx.fillText('stanica u otvorenom usjeku', (bar.x0 + bar.x1) * 0.5, railY - 5);
+                    ctx.fillText(say('station in an open cutting', 'stanica u otvorenom usjeku'), (bar.x0 + bar.x1) * 0.5, railY - 5);
                 }
             }
             ctx.strokeStyle = color;
@@ -1193,15 +1214,17 @@
             // the level one — a platform hanging off the end of the route is not
             // going to be fixed by levelling it.
             const boxFaultText = boxProfile && boxProfile.valid === false
-                ? '⚠︎ oblik stanice nije moguće odrediti'
+                ? say('⚠︎ the station\'s shape cannot be worked out', '⚠︎ oblik stanice nije moguće odrediti')
                 : null;
             const faultText = !bar.fits
                 ? (Number.isFinite(bar.span.requiredLengthM)
-                    ? `⚠︎ stanica (${Math.round(bar.span.requiredLengthM)} m) ne stane na trasu`
-                    : '⚠︎ stanica ne stane na trasu')
+                    ? say(`⚠︎ the station (${Math.round(bar.span.requiredLengthM)} m) does not fit on the track`,
+                        `⚠︎ stanica (${Math.round(bar.span.requiredLengthM)} m) ne stane na trasu`)
+                    : say('⚠︎ the station does not fit on the track', '⚠︎ stanica ne stane na trasu'))
                 : boxFaultText
                     || (!bar.level && !dragged
-                        ? `⚠︎ peron nije ravan (${bar.levelErrorM.toFixed(1)} m)`
+                        ? say(`⚠︎ the platform is not level (${bar.levelErrorM.toFixed(1)} m)`,
+                            `⚠︎ peron nije ravan (${bar.levelErrorM.toFixed(1)} m)`)
                         : null);
             // Only for a platform that is actually on screen: the label's x is
             // clamped into the plot, so a station scrolled out of the window
@@ -1218,7 +1241,7 @@
                     Math.min(plot.x0 + plot.w - halfTextPx, (bar.x0 + bar.x1) / 2),
                 );
                 ctx.textBaseline = 'bottom';
-                ctx.fillStyle = STATION_BAR_FAULT_COLOR;
+                ctx.fillStyle = palette.fault;
                 // Clear of the box, not inside it — the label used to sit 10 px
                 // above the track line, which is now the box's floor.
                 const labelY = boxProfile
@@ -1290,10 +1313,10 @@
             ctx.font = labelFont(active);
             if (active) {
                 ctx.fillStyle = '#1d4ed8';
-                ctx.fillRect(left, plot.y0, width, 18);
+                ctx.fillRect(left, nameY, width, 18);
             }
-            ctx.fillStyle = active ? '#fff' : '#1d4ed8';
-            ctx.fillText(name, left + width / 2, plot.y0 + 9, width - 8);
+            ctx.fillStyle = active ? '#fff' : palette.station;
+            ctx.fillText(name, left + width / 2, nameY + 9, width - 8);
         }
         ctx.restore();
 
@@ -1381,21 +1404,21 @@
                     {
                         text: Number.isFinite(diffM)
                             ? `${REGIME_ICONS[regime]} ${renderApi.REGIME_LABELS[regime]} · ${Math.abs(diffM).toFixed(1)} m`
-                            : 'Teren —',
-                        color: diffM < 0 ? '#8a4b12' : diffM > 0 ? '#0d6b6b' : '#333',
+                            : say('Terrain —', 'Teren —'),
+                        color: diffM < 0 ? palette.below : diffM > 0 ? palette.above : palette.label,
                     },
                     ...(structure ? [{
                         text: `${structure.status === 'review' ? '⚠︎ ' : ''}`
-                            + `${structure.name || renderApi.STRUCTURE_LABELS[structure.type] || 'OSM objekt'}`
-                            + ` · ${structure.status === 'satisfied' ? 'usklađeno'
-                                : structure.status === 'review' ? 'provjeriti' : 'bez audita'}`,
-                        color: structure.status === 'review' ? '#dc2626'
-                            : (renderApi.STRUCTURE_COLORS[structure.type] || '#555'),
+                            + `${translated(structure.name) || renderApi.STRUCTURE_LABELS[structure.type] || say('OSM structure', 'OSM objekt')}`
+                            + ` · ${structure.status === 'satisfied' ? say('matches', 'usklađeno')
+                                : structure.status === 'review' ? say('check it', 'provjeriti') : say('not checked', 'bez audita')}`,
+                        color: structure.status === 'review' ? palette.fault
+                            : palette.label,
                     }] : []),
-                    ...clearanceReadoutRows(state.clearance, readoutDM),
-                    { text: `${Math.round(readoutElev)} m n.v.`, color: '#333' },
-                    { text: `${(layout.dispDM(readoutDM) / 1000).toFixed(3)} km`, color: '#333' },
-                    { text: `Nagib ${signedGrade}`, color: gradeColor(gradePct, Number(state.maxGradePct) || 4) },
+                    ...clearanceReadoutRows(state.clearance, readoutDM, palette),
+                    { text: `${Math.round(readoutElev)} ${say('m a.s.l.', 'm n.v.')}`, color: palette.label },
+                    { text: `${(layout.dispDM(readoutDM) / 1000).toFixed(3)} km`, color: palette.label },
+                    { text: `${say('Grade', 'Nagib')} ${signedGrade}`, color: gradeColor(gradePct, Number(state.maxGradePct) || 4) },
                 ];
                 const linePx = 14;
                 const stackHeight = rows.length * linePx;
@@ -1404,6 +1427,10 @@
                     Math.min(plot.y0 + plot.h - stackHeight - 2, ry - stackHeight / 2),
                 );
                 ctx.textBaseline = 'top';
+                const textW = Math.max(...rows.map(row => ctx.measureText(row.text).width));
+                roundRect(ctx, readoutSide === 'right' ? cx + dx - textW - 5 : cx + dx - 5, stackY - 3, textW + 10, stackHeight + 4, 5);
+                ctx.fillStyle = palette.chipBg;
+                ctx.fill();
                 rows.forEach((row, index) => {
                     ctx.fillStyle = row.color;
                     ctx.fillText(row.text, cx + dx, stackY + index * linePx);
@@ -1490,7 +1517,7 @@
             ctx.fillStyle = palette.chipText;
             ctx.fillText(label, bx + padX, by + chipH / 2 + 0.5);
             if (steepest > maxPct + 1e-6) {
-                const warn = `prestrmo — najviše ${maxPct}%`;
+                const warn = say(`too steep — ${maxPct}% at most`, `prestrmo — najviše ${maxPct}%`);
                 ctx.font = '10px system-ui, sans-serif';
                 ctx.fillStyle = '#dc2626';
                 ctx.fillText(warn, bx + padX, by + chipH + 8);

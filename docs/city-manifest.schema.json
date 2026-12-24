@@ -3,7 +3,7 @@
   "$id": "https://universal-transit-planner.example/schemas/city-manifest.json",
   "title": "Universal Transit Planner city manifest",
   "type": "object",
-  "required": ["id", "name", "center", "zoom", "bounds", "locale", "timezone", "currency", "units", "providers", "features", "attributions", "dataRevision"],
+  "required": ["id", "name", "center", "zoom", "bounds", "locale", "timezone", "currency", "units", "providers", "budget", "features", "attributions", "dataRevision"],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
     "name": { "type": "string", "minLength": 1 },
@@ -47,6 +47,8 @@
           "additionalProperties": true
         },
         "ugtUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "ugtApiUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "landPricesUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
         "proposalViewers": {
           "type": "array",
           "description": "3D viewers by id from config/proposal-viewers.json, best first. Without it the city gets its country's default viewers; an empty list means none.",
@@ -56,7 +58,46 @@
       },
       "additionalProperties": true
     },
-    "staticData": { "type": "object" },
+    "demand": {
+      "type": "object",
+      "description": "The ridership model (docs/ridership-model.md) and how the city travels today, which it is fitted to. Without it riders come from the walking areas of the stations alone.",
+      "required": ["model"],
+      "properties": {
+        "model": { "enum": ["four-step", "reach"] },
+        "today": {
+          "type": "object",
+          "required": ["shares", "boardingsPerYear", "boardingsPerTrip"],
+          "properties": {
+            "shares": {
+              "type": "object",
+              "required": ["car", "transit", "bike", "walk"],
+              "additionalProperties": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+            },
+            "boardingsPerYear": { "type": "number", "exclusiveMinimum": 0 },
+            "boardingsPerTrip": { "type": "number", "minimum": 1 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "budget": {
+      "type": "object",
+      "description": "What things cost in this city, for the budget game (docs/city-budget.md).",
+      "required": ["fareEur", "trainHourEur", "placeKmEur", "trackKmYearEur", "stationYearEur", "depotYearEur", "trainEur", "developmentChargeEurM3", "expropriationDays"],
+      "properties": {
+        "fareEur": { "type": "number", "minimum": 0, "maximum": 3 },
+        "trainHourEur": { "type": "number", "minimum": 0 },
+        "placeKmEur": { "type": "number", "minimum": 0 },
+        "trackKmYearEur": { "$ref": "#/$defs/perGauge" },
+        "stationYearEur": { "$ref": "#/$defs/perGauge" },
+        "depotYearEur": { "$ref": "#/$defs/perGauge" },
+        "trainEur": { "$ref": "#/$defs/perGauge" },
+        "developmentChargeEurM3": { "type": "number", "minimum": 0 },
+        "expropriationDays": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
     "branding": {
       "type": "object",
       "properties": {
@@ -202,5 +243,12 @@
     },
     "dataRevision": { "type": "string", "minLength": 1 }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "$defs": {
+    "perGauge": {
+      "type": "object",
+      "required": ["g1000", "g1435", "monorail"],
+      "additionalProperties": { "type": "number", "minimum": 0 }
+    }
+  }
 }

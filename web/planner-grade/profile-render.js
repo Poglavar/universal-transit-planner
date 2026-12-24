@@ -6,10 +6,12 @@
 //
 // UMD: classic scripts get window.__profileRender, node tests require() it.
 (function (root, factory) {
-    if (typeof module === 'object' && module.exports) module.exports = factory();
-    else root.__profileRender = factory();
-}(typeof self !== 'undefined' ? self : this, function () {
+    if (typeof module === 'object' && module.exports) module.exports = factory(root);
+    else root.__profileRender = factory(root);
+}(typeof self !== 'undefined' ? self : this, function (root) {
     'use strict';
+
+    const say = (en, hr) => (root.__transitI18n?.currentLanguage === 'en' ? en : hr);
 
     // Mirrors finiteOrNull() in station-3d/core/math.js, which this UMD module
     // cannot import. The guard that LOOKS right — Number.isFinite(Number(x)) —
@@ -32,11 +34,11 @@
         viaduct: '#2e9e4f',
     };
     const REGIME_LABELS = {
-        tunnel: 'Tunel',
-        cut: 'Usjek',
-        'at-grade': 'Na terenu',
-        fill: 'Nasip',
-        viaduct: 'Vijadukt',
+        tunnel: say('Tunnel', 'Tunel'),
+        cut: say('Cutting', 'Usjek'),
+        'at-grade': say('At grade', 'Na terenu'),
+        fill: say('Embankment', 'Nasip'),
+        viaduct: say('Viaduct', 'Vijadukt'),
     };
     // The tube section standing above rail. This is the 7.3 m inside the ONE
     // authoring rule (8 m of cover = 7.3 m of tube + 0.7 m over the roof slab,
@@ -54,11 +56,11 @@
         cutting: '#9a5b2c',
     };
     const STRUCTURE_LABELS = {
-        tunnel: 'OSM tunel',
-        viaduct: 'OSM vijadukt',
-        bridge: 'OSM most',
-        embankment: 'OSM nasip',
-        cutting: 'OSM usjek',
+        tunnel: say('OSM tunnel', 'OSM tunel'),
+        viaduct: say('OSM viaduct', 'OSM vijadukt'),
+        bridge: say('OSM bridge', 'OSM most'),
+        embankment: say('OSM embankment', 'OSM nasip'),
+        cutting: say('OSM cutting', 'OSM usjek'),
     };
     // A handle is an 8–12 px interaction target. Reconstructed rail profiles
     // can carry one locked PVI every 20 m (5,592 on the longest current
@@ -425,7 +427,7 @@
                 x0: layout.toX(Number(constraint.dM0)),
                 x1: layout.toX(Number(constraint.dM1)),
                 color: STRUCTURE_COLORS[constraint.type] || '#666',
-                label: constraint.name || STRUCTURE_LABELS[constraint.type] || 'OSM objekt',
+                label: constraint.name || STRUCTURE_LABELS[constraint.type] || say('OSM structure', 'OSM objekt'),
                 sourceUrl: constraint.sourceUrls?.[0] || null,
             }));
 

@@ -22,7 +22,7 @@ test.describe('map layers URL synchronization', () => {
     await expect.poll(() => new URL(page.url()).searchParams.get('layers')).toBe('jobs,rail,numbers');
 
     // Turn off default-on "Željeznica" and "Brojke na karti" -> only jobs remains.
-    await page.locator('label[for="toggleReferenceRailProjects"]').click();
+    await page.locator('[data-network="rail"] [data-level="0"]').click();
     await page.locator('label[for="toggleDemandLabels"]').click();
     await expect.poll(() => new URL(page.url()).searchParams.get('layers')).toBe('jobs');
 
@@ -31,7 +31,7 @@ test.describe('map layers URL synchronization', () => {
     await expect.poll(() => new URL(page.url()).searchParams.get('layers')).toBe('none');
 
     // Turn defaults back on -> layers param is removed cleanly.
-    await page.locator('label[for="toggleReferenceRailProjects"]').click();
+    await page.locator('[data-network="rail"] [data-level="1"]').click();
     await page.locator('label[for="toggleDemandLabels"]').click();
     await expect.poll(() => new URL(page.url()).searchParams.has('layers')).toBe(false);
   });
@@ -61,7 +61,7 @@ test.describe('map layers URL synchronization', () => {
       jobs: Boolean(document.getElementById('toggleJobsHeatmap')?.checked),
       residents: Boolean(document.getElementById('togglePopulationHeatmap')?.checked),
       relief: Boolean(document.getElementById('toggleTerrainMap')?.checked),
-      rail: Boolean(document.getElementById('toggleReferenceRailProjects')?.checked),
+      rail: EXISTING_NETWORKS.rail.level() > 0,
       numbers: Boolean(document.getElementById('toggleDemandLabels')?.checked),
       urlLayers: new URL(window.location.href).searchParams.get('layers'),
     }))).toEqual({

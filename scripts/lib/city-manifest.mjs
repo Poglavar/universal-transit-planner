@@ -5,10 +5,19 @@ const CAPABILITY_PROVIDER_PATHS = Object.freeze({
     population: ['providers.population'],
     jobs: ['providers.jobs'],
     stationParcels: ['providers.stationParcels'],
-    referenceTransit: ['providers.referenceTransit', 'staticData.tramStops'],
-    referenceRail: ['providers.referenceRail', 'staticData.railTracks'],
+    referenceTransit: ['providers.referenceTransit'],
+    referenceRail: ['providers.referenceRail'],
     station3d: ['station3d.worldProfile'],
     persistence: ['providers.persistence'],
+});
+
+// The ridership models of web/demand-models.js.
+const DEMAND_MODELS = Object.freeze(['four-step', 'reach']);
+
+// What things cost in this city, for the budget game (docs/city-budget.md); true: one figure for each gauge.
+const BUDGET_FIGURES = Object.freeze({
+    fareEur: false, trainHourEur: false, placeKmEur: false, trackKmYearEur: true, stationYearEur: true, depotYearEur: true,
+    trainEur: true, developmentChargeEurM3: false, expropriationDays: false,
 });
 
 export const CAPABILITY_KEYS = Object.freeze([
@@ -90,6 +99,21 @@ export function validateCityManifest(city, expectedId = null) {
     if (!['metric', 'imperial'].includes(city.units)) add('units must be metric or imperial');
     if (!city.providers || typeof city.providers !== 'object') add('providers must be an object');
     if (!isPresent(city.providers?.basemap?.url)) add('providers.basemap.url is required');
+    if (city.demand !== undefined) {
+        const { model, today } = city.demand || {};
+        if (!DEMAND_MODELS.includes(model)) add(`demand.model must be one of ${DEMAND_MODELS.join(', ')}`);
+        if (model === 'four-step' && !today) add('demand.model four-step needs demand.today');
+        if (today) {
+            const shares = ['car', 'transit', 'bike', 'walk'].map(mode => today.shares?.[mode]);
+            if (!shares.every(share => share > 0) || Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) > 0.001) add('demand.today.shares must be above 0 for car, transit, bike and walk, and add up to 1');
+            if (!(today.boardingsPerYear > 0)) add('demand.today.boardingsPerYear must be above 0');
+            if (!(today.boardingsPerTrip >= 1)) add('demand.today.boardingsPerTrip must be at least 1');
+        }
+    }
+    for (const [key, perGauge] of Object.entries(BUDGET_FIGURES)) {
+        const figures = perGauge ? ['g1000', 'g1435', 'monorail'].map(gauge => city.budget?.[key]?.[gauge]) : [city.budget?.[key]];
+        if (!figures.every(figure => Number.isFinite(figure) && figure >= 0)) add(`budget.${key} must be 0 or more${perGauge ? ' for g1000, g1435 and monorail' : ''}`);
+    }
     if (!Array.isArray(city.attributions)) {
         add('attributions must be an array');
     } else {
@@ -150,8 +174,10 @@ export function validateCityManifest(city, expectedId = null) {
     if (city.country !== undefined && !/^[A-Z]{2}$/.test(city.country)) {
         add('country must be a two-letter ISO 3166-1 code such as HR');
     }
-    if (city.providers?.ugtUrl !== undefined && URL.parse(city.providers.ugtUrl)?.protocol !== 'https:') {
-        add('providers.ugtUrl must be an HTTPS URL');
+    for (const key of ['ugtUrl', 'ugtApiUrl', 'landPricesUrl']) {
+        if (city.providers?.[key] !== undefined && URL.parse(city.providers[key])?.protocol !== 'https:') {
+            add(`providers.${key} must be an HTTPS URL`);
+        }
     }
     // 3D viewers by id from config/proposal-viewers.json, best first; whether each id exists
     // is checked against that catalog when the build resolves the list (proposal-viewers.mjs).

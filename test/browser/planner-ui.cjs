@@ -39,11 +39,22 @@ async function mockPlannerApi(page) {
   await page.route('**/api/transit/tram-tracks*', route => route.fulfill({
     json: { type: 'FeatureCollection', features: [] },
   }));
+  await page.route('**/api/transit/rail-tracks*', route => route.fulfill({
+    json: { type: 'FeatureCollection', features: [] },
+  }));
+  for (const [name, json] of [['tram-stops', []], ['tram-paths', {}], ['tram-switch-rules', { version: 1, switches: {} }], ['rail-trips', []]]) {
+    await page.route(`**/api/transit/${name}`, route => route.fulfill({ json }));
+  }
   await page.route('**/api/transit/station-catchment', route => route.fulfill({
     json: { catchmentPolygon: null, catchmentPopulation: 1200, catchmentJobs: 600 },
   }));
   // No named road nearby: stations get their generic serial name.
   await page.route('**/api/roads?*', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }));
+  // An even town of 144 squares around the middle of the map.
+  await page.route('**/api/buildings/estimate-cells', route => route.fulfill({
+    json: { cell_m: 500, least: 100, cells: Array.from({ length: 144 }, (_, at) => [45.785 + Math.floor(at / 12) * 0.0045, 15.93 + (at % 12) * 0.0065, 5500, 4500]) },
+  }));
+  await page.route('**/api/water?*', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }));
 }
 
 async function openPlanner(page) {

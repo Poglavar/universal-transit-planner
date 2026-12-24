@@ -65,6 +65,17 @@ current project file, including unsaved edits, to the new tab over a one-use
 message port. UGT imports the tracks as local designs. The two tabs then
 work independently.
 
+**The budget game** in the Play tab runs the project through years: fares and
+running costs, land sales, loans, expropriations, and published UGT plans that
+rise around the stations. UGT's `GET /plans/<cid>/effects` gives a plan's
+buildings, residents, jobs and cleared buildings by month, and no prices; the
+planner prices the land itself through a land price service. The whole game is
+saved with the project and can be replayed. [city-budget.md](city-budget.md)
+describes the rules, the numbers and the files. Saved totals and the main
+ranking keep counting today's residents and jobs. A project whose budget paid
+for at least 90 % of it at standard settings leaves that ranking for the
+"With a budget" tab, where the plans' residents and jobs count too.
+
 The first standalone provider slice lives in `server/terrain/`: a reusable
 Copernicus COG reader and HTTP handler. The development server mounts it under
 `/api/terrain`; `npm run terrain:serve` runs the same handler independently.

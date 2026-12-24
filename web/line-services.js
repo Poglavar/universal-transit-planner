@@ -176,6 +176,25 @@
         return services;
     }
 
+    // Trains run this long each day, and a round trip takes this much longer than the ride itself, for turning and delays.
+    const SERVICE_HOURS = 18;
+    const ROUND_TRIP_SLACK = 1.1;
+
+    // Minutes from the first stop to each one, at the line's top speed. Every stop costs its wait and, at 1 m/s², the
+    // time lost to braking and getting back up to speed.
+    function minutesAlong(gauge, offsetsM) {
+        const speedMps = SPEED_KMH[gauge] / 3.6, stopSeconds = DWELL_SECONDS[gauge] + speedMps;
+        return offsetsM.map((offsetM, index) => ((offsetM - offsetsM[0]) / speedMps + index * stopSeconds) / 60);
+    }
+
+    // What this many trains, going back and forth between the first and the last stop, do in a day.
+    function serviceDay(gauge, offsetsM, trains) {
+        const lengthKm = (offsetsM[offsetsM.length - 1] - offsetsM[0]) / 1000;
+        const roundTripMin = 2 * minutesAlong(gauge, offsetsM)[offsetsM.length - 1] * ROUND_TRIP_SLACK;
+        if (!(trains > 0 && roundTripMin > 0)) return { headwayMin: Infinity, trainHours: 0, trainKm: 0 };
+        return { headwayMin: roundTripMin / trains, trainHours: trains * SERVICE_HOURS, trainKm: trains * SERVICE_HOURS * 60 / roundTripMin * 2 * lengthKm };
+    }
+
     return {
         DEFAULT_GAUGE,
         DWELL_SECONDS,
@@ -185,8 +204,10 @@
         endLevel,
         endsCompatible,
         legSections,
+        minutesAlong,
         normalizeGauge,
         resolveServices,
+        serviceDay,
         trackChain,
     };
 }));

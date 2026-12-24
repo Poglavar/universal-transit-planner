@@ -46,7 +46,7 @@ function loader(overrides = {}) {
         project: { tracks: [], stations: [] },
         loadingDiv: { classList: { add: () => events.push('hide spinner'), remove: noop } },
         setStatusMessage: (text, isError) => { if (isError) events.push(`error: ${text}`); },
-        refreshChainageButton: noop, scheduleTrackProblemOutlines: noop, console: { error: noop },
+        refreshChainageButtons: noop, scheduleTrackProblemOutlines: noop, console: { error: noop },
         PRICING_API: { clearObjectCosts: scope => events.push(`clear ${scope}`), objectCostScope: id => id ?? 'draft' },
         fetch: url => { const reply = Promise.withResolvers(); replies.set(url.split('/').at(-1), reply); return reply.promise; },
         normalizeSavedProjectData: data => data,
@@ -114,6 +114,7 @@ function catchments() {
     const summaries = [];
     const station = { trackId: 1, latlng: [45.8, 15.9], walkMinutes: 10 };
     const context = vm.createContext({
+        syncUgtPlans: noop,
         project: { stations: [station] }, minutes: 10, selectedObject: null, PassengerDemand: undefined,
         stationCatchmentRefreshToken: 0, sidebarOpen: false, _stationById: new Map(), window: { __networkReach: { original: () => null } },
         map: { removeLayer: noop }, beginCatchmentBusy: noop, endCatchmentBusy: noop, console: { error: noop },

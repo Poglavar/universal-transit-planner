@@ -56,3 +56,12 @@ test('a split with no height at the split point carries nothing rather than inve
     assert.equal(splitProfileNodes([{ dM: 0, elevAslM: 1 }, { dM: 10, elevAslM: 2 }], 5, null), null);
     assert.equal(splitProfileNodes(null, 5, 1), null);
 });
+
+test('each half of a split route keeps the ground under it, sampled from its own start', () => {
+    const points = [0, 20, 40, 60, 70].map(dM => ({ dM, elevAslM: 100 + dM / 10, source: 'dtm' }));
+    const { before, after } = JSON.parse(JSON.stringify(sandboxed.splitTerrainPoints(points, 20, 30)));
+    assert.deepEqual(before.map(({ dM, elevAslM }) => [dM, elevAslM]), [[0, 100], [20, 102], [30, 103]]);
+    assert.deepEqual(after.map(({ dM, elevAslM }) => [dM, elevAslM]), [[0, 103], [20, 105], [40, 107]]);
+    assert.equal(after[1].source, 'dtm');
+    assert.equal(sandboxed.splitTerrainPoints(points, 20, 70), null);
+});

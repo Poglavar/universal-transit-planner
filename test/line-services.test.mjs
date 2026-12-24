@@ -136,3 +136,16 @@ test('the page works out junctions and routes through this file, loaded after sa
     const at = name => page.indexOf(`<script src="${name}`);
     assert.ok(at('saved-lines.js') > 0 && at('saved-lines.js') < at('line-services.js') && at('line-services.js') < at('transit.js'));
 });
+
+test('a day of trains follows from the length of the line and its stops', () => {
+    const offsets = [500, 1500, 3500, 6500];
+    const minutes = LineServices.minutesAlong('g1000', offsets);
+    assert.equal(minutes[0], 0);
+    assert.ok(minutes[3] > 6 / 50 * 60 && minutes[3] < 6 / 50 * 60 + 2, String(minutes));
+    const [one, three] = [1, 3].map(trains => LineServices.serviceDay('g1000', offsets, trains));
+    assert.equal(three.trainHours, 54);
+    assert.ok(Math.abs(three.trainKm - 3 * one.trainKm) < 1e-9 && Math.abs(one.headwayMin - 3 * three.headwayMin) < 1e-9);
+    const speedKmh = one.trainKm / one.trainHours;
+    assert.ok(speedKmh > 25 && speedKmh < 50, `slower than its top speed: ${speedKmh}`);
+    assert.deepEqual(plain(LineServices.serviceDay('g1000', offsets, 0)), { headwayMin: null, trainHours: 0, trainKm: 0 });
+});

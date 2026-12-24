@@ -4,6 +4,19 @@
    :root[data-theme="dark"] or :root[data-theme="light"]. */
 
 :root {
+    --ugt-plan-building: #7c3aed;
+    --ugt-plan-works: #d97706;
+    --planned-track: #1d4ed8;
+    --works-ink: #d97706;
+    --works-track: #fde9c8;
+    --ugt-plan-green: #16a34a;
+    --ugt-plan-paved: #94a3b8;
+    --ugt-plan-water: #0ea5e9;
+    --ugt-plan-sale: #facc15;
+    --ugt-plan-selected: #e11d48;
+    --fund-parcel-sold: #e11d48;
+    --fund-parcel-pending: #d97706;
+    --fund-parcel-acquired: #16a34a;
     color-scheme: light;
     --surface-page: #f5f7fb;
     --surface-panel: rgba(252, 253, 255, 0.97);
@@ -46,11 +59,18 @@
     --chart-handle-bg: #ffffff;
     --chart-chip-bg: rgba(255, 255, 255, 0.96);
     --chart-chip-text: #1e293b;
+    --chart-station: #1d4ed8;
+    --chart-fault: #dc2626;
+    --chart-above: #0d6b6b;
+    --chart-below: #8a4b12;
 }
 
 /* Dark theme variables (automatic OS preference OR explicit data-theme="dark") */
 :root[data-resolved-theme="dark"] {
     color-scheme: dark;
+    --planned-track: #60a5fa;
+    --works-ink: #f59e0b;
+    --works-track: #4a3516;
     --surface-page: #0b1220;
     --surface-panel: rgba(15, 23, 42, 0.96);
     --surface-card: #162033;
@@ -100,6 +120,10 @@
     --chart-handle-bg: #0f172a;
     --chart-chip-bg: rgba(15, 23, 42, 0.96);
     --chart-chip-text: #f8fafc;
+    --chart-station: #93c5fd;
+    --chart-fault: #f87171;
+    --chart-above: #5eead4;
+    --chart-below: #fdba74;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -152,6 +176,10 @@
         --chart-handle-bg: #0f172a;
         --chart-chip-bg: rgba(15, 23, 42, 0.96);
         --chart-chip-text: #f8fafc;
+        --chart-station: #93c5fd;
+        --chart-fault: #f87171;
+        --chart-above: #5eead4;
+        --chart-below: #fdba74;
     }
 }
 
@@ -205,12 +233,12 @@
     border-color: var(--border-subtle);
     color: var(--text-primary);
 }
-:root[data-resolved-theme="dark"] #controls .b-sound,
+:root[data-resolved-theme="dark"] #controls .b-head-btn,
 :root[data-resolved-theme="dark"] #controls #toggleControls {
     background: var(--surface-control);
     color: var(--text-secondary);
 }
-:root[data-resolved-theme="dark"] #controls .b-sound:hover,
+:root[data-resolved-theme="dark"] #controls .b-head-btn:hover,
 :root[data-resolved-theme="dark"] #controls #toggleControls:hover {
     background: var(--surface-control-hover);
     color: var(--text-primary);
@@ -268,11 +296,6 @@
 }
 :root[data-resolved-theme="dark"] #controls .compact-toggle-track::after {
     background: #f8fafc;
-}
-:root[data-resolved-theme="dark"] #controls button.b-sim-toggle[aria-pressed="false"] {
-    background: var(--surface-control);
-    color: var(--text-muted);
-    border-color: var(--border-default);
 }
 :root[data-resolved-theme="dark"] #controls .b-commands button,
 :root[data-resolved-theme="dark"] #controls #shareProject,
@@ -536,12 +559,12 @@
     color: var(--text-primary);
     box-shadow: var(--shadow-md);
 }
-:root[data-resolved-theme="dark"] .sim-panel-row button {
+:root[data-resolved-theme="dark"] .sim-panel-row button:not(.sim-clock-play) {
     background: var(--surface-control);
     color: var(--text-primary);
     border-color: var(--border-default);
 }
-:root[data-resolved-theme="dark"] .sim-panel-row button:hover {
+:root[data-resolved-theme="dark"] .sim-panel-row button:not(.sim-clock-play):hover {
     background: var(--surface-control-hover);
 }
 :root[data-resolved-theme="dark"] .toast {
@@ -754,6 +777,19 @@
     border-color: var(--border-subtle);
     color: var(--text-primary);
 }
+:root[data-resolved-theme="dark"] .col-group-project { --col-odd: #162033; --col-even: #1b2740; --col-divider: #334155; }
+:root[data-resolved-theme="dark"] .col-group-network { --col-odd: #14233d; --col-even: #192c4c; --col-divider: #2b4a7a; }
+:root[data-resolved-theme="dark"] .col-group-impact { --col-odd: #12272c; --col-even: #173338; --col-divider: #1f5a53; }
+:root[data-resolved-theme="dark"] .col-group-parcels { --col-odd: #201d3a; --col-even: #292448; --col-divider: #50397a; }
+:root[data-resolved-theme="dark"] .col-group-meta { --col-odd: #1f2229; --col-even: #272a31; --col-divider: #4a443d; }
+:root[data-resolved-theme="dark"] .table-scroll tbody tr.project-row:hover td {
+    background-color: color-mix(in srgb, var(--col-even) 75%, var(--accent-primary));
+}
+:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .vote-score { color: var(--text-primary); }
+:root[data-resolved-theme="dark"] .network-thumb svg { color: var(--text-primary); stroke: var(--text-primary); }
+:root[data-resolved-theme="dark"] body[data-page="leaderboard"] :is(.project-link, .lb-tab:hover, .lb-tab.active) {
+    color: var(--accent-primary);
+}
 :root[data-resolved-theme="dark"] body[data-page="leaderboard"] tbody tr:hover {
     background: rgba(59, 130, 246, 0.12);
 }
@@ -775,7 +811,7 @@
     color: var(--text-secondary);
 }
 
-/* ── Top-level sidebar 3-tab navigation (Design | Fund | Settings) ──────── */
+/* ── Top-level sidebar 3-tab navigation (Draw | Play | Settings) ──────── */
 #controls .sidebar-action-row {
     gap: 6px;
     padding: 6px 10px 8px;
@@ -873,7 +909,7 @@
     text-align: center;
 }
 
-/* ── Sidebar Fund & Settings panels (shared light + dark via semantic tokens) */
+/* ── Sidebar Play & Settings panels (shared light + dark via semantic tokens) */
 #controls .b-fund-panel,
 #controls .b-settings-panel {
     display: flex;
@@ -905,12 +941,6 @@
     flex-direction: column;
     gap: 10px;
     transition: opacity 0.16s ease, filter 0.16s ease;
-}
-#controls .b-fund-body.is-disabled {
-    opacity: 0.42;
-    filter: grayscale(0.55);
-    pointer-events: none;
-    user-select: none;
 }
 #controls .b-fund-hero {
     display: flex;
@@ -1032,50 +1062,32 @@
     gap: 6px;
     font-weight: 600;
 }
-#controls .b-fund-exprop-bar {
-    position: relative;
-    overflow: hidden;
-    border-color: rgba(217, 119, 6, 0.35);
+#controls .b-works-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
-#controls .b-fund-exprop-bar::before {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: var(--exprop-progress, 0%);
-    background: rgba(245, 158, 11, 0.30);
-    transition: width 0.5s linear;
-    pointer-events: none;
-}
-#controls .b-fund-exprop-bar.is-started::before {
-    min-width: 4px;
-    border-right: 2px solid var(--status-warning);
-}
-#controls .b-fund-exprop-bar.is-done {
-    border-color: rgba(22, 163, 74, 0.45);
-}
-#controls .b-fund-exprop-bar.is-done::before {
+#controls .b-works-list button {
+    display: grid;
+    gap: 3px;
     width: 100%;
-    background: rgba(22, 163, 74, 0.24);
-    border-right: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--b-ink);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
 }
-:root[data-resolved-theme="dark"] #controls .b-fund-exprop-bar::before {
-    background: rgba(245, 158, 11, 0.36);
+#controls .b-works-list button:hover {
+    border-color: var(--works-ink);
 }
-:root[data-resolved-theme="dark"] #controls .b-fund-exprop-bar.is-done::before {
-    background: rgba(34, 197, 94, 0.30);
-}
-#controls .b-fund-exprop-bar > * {
-    position: relative;
-    z-index: 1;
-}
-#controls .b-fund-exprop-meta {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 6px;
-}
-#controls .b-fund-exprop-status {
-    font-weight: 600;
+#controls .b-works-list span {
+    color: var(--b-gray);
     font-variant-numeric: tabular-nums;
 }
 #controls .b-fund-note {
@@ -1083,6 +1095,144 @@
     font-size: 12px;
     line-height: 1.4;
     color: var(--b-gray);
+}
+#controls .b-fund-plan-choices {
+    display: grid;
+    gap: 2px;
+    max-height: 232px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+#controls .b-fund-plan-choices[hidden] {
+    display: none;
+}
+#controls .b-fund-plan-choices li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 0;
+    font-size: 13px;
+    line-height: 1.3;
+}
+#controls .b-fund-plan-choices li + li {
+    border-top: 1px solid var(--border-default);
+}
+#controls .b-fund-plan-choices small {
+    display: block;
+    color: var(--b-gray);
+}
+#controls .b-fund-plan-choices .b-fund-btn {
+    flex: none;
+    width: auto;
+}
+#controls .b-fund-plan-search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 7px 9px;
+    border: 1px solid var(--b-line);
+    border-radius: 8px;
+    background: var(--surface-subtle);
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+}
+#controls .b-fund-plans {
+    display: contents;
+}
+#controls .b-fund-calendar {
+    display: grid;
+    gap: 6px;
+}
+#controls .b-fund-speeds {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 4px;
+}
+#controls .b-fund-speeds .b-fund-btn {
+    padding-inline: 4px;
+    white-space: nowrap;
+}
+#controls .b-fund-btn[aria-pressed="true"] {
+    background: var(--b-ice);
+    border-color: var(--b-blue);
+    color: var(--b-blue);
+}
+#controls .b-fund-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+#controls .b-fund-note:empty {
+    display: none;
+}
+#controls .b-fund-params > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--b-hit);
+    cursor: pointer;
+    list-style: none;
+}
+#controls .b-fund-params > summary::-webkit-details-marker {
+    display: none;
+}
+#controls .b-fund-params > summary:hover {
+    color: var(--b-blue);
+}
+#controls .b-fund-params > summary svg {
+    flex: none;
+    color: var(--b-gray);
+}
+#controls .b-fund-param-group {
+    display: grid;
+    gap: 10px;
+    margin: 8px 0 12px;
+    padding: 8px 0 0;
+    border: 0;
+    border-top: 1px solid var(--b-line);
+}
+#controls .b-fund-param-group legend {
+    padding: 0 8px 0 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--b-ink);
+}
+#controls .b-fund-param {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    font-size: 12.5px;
+    color: var(--b-gray);
+}
+#controls .b-fund-param output {
+    color: var(--b-ink);
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+#controls .b-fund-param output.is-changed {
+    color: var(--b-blue);
+}
+#controls .b-fund-param input {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--b-blue);
+}
+#controls .b-fund-plan-actions,
+#controls .b-fund-plan-sale {
+    margin-top: 10px;
+}
+#controls .b-fund-plan-sale .b-fund-note {
+    margin-top: 6px;
+}
+#controls .b-fund-plan-title {
+    margin: 0 0 4px;
+    font-weight: 600;
+}
+#controls .b-fund-plan-title a {
+    color: inherit;
 }
 #controls .b-fund-scope-note {
     margin: 2px 0 0;
@@ -1110,7 +1260,7 @@
     gap: 6px;
 }
 
-/* Parcel Valuation sheet controls (Fund mode map click) */
+/* Parcel Valuation sheet controls (Play tab map click) */
 .sel-parcel-badge {
     display: inline-flex;
     align-items: center;
@@ -1431,4 +1581,371 @@
 }
 #controls .b-settings-back:hover {
     background: var(--b-ice);
+}
+
+/* A UGT plan on the map: its land, plots and buildings by what stands today. */
+.ugt-plan-land {
+    stroke: none;
+    fill: var(--ugt-plan-green);
+    fill-opacity: 0.35;
+}
+.ugt-plan-land.is-road,
+.ugt-plan-land.is-square {
+    fill: var(--ugt-plan-paved);
+}
+.ugt-plan-land.is-lake {
+    fill: var(--ugt-plan-water);
+}
+.ugt-plan-plot {
+    fill: none;
+    stroke: var(--ugt-plan-building);
+    stroke-width: 1px;
+    stroke-opacity: 0.6;
+}
+.ugt-plan-plot.is-for-sale {
+    fill: var(--ugt-plan-sale);
+    fill-opacity: 0.35;
+}
+.ugt-plan-selected {
+    fill: none;
+    stroke: var(--ugt-plan-selected);
+    stroke-width: 4px;
+}
+.ugt-plan-building {
+    fill: var(--ugt-plan-building);
+    stroke: var(--ugt-plan-building);
+    stroke-width: 1.5px;
+}
+.ugt-plan-building.is-planned {
+    fill-opacity: 0.08;
+    stroke-dasharray: 3 3;
+}
+.ugt-plan-building.is-construction {
+    fill: var(--ugt-plan-works);
+    stroke: var(--ugt-plan-works);
+    fill-opacity: 0.55;
+}
+.ugt-plan-building.is-standing {
+    fill-opacity: 0.85;
+}
+
+/* What is drawn but not built yet in a game with a budget. */
+.is-planned {
+    opacity: 0.6;
+}
+path.is-planned {
+    stroke: var(--planned-track);
+    stroke-dasharray: 9 8;
+    opacity: 0.85;
+}
+/* What is being built, and how far works and expropriations have got. */
+path.is-in-works {
+    stroke: var(--works-ink);
+    stroke-dasharray: 14 6;
+}
+.works-bar {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 6px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 3px;
+    background: var(--works-track);
+}
+.works-bar::-webkit-progress-bar {
+    background: var(--works-track);
+}
+.works-bar::-webkit-progress-value {
+    background: var(--works-ink);
+}
+.works-bar::-moz-progress-bar {
+    background: var(--works-ink);
+}
+.leaflet-marker-icon.works-badge {
+    display: grid;
+    gap: 2px;
+    width: 58px;
+    box-sizing: border-box;
+    padding: 3px 6px 5px;
+    /* Beside its section or parcel, clear of the station it may lie on. */
+    margin: -18px 0 0 16px;
+    border: 1px solid var(--works-ink);
+    border-radius: 8px;
+    background: var(--surface-card);
+    color: var(--b-ink);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.game-dialog {
+    width: min(420px, calc(100vw - 32px));
+    box-sizing: border-box;
+    padding: 20px;
+    border: 1px solid var(--border-default);
+    border-radius: 14px;
+    background: var(--surface-card);
+    color: var(--b-ink);
+    font-size: 14px;
+}
+.game-dialog::backdrop {
+    background: rgb(15 23 42 / 45%);
+}
+.game-dialog h2 {
+    margin: 0 0 12px;
+    font-size: 18px;
+}
+.game-dialog ul {
+    display: grid;
+    gap: 10px;
+    max-height: 40vh;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+.game-dialog li {
+    display: grid;
+    gap: 2px;
+}
+.game-dialog li span {
+    color: var(--b-gray);
+}
+.game-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+}
+/* What was not there yet on the day the replay shows, and vehicles while the calendar runs too fast for them. */
+.is-plan-hidden .is-planned,
+.is-not-built,
+.are-vehicles-hidden .train-marker,
+.is-replaying .demand-label-icon,
+.is-replaying .sim-panel {
+    display: none !important;
+}
+
+/* Parcels the city sold, is expropriating and has acquired. */
+.fund-parcel {
+    stroke-width: 2.5px;
+    fill-opacity: 0.55;
+}
+.fund-parcel.is-sold {
+    stroke: var(--fund-parcel-sold);
+    fill: var(--fund-parcel-sold);
+}
+.fund-parcel.is-pending {
+    stroke: var(--fund-parcel-pending);
+    stroke-dasharray: 6 4;
+    fill: var(--fund-parcel-pending);
+    fill-opacity: 0.4;
+}
+.fund-parcel.is-acquired {
+    stroke: var(--fund-parcel-acquired);
+    fill: var(--fund-parcel-acquired);
+}
+
+/* A card over the lower edge of the map: the replay's timeline and the chosen section. */
+.map-card {
+    position: fixed;
+    left: 50%;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: 1300;
+    display: grid;
+    gap: 8px;
+    width: min(620px, calc(100vw - 24px));
+    box-sizing: border-box;
+    padding: 12px 14px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border-default);
+    border-radius: 14px;
+    background: var(--surface-card);
+    color: var(--b-ink);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 22%);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.map-card[hidden] {
+    display: none;
+}
+.map-card-top,
+.game-replay-time,
+.game-replay-figures {
+    display: flex;
+    align-items: center;
+    gap: 6px 12px;
+}
+.game-replay-figures {
+    flex-wrap: wrap;
+    color: var(--b-gray);
+}
+.game-replay-figures strong {
+    color: var(--b-ink);
+}
+.map-card-top span,
+.section-card .map-card-top strong {
+    flex: 1;
+    white-space: nowrap;
+}
+.map-card-btn {
+    width: auto;
+    flex: none;
+    margin: 0;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--surface-control);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.game-replay-time input {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--b-blue);
+}
+.game-replay-play {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    padding: 8px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--b-blue);
+    color: #fff;
+    cursor: pointer;
+}
+.game-replay-play svg {
+    fill: currentColor;
+}
+.game-replay-play .pause,
+.game-replay-play.is-playing .play {
+    display: none;
+}
+.game-replay-play.is-playing .pause {
+    display: inline;
+}
+.game-replay-event {
+    min-height: 1.4em;
+    margin: 0;
+    color: var(--b-gray);
+}
+
+.map-card-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.map-card-btn.is-primary {
+    background: var(--b-blue);
+    border-color: var(--b-blue);
+    color: #fff;
+}
+.map-card-btn[hidden] {
+    display: none;
+}
+.map-card-note {
+    margin: 0;
+    color: var(--b-gray);
+}
+.map-card-note:empty {
+    display: none;
+}
+
+/* Messages stand above the open card instead of over its buttons. */
+body.is-choosing-section .toast-container {
+    top: calc(20px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+}
+
+/* The section chosen on the map, and what it costs. */
+.section-card {
+    width: min(400px, calc(100vw - 24px));
+}
+.section-figures {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+}
+.section-figures[hidden] {
+    display: none;
+}
+.section-figures div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+.section-figures dt {
+    color: var(--b-gray);
+}
+.section-figures dd {
+    margin: 0;
+    font-weight: 600;
+}
+.section-figures .is-total {
+    border-top: 1px solid var(--border-default);
+    padding-top: 4px;
+}
+.section-highlight-edge {
+    stroke: #fff;
+    stroke-width: 13px;
+}
+.section-highlight {
+    stroke: #f59e0b;
+    stroke-width: 8px;
+}
+.is-section-station {
+    outline: 4px solid #f59e0b;
+    border-radius: 50%;
+}
+
+/* Parts of the Play tab shown only with, or only without, a budget. */
+#controls .b-fund-body[hidden],
+#controls .b-fund-card[hidden] {
+    display: none;
+}
+
+/* The trams and trains that run today. */
+#controls .b-networks {
+    display: grid;
+    gap: 8px;
+    padding: 6px 0;
+}
+#controls .b-network-row {
+    display: grid;
+    grid-template-columns: 66px minmax(0, 1fr);
+    align-items: center;
+}
+
+/* What opens from a track's or a line's row. */
+#controls .row-tool-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: var(--b-hit);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--b-gray);
+}
+#controls .row-tool-btn.is-labelled {
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 0 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+#controls .row-tool-btn:hover {
+    background: var(--b-ice);
+    color: var(--b-blue);
+}
+#controls .row-tool-btn[hidden] {
+    display: none;
 }

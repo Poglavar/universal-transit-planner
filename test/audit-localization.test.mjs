@@ -109,7 +109,7 @@ test('heatmap activity and leaderboard loading/disabled values use named message
     assert.equal(en.t('comingSoon'), 'Coming soon');
     assert.equal(i18n('hr').t('comingSoon'), 'Uskoro');
     assert.equal((html.match(/data-i18n="loading"/g) || []).length, 2);
-    assert.equal((leaderboard.match(/i18n.t\('loading'\)/g) || []).length, 4);
+    assert.equal((leaderboard.match(/i18n.t\('loading'\)/g) || []).length, 5);
     assert.match(leaderboard, /const lockedValue = isFixed \? `×\$\{field.fixedValue\}` : i18n.t\('comingSoon'\)/);
 });
 
@@ -138,7 +138,7 @@ test('no planner message exists only in Croatian', async () => {
     const { translateText } = i18n('en');
     const literal = /'[^'\n]*'|`[^`]*`/g;
     const croatianOnly = [];
-    for (const file of ['transit', 'route-edit', 'work-bar', 'planner-sidebar']) {
+    for (const file of ['transit', 'budget-game', 'game-replay', 'route-edit', 'work-bar', 'planner-sidebar']) {
         const code = (await read(`web/${file}.js`)).replace(/^\s*(?:\/\/|\*|<!--).*$/gm, '');
         // Take out ui(...) with everything inside it.
         let rest = '';

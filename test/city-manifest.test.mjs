@@ -128,7 +128,12 @@ test('city-pack public assets stay inside the pack and output roots', () => {
 test('the optional UGT destination must use HTTPS', () => {
     const invalid = structuredClone(example);
     invalid.providers.ugtUrl = 'http://map.test/';
-    assert.ok(validateCityManifest(invalid).some(error => error.includes('providers.ugtUrl')));
+    invalid.providers.ugtApiUrl = 'http://api.test/';
+    invalid.providers.landPricesUrl = 'http://prices.test/';
+    const errors = validateCityManifest(invalid);
+    assert.ok(errors.some(error => error.includes('providers.ugtUrl')));
+    assert.ok(errors.some(error => error.includes('providers.ugtApiUrl')));
+    assert.ok(errors.some(error => error.includes('providers.landPricesUrl')));
 });
 
 test('optional companion tool paths cannot escape the selected build', () => {
@@ -204,10 +209,30 @@ test('planned buildings are requested from a path below the planner API', () => 
     )));
 });
 
+test('the four-step ridership model needs to know how the city travels today', () => {
+    const broken = (change) => {
+        const city = structuredClone(zagreb);
+        change(city.demand);
+        return validateCityManifest(city).join('\n');
+    };
+    assert.match(broken(demand => { delete demand.today; }), /four-step needs demand\.today/);
+    assert.equal(broken(demand => { demand.model = 'reach'; delete demand.today; }), '');
+    assert.match(broken(demand => { demand.model = 'five-step'; }), /demand\.model must be one of/);
+    assert.match(broken(demand => { demand.today.shares.car = 0.9; }), /demand\.today\.shares/);
+    assert.match(broken(demand => { demand.today.boardingsPerYear = 0; }), /boardingsPerYear/);
+});
+
 test('local terrain configuration declares source identity', () => {
     assert.deepEqual(zagreb.providers.terrain, ['best-available', 'dgu-dtm-20m']);
     assert.equal(zagreb.station3d.worldProfile.terrain.source, 'dgu-dtm-20m');
     assert.equal(zagreb.station3d.worldProfile.terrain.detail.source, 'best-available');
     assert.equal(zagreb.station3d.loadingScreen.logoUrl, 'city-pack/zagreb-prijevoz-logo.svg');
     assert.ok(zagreb.attributions.some(attribution => attribution.name === 'Državna geodetska uprava'));
+});
+
+test('every city says what things cost there', () => {
+    assert.deepEqual(validateCityManifest(example), []);
+    const { budget, ...without } = example;
+    assert.match(validateCityManifest(without).join('\n'), /budget\.trainHourEur/);
+    assert.match(validateCityManifest({ ...example, budget: { ...budget, trainEur: { g1000: 1 } } }).join('\n'), /budget\.trainEur must be 0 or more for g1000, g1435 and monorail/);
 });

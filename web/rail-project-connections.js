@@ -155,7 +155,7 @@
         url.searchParams.set('line', String(Number(targetPort.lineIndex) + 1));
         url.searchParams.set('offset', Math.max(0, Number(targetPort.lineOffsetM) || 0).toFixed(1));
         url.searchParams.set('dir', Number(targetPort.outboundDirection) < 0 ? '-1' : '1');
-        url.searchParams.delete('loc');
+        for (const name of ['loc', 'lat', 'lon', 'zoom']) url.searchParams.delete(name);
         return url.toString();
     }
 

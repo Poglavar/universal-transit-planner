@@ -649,8 +649,29 @@
         return { before: before.length >= 2 ? before : null, after: after.length >= 2 ? after : null };
     }
 
+    // The ground under each half of a route split at splitM, sampled anew from its own start; null without samples.
+    function splitTerrainPoints(points, stepM, splitM) {
+        const lengthM = points?.[points.length - 1]?.dM;
+        if (!(stepM > 0) || !(splitM > 0) || !(splitM < lengthM)) return null;
+        const sample = (dM) => {
+            const next = Math.max(1, points.findIndex(point => point.dM >= dM - 1e-6));
+            const a = points[next - 1], b = points[next];
+            if (a.elevAslM == null || b.elevAslM == null) return a.elevAslM ?? b.elevAslM;
+            const t = Math.max(0, Math.min(1, (dM - a.dM) / Math.max(1e-9, b.dM - a.dM)));
+            return a.elevAslM + (b.elevAslM - a.elevAslM) * t;
+        };
+        const half = (fromM, toM) => {
+            const steps = Math.max(1, Math.ceil((toM - fromM) / stepM - 1e-6));
+            return Array.from({ length: steps + 1 }, (_, index) => {
+                const dM = index === steps ? toM - fromM : index * stepM;
+                return { ...points[0], dM, elevAslM: sample(fromM + dM) };
+            });
+        };
+        return { before: half(0, splitM), after: half(splitM, lengthM) };
+    }
+
     return {
-        splitProfileNodes,
+        splitProfileNodes, splitTerrainPoints,
         trackGeometryHash, buildVerticalProfile, parseVerticalProfile,
         runtimeTerrainProfileFromSavedProfile,
         vertexChainagesMeters, stationProfileSpanFromRenderedRoute,

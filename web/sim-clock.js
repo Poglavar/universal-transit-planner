@@ -1,17 +1,36 @@
-// Shared simulation clock for all transit animations (rail sim, tram sim, player-drawn lines).
-// Provides a single time source and speed multiplier. UI lives in the sim-panel defined in HTML.
+// The one clock of the page: the time of day all vehicles keep to (the project's lines and the existing trams and
+// trains), and the calendar of the game. One play button and one row of speeds run both. The first speeds are for
+// watching trains through a day, and the calendar stands still. At the others years pass; at the two fastest no
+// vehicle could be followed, so they leave the map, and with them the work of moving them and their passengers.
+// Fares do not depend on them. The panel is #simPanel; the Play tab names the speeds too.
 
 (function () {
     'use strict';
 
-    const SPEED_PRESETS = [1, 2, 4, 8, 16, 32, 64, 128, 360];
-    const DEFAULT_SPEED_INDEX = 2; // 4x
+    const SPEEDS = Object.freeze([
+        ...[1, 4, 16, 64, 360].map(trains => ({ trains, secondsPerYear: null, vehicles: true })),
+        { trains: 16, secondsPerYear: 180, vehicles: true }, { trains: 16, secondsPerYear: 60, vehicles: true },
+        { trains: 16, secondsPerYear: 20, vehicles: false }, { trains: 16, secondsPerYear: 5, vehicles: false },
+    ].map(Object.freeze));
+    const WATCH = 1; // 4x
+    const FIRST_YEARS = SPEEDS.findIndex(speed => speed.secondsPerYear);
 
-    let speedIndex = DEFAULT_SPEED_INDEX;
-    let speedMultiplier = SPEED_PRESETS[speedIndex];
-    // Simulation starts OFF (paused) by default; turning it ON runs the clock,
-    // vehicles, passenger demand, budget constraints, and unlocks the Fund tab.
+    const listeners = new Set();
+    let speedIndex = WATCH;
+    // It stands still until someone presses play. The replay holds it while it is open.
     let paused = true;
+    let held = false;
+    let vehiclesWanted = true;
+    const speed = () => SPEEDS[speedIndex];
+    const isRunning = () => !paused && !held;
+
+    // Applies a change of speed or state, from the present moment on.
+    function change(apply) {
+        reanchor();
+        apply();
+        updatePanel();
+        for (const listener of listeners) listener();
+    }
 
     // Anchor-based time: sim time = anchorSimSec + (wallNow - anchorWallSec) * speed.
     // The hot path uses performance.now(); formatting in the manifest timezone
@@ -41,9 +60,9 @@
 
     function getSimTimeSec() {
         if (anchorWallSec === null) initAnchor();
-        if (paused) return anchorSimSec;
+        if (!isRunning()) return anchorSimSec;
         const elapsed = getWallElapsedSec() - anchorWallSec;
-        return anchorSimSec + elapsed * speedMultiplier;
+        return anchorSimSec + elapsed * speed().trains;
     }
 
     function getSimHour() {
@@ -52,7 +71,7 @@
     }
 
     function getSpeedMultiplier() {
-        return paused ? 0 : speedMultiplier;
+        return isRunning() ? speed().trains : 0;
     }
 
     function reanchor() {
@@ -62,20 +81,8 @@
         }
     }
 
-    function setSpeedIndex(idx) {
-        reanchor();
-        speedIndex = Math.max(0, Math.min(SPEED_PRESETS.length - 1, idx));
-        speedMultiplier = SPEED_PRESETS[speedIndex];
-        updateSpeedLabel();
-    }
-
-    function setPaused(p) {
-        if (p === paused) return;
-        reanchor();
-        paused = p;
-        const panel = document.getElementById('simPanel');
-        if (panel) panel.style.display = paused ? 'none' : '';
-    }
+    const setSpeed = index => change(() => { speedIndex = Math.max(0, Math.min(SPEEDS.length - 1, index)); });
+    const setPaused = value => change(() => { paused = Boolean(value); });
 
     // Jumps the simulated clock to the given hour-of-day (0-24, fractional OK).
     // Wall-clock anchor is reset to now so time continues forward from the
@@ -122,7 +129,8 @@
         display.addEventListener('click', () => {
             // dataset.editing is also read by transit.js's per-frame clock
             // refresh to avoid clobbering the input while it's focused.
-            if (display.dataset.editing === 'true') return;
+            // The panel shows a date while years pass.
+            if (display.dataset.editing === 'true' || speed().secondsPerYear) return;
             display.dataset.editing = 'true';
 
             const current = display.textContent || formatHourMinute(getSimHour());
@@ -164,51 +172,64 @@
         });
     }
 
-    function speedUp() { setSpeedIndex(speedIndex + 1); }
-    function speedDown() { setSpeedIndex(speedIndex - 1); }
-
     // ─── UI Binding ────────────────────────────────────────────────────────
 
-    let speedEl = null;
+    const ICONS = { play: 'M8 5v14l11-7z', pause: 'M7 5h4v14H7zm6 0h4v14h-4z' };
+    const inWords = (en, hr) => (document.documentElement.lang === 'hr' ? hr : en);
+    // "4×", or how long a year takes.
+    function speedLabel(index = speedIndex) {
+        const { trains, secondsPerYear } = SPEEDS[index];
+        if (!secondsPerYear) return `${trains}×`;
+        return `${secondsPerYear < 60 ? `${secondsPerYear} s` : `${secondsPerYear / 60} min`}/${inWords('yr', 'god.')}`;
+    }
+
+    const control = name => document.getElementById(name);
+    function updatePanel() {
+        const play = control('toggleSimPlayPause');
+        if (!play) return;
+        control('simSpeedLabel').textContent = speedLabel().replace('/', '\n/'); // two short lines in a quarter of the row
+        control('simSpeedDown').disabled = speedIndex === 0;
+        control('simSpeedUp').disabled = speedIndex === SPEEDS.length - 1;
+        play.querySelector('path').setAttribute('d', paused ? ICONS.play : ICONS.pause);
+        const label = paused ? inWords('Play', 'Pokreni') : inWords('Pause', 'Pauziraj');
+        play.setAttribute('aria-label', label);
+        play.title = label;
+        play.setAttribute('aria-pressed', String(!paused));
+        control('timeClockDisplay').classList.toggle('is-date', Boolean(speed().secondsPerYear));
+    }
 
     function bindUI() {
-        speedEl = document.getElementById('simSpeedLabel');
-        const downBtn = document.getElementById('simSpeedDown');
-        const upBtn = document.getElementById('simSpeedUp');
-        if (downBtn) downBtn.addEventListener('click', speedDown);
-        if (upBtn) upBtn.addEventListener('click', speedUp);
-
-        const toggle = document.getElementById('toggleTimeFlow');
-        if (toggle) {
-            paused = !toggle.checked;
-            const panel = document.getElementById('simPanel');
-            if (panel) panel.style.display = paused ? 'none' : '';
-            toggle.addEventListener('change', () => setPaused(!toggle.checked));
-        }
-
+        control('simSpeedDown').addEventListener('click', () => setSpeed(speedIndex - 1));
+        control('simSpeedUp').addEventListener('click', () => setSpeed(speedIndex + 1));
+        control('toggleSimPlayPause').addEventListener('click', () => setPaused(!paused));
         bindTimeDisplay();
-        updateSpeedLabel();
+        updatePanel();
     }
 
-    function updateSpeedLabel() {
-        if (speedEl) speedEl.textContent = speedMultiplier + 'x';
-    }
-
-    if (document.getElementById('simSpeedLabel')) {
-        bindUI();
-    } else {
-        document.addEventListener('DOMContentLoaded', bindUI);
-    }
+    if (control('simPanel')) bindUI();
+    else document.addEventListener('DOMContentLoaded', () => { if (control('simPanel')) bindUI(); });
 
     window.simClock = {
+        SPEEDS,
         getSimTimeSec,
         getSimHour,
         getSpeedMultiplier,
-        speedUp,
-        speedDown,
-        setPaused,
         setSimHour,
+        speed: () => speedIndex,
+        setSpeed,
+        speedLabel,
+        // From watching trains to years, at the slowest of those speeds.
+        playYears: () => { if (!speed().secondsPerYear) setSpeed(FIRST_YEARS); },
         isPaused: () => paused,
+        setPaused,
+        hold: value => change(() => { held = Boolean(value); }),
+        showsDate: () => Boolean(speed().secondsPerYear),
+        // Days of the calendar that pass in this many seconds.
+        days: seconds => (isRunning() && speed().secondsPerYear ? seconds * 365 / speed().secondsPerYear : 0),
+        vehiclesFit: () => speed().vehicles,
+        setVehiclesWanted: value => change(() => { vehiclesWanted = Boolean(value); }),
+        vehiclesShown: () => !held && vehiclesWanted && (paused || speed().vehicles),
+        onChange: listener => listeners.add(listener),
         setSimActive: () => {},
     };
 })();

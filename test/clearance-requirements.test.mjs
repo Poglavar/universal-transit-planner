@@ -96,6 +96,28 @@ test('motorways, trunk roads and main railways must be crossed over or under; st
     assert.equal(CLEARANCE.rail.overMinM, 8);
 });
 
+test('a river is crossed over or under from bank to bank; a ditch is not a crossing', () => {
+    const water = (...rings) => ({ type: 'Feature', properties: { subtype: 'river' }, geometry: { type: 'Polygon',
+        coordinates: rings.map((ring) => line(...ring).map(([lat, lng]) => [lng, lat])) } });
+    const box = (x0, x1, y = 400) => [[x0, -y], [x1, -y], [x1, y], [x0, y], [x0, -y]];
+    const over = (...waters) => plain(findClearanceRequirements(TRACK, { waters })).requirements;
+    const near = (dMs, expected) => dMs.forEach((dM, i) => assert.ok(Math.abs(dM - expected[i]) < 1, `${dMs} is not ${expected}`));
+
+    const [river, ...others] = over(water(box(0, 100)));
+    assert.deepEqual(others, []);
+    assert.deepEqual([river.kind, river.mode], ['water', 'over-or-under']);
+    assert.deepEqual(river.over, { minM: CLEARANCE.road.overMinM, targetM: CLEARANCE.road.overTargetM });
+    near(river.dMs, [500, 520, 540, 560, 580, 600]);
+
+    assert.deepEqual(over(water(box(0, 6))), [], 'a ditch');
+    assert.deepEqual(over(water(box(0, 100).map(([x, y]) => [x, y + 900]))), [], 'water beside the track');
+    // An island wide enough to stand on parts the crossing in two.
+    const island = over(water(box(0, 200), box(60, 140, 100)));
+    assert.deepEqual(island.map(({ dMs }) => [dMs[0], dMs.at(-1)].map(Math.round)), [[500, 560], [640, 700]]);
+    // A track that ends in a lake is over water to its end.
+    near([over(water(box(450, 900)))[0].dMs.at(-1)], [1000]);
+});
+
 test('road requests split inside a long leg and keep bends and endpoints', () => {
     const points = line([0, 0], [1000, 0], [1000, 5100], [1000, 5100], [1500, 5100]);
     const pieces = plain(roadQueryPieces(points, [0, 1000, 6100, 6100, 6600], 2000));

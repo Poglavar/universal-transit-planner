@@ -7,11 +7,11 @@ const source = name => readFileSync(new URL('../web/' + name + '.js', import.met
 const self = {};
 const context = vm.createContext({ self, globalThis: self });
 for (const name of ['tunnel-cover-rule', 'planner-grade/vertical-profile', 'planner-grade/line-speed',
-    'planner-grade/line-chainage', 'planner-grade/profile-inspector', 'line-chainage-dialog']) {
+    'planner-grade/line-chainage', 'planner-grade/profile-inspector', 'line-chainage-table']) {
     vm.runInContext(source(name), context);
 }
 const api = self.__lineChainage;
-const dialog = self.__lineChainageDialog;
+const table = self.__lineChainageTable;
 const degrees = m => m / 6371000 * 180 / Math.PI;
 function route() {
     return {
@@ -53,8 +53,9 @@ test('proposal sections use exact profile station positions, including short sec
     near(row.fromM, 61.5);
     near(row.toM, 65.7);
     near(row.lengthM, 4.2);
-    const html = dialog.tableHtml(line, { proposal: true });
+    const html = table.tableHtml(line, { proposal: true });
     assert.match(html, /Stacionaža/);
+    assert.match(html, /data-locate data-entry="0" data-object="0"/);
     assert.match(html, /0\+062/);
     assert.match(html, /0\+066/);
     assert.match(html, /A &amp; A/);
@@ -80,10 +81,10 @@ test('a selected reference uses current metadata and supports the official compa
         { lat: 0, lng: 0, name: 'Zapad' }, { lat: degrees(50), lng: degrees(45), name: 'Istok' },
     ] });
     assert.equal(line.sections.length, 1);
-    assert.match(dialog.tableHtml(line), /Službeno/);
+    assert.match(table.tableHtml(line), /Službeno/);
 });
 
-test('the dialog uses the selected working profile and project stops without loading another project or railway stations', async () => {
+test('the table uses the selected working profile and project stops without loading another project or railway stations', async () => {
     const transit = source('transit');
     const track = { ...route(), id: 2 };
     const project = { tracks: [{ id: 1 }, track] };
@@ -92,20 +93,18 @@ test('the dialog uses the selected working profile and project stops without loa
         project,
         window: {
             __lineChainage: api,
-            __lineChainageDialog: { open(line, opts) { result = { line, opts }; } },
+            __lineChainageTable: { tableHtml(line, opts) { result = { line, opts }; } },
         },
-        openChainageBtn: {}, setPopupButtonBusy() {}, clearPopupButtonBusy() {},
         ui: (en, hr) => hr, projectIsReference: () => false,
         trackHasFreshAslProfile: t => t === track,
         elevationDockTargetTrack: () => track,
         trackVertexChainages: t => self.__verticalProfile.vertexChainagesMeters(t.latlngs),
         trackProfileStationMarks: () => [{ dM: 30, name: 'A' }, { dM: 70, name: 'B' }],
-        setStatusMessage: message => assert.fail(message),
         fetchJsonOrNull: () => assert.fail('unexpected API request'),
     };
     const run = vm.runInNewContext(transit.slice(transit.indexOf('function chainageTrack()'),
-        transit.indexOf('function refreshChainageButton()')) + '\nopenChainageDialog', runtime);
-    await run();
+        transit.indexOf('// The chainage on show')) + '\nchainageTable', runtime);
+    await run(track);
     assert.equal(result.opts.proposal, true);
     assert.equal(result.line.segments[0].name, 'Trasa 2');
     assert.equal(result.line.sections.length, 3);
@@ -117,10 +116,10 @@ test('the dialog uses the selected working profile and project stops without loa
     near(result.line.sections.at(-1).toM, 95);
     const before = result.line.sections[1].maxGradePermille;
     track.verticalProfile.elevAslM[3] = 112;
-    await run();
+    await run(track);
     assert.notEqual(result.line.sections[1].maxGradePermille, before);
     runtime.trackProfileStationMarks = () => [];
-    await run();
+    await run(track);
     assert.equal(result.line.sections.length, 1);
     near(result.line.sections[0].lengthM, 95);
 });

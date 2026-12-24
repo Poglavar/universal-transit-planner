@@ -28,8 +28,8 @@
 - Made the portable example the default build and development target.
 - Changed builds to generate a clean `dist/` containing only the selected city
   pack instead of serving the mixed source tree.
-- Moved the Croatian prepared-area registry, Zagreb simulators and their static
-  datasets into `city-packs/zagreb/`.
+- Moved the Croatian prepared-area registry and the Zagreb simulators into
+  `city-packs/zagreb/`; their data comes from the planner API.
 - Replaced city-ID decisions for location fallback, reference simulation and
   electrification with manifest declarations.
 - Made terrain labels, API compatibility fields, time zone and export identity

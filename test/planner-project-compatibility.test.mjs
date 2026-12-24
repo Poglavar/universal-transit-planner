@@ -19,7 +19,7 @@ test('a fast leaderboard project waits for station planning before replacing the
         projectLoadToken: 0, savedProjectId: null, project: { tracks: [] },
         loadingDiv: { classList: { add: noop, remove: noop } },
         setStatusMessage: noop, updateLeaderboardNavLink: noop,
-        refreshChainageButton: noop, scheduleTrackProblemOutlines: noop,
+        refreshChainageButtons: noop, scheduleTrackProblemOutlines: noop,
         API_BASE_URL: '',
         fetch: async () => ({ ok: true, json: async () => ({ project_data: {} }) }),
         normalizeSavedProjectData(data) { events.push('validated'); return data; },

@@ -390,15 +390,19 @@
     const tabRankedBtn = document.getElementById('tabRanked');
     const tabUnrankedBtn = document.getElementById('tabUnranked');
     const tabExistingBtn = document.getElementById('tabExisting');
+    const tabFundedBtn = document.getElementById('tabFunded');
     let activeTab = 'ranked';
     let unrankedProjects = [];
     let existingProjects = [];
+    let fundedProjects = [];
     const rankingIds = new Set(); // projects with an in-flight rank calculation
     const TAB_LABELS = Object.freeze({
         ranked: ui('Ranked', 'Rangirani'),
         unranked: ui('Unranked', 'Nerangirani'),
         existing: ui('Existing', 'Postojeće'),
+        funded: ui('With a budget', 'S proračunom'),
     });
+    tabFundedBtn?.prepend(`${TAB_LABELS.funded} `);
 
     function formatNumber(value) {
         return Math.round(value).toLocaleString(UI_LOCALE);
@@ -453,7 +457,7 @@
     function observeNetworkThumbnails() {
         contentDiv.querySelectorAll('.network-thumb[data-project-id]').forEach(cell => {
             const projectId = cell.dataset.projectId;
-            const project = findProjectById(Number(projectId), currentProjects, serverProjects, unrankedProjects, existingProjects);
+            const project = findProjectById(Number(projectId), currentProjects, serverProjects, fundedProjects, unrankedProjects, existingProjects);
             if (project?.project_data) {
                 cell.innerHTML = generateNetworkThumbnail(project.project_data) || emptyPreview();
                 return;
@@ -668,14 +672,14 @@
         return `<button type="button" class="export-btn" data-export-id="${projectId}"
             title="Preuzmi prenosive trase, stanice i linije"
             aria-label="Preuzmi podatke projekta ${escapeAttribute(name)}" ${pending ? 'disabled' : ''}>
-            ${pending ? 'Pripremam…' : 'Preuzmi ZIP'}
+            ${pending ? ui('Preparing…', 'Pripremam…') : ui('Download ZIP', 'Preuzmi ZIP')}
         </button>`;
     }
 
     function setExportButtonPending(projectId, pending) {
         contentDiv.querySelectorAll(`.export-btn[data-export-id="${projectId}"]`).forEach(button => {
             button.disabled = pending;
-            button.textContent = pending ? 'Pripremam…' : 'Preuzmi ZIP';
+            button.textContent = pending ? ui('Preparing…', 'Pripremam…') : ui('Download ZIP', 'Preuzmi ZIP');
         });
     }
 
@@ -952,6 +956,7 @@
     function syncTabLinks() {
         for (const [tab, link] of [
             ['ranked', tabRankedBtn],
+            ['funded', tabFundedBtn],
             ['unranked', tabUnrankedBtn],
             ['existing', tabExistingBtn],
         ]) {
@@ -965,6 +970,7 @@
     function tabLink(tab) {
         if (tab === 'unranked') return tabUnrankedBtn;
         if (tab === 'existing') return tabExistingBtn;
+        if (tab === 'funded') return tabFundedBtn;
         return tabRankedBtn;
     }
 
@@ -977,9 +983,10 @@
     }
 
     function prefetchInactiveTabCounts() {
-        for (const tab of ['ranked', 'unranked', 'existing']) {
+        for (const tab of ['ranked', 'funded', 'unranked', 'existing']) {
             if (tab === activeTab) continue;
             const request = tab === 'ranked' ? leaderboardDataApi.fetchLeaderboard()
+                : tab === 'funded' ? leaderboardDataApi.fetchFunded()
                 : tab === 'unranked' ? leaderboardDataApi.fetchUnranked()
                     : fetch(`${API_BASE_URL}/transit/reference-projects`, { cache: 'no-store' }).then(r => r.json());
             request.then(rows => {
@@ -1011,6 +1018,7 @@
         calculatedAt.hidden = true;
         if (activeTab === 'unranked') loadUnranked();
         else if (activeTab === 'existing') loadExisting();
+        else if (activeTab === 'funded') loadFunded();
         else loadLeaderboard();
     }
 
@@ -1122,6 +1130,71 @@
         attachObjectsButtons();
         attachExportButtons();
         attachSecondaryTabSort('existing', renderExisting);
+        attachProjectRowLinks();
+    }
+
+    // ---- Projects paid for from the budget, by what they reach ---------------
+    async function loadFunded() {
+        const revision = listRevision;
+        contentDiv.innerHTML = `<div class="loading">${i18n.t('loading')}</div>`;
+        try {
+            fundedProjects = (await leaderboardDataApi.fetchFunded()).map(applyCachedProjectDetail);
+        } catch (error) {
+            if (revision !== listRevision) return;
+            contentDiv.innerHTML = `<div class="error">${escapeHtml(error.message)}</div>`;
+            return;
+        }
+        updateTabCount('funded', fundedProjects.length);
+        renderFunded();
+    }
+
+    function renderFunded() {
+        if (activeTab !== 'funded') return;
+        previewQueue.reset();
+        const rules = `<p class="board-rules">${ui(
+            'Projects built in a game with a city budget, by the residents and jobs within a 10-minute walk. Those a UGT plan has built count too, if the project’s walking time is 10 minutes or less. Projects in debt come last, without a rank.',
+            'Projekti izgrađeni u igri s gradskim proračunom, prema stanovnicima i radnim mjestima do 10 minuta hoda. Broje se i oni koje je izgradio UGT plan, ako je vrijeme hodanja u projektu najviše 10 minuta. Projekti s dugom su na kraju, bez mjesta.',
+        )}</p>`;
+        if (fundedProjects.length === 0) {
+            contentDiv.innerHTML = `${rules}<div class="empty">${ui(
+                'No project has been built with a budget yet. Start one in the Play tab of the planner.',
+                'Još nema projekta izgrađenog s proračunom. Počnite ga u kartici Igra u planeru.',
+            )}</div>`;
+            return;
+        }
+        const planned = value => (value > 0 ? ` <span class="planned-part">${ui(`${formatNumber(value)} from the plan`, `${formatNumber(value)} iz plana`)}</span>` : '');
+        const head = (label, group = 'col-group-network') => `<th class="${group}">${label}</th>`;
+        let html = `${rules}<div class="table-scroll" role="region" aria-label="${TAB_LABELS.funded}" tabindex="0"><table>
+            <thead><tr class="col-headers">
+                ${head('#', 'col-group-project')}${head(ui('Network', 'Mreža'), 'col-group-project')}${head(ui('Author', 'Autor'), 'col-group-project')}
+                ${head(ui('Reached', 'Doseg'), 'col-group-network col-group-start')}${head(ui('Pop.', 'Stan.'))}${head(ui('Jobs', 'Radna mj.'))}
+                ${head(ui('Length', 'Duljina'), 'col-group-network col-group-start')}${head(ui('Cost', 'Cijena'))}
+                ${head(ui('Balance', 'Stanje'), 'col-group-meta col-group-start')}${head(ui('Debt', 'Dug'), 'col-group-meta')}${head(ui('Land sold', 'Prodano zemljište'), 'col-group-meta')}${head(ui('Years', 'Godina'), 'col-group-meta')}
+                ${head(ui('Added', 'Dodano'), 'col-group-meta')}
+            </tr></thead><tbody>`;
+        fundedProjects.forEach((project, index) => {
+            const { funding } = project;
+            const people = Number(project.total_population) + funding.planned_population;
+            const jobs = Number(project.total_jobs) + funding.planned_jobs;
+            const balance = `${funding.cash_eur < 0 ? '−' : ''}${formatCost(Math.abs(funding.cash_eur))} &euro;`;
+            html += `<tr class="project-row" data-project-id="${project.id}">
+                <td class="col-group-project">${project.in_debt ? `<span title="${ui('In debt', 'S dugom')}">—</span>` : getRankMarkup(index + 1)}</td>
+                <td class="network-thumb col-group-project" data-project-id="${project.id}">${networkThumbnailMarkup(project)}</td>
+                <td class="author-cell col-group-project">${projectNameMarkup(project)}</td>
+                <td class="col-group-network col-group-start"><strong>${formatNumber(project.reached)}</strong></td>
+                <td class="col-group-network">${formatNumber(people)}${planned(funding.planned_population)}</td>
+                <td class="col-group-network">${formatNumber(jobs)}${planned(funding.planned_jobs)}</td>
+                <td class="col-group-network col-group-start">${i18n.formatDecimal(project.total_length_km, 1)} km</td>
+                <td class="col-group-network">${formatCost(project.total_cost_eur)} &euro;</td>
+                <td class="col-group-meta col-group-start">${balance}</td>
+                <td class="col-group-meta">${funding.debt_eur > 0 ? `${formatCost(funding.debt_eur)} &euro;` : '—'}</td>
+                <td class="col-group-meta">${funding.land_sales_eur > 0 ? `${formatCost(funding.land_sales_eur)} &euro;` : '—'}</td>
+                <td class="col-group-meta">${formatNumber(funding.years)}</td>
+                <td class="created-cell col-group-meta">${formatCreatedAt(project.created_at, UI_LOCALE)}</td>
+            </tr>`;
+        });
+        contentDiv.innerHTML = `${html}</tbody></table></div>`;
+        observeNetworkThumbnails();
         attachProjectRowLinks();
     }
 
@@ -1700,6 +1773,7 @@
     attachTabLink(tabRankedBtn, 'ranked');
     attachTabLink(tabUnrankedBtn, 'unranked');
     attachTabLink(tabExistingBtn, 'existing');
+    attachTabLink(tabFundedBtn, 'funded');
     setActiveTab(new URLSearchParams(window.location.search).get('tab'));
     prefetchInactiveTabCounts();
 
@@ -1715,6 +1789,7 @@
             currentProjects = [];
             if (activeTab === 'unranked') loadUnranked();
             else if (activeTab === 'existing') loadExisting();
+            else if (activeTab === 'funded') loadFunded();
             else loadLeaderboard({ preserveContent: true });
             prefetchInactiveTabCounts();
         }

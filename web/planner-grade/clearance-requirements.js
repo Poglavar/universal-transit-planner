@@ -8,7 +8,8 @@
 //   - a motorway, trunk road or main railway crossed in the open must be
 //     passed over or under, never at grade. Ordinary streets, tram tracks,
 //     sidings and yards may be crossed at grade, and so may anything that
-//     already sits on its own bridge or in its own tunnel.
+//     already sits on its own bridge or in its own tunnel;
+//   - a river or lake is passed over or under from bank to bank.
 // A bridge or tunnel with nothing underneath to measure from (a bridge over
 // water, a tunnel through a hill) becomes the solver's existing soft structure
 // constraint instead: there is no clearance to invent.
@@ -71,6 +72,10 @@
     // one physical crossing (the two rails of one railway, two carriageways).
     const SAME_CROSSING_M = 2;
     const SAME_REQUIREMENT_M = 12;
+    // Water narrower than this runs through a culvert under the track. Wider water is measured this often from bank to
+    // bank, so the whole crossing is a bridge.
+    const WATER_MIN_M = 10;
+    const WATER_SAMPLE_M = 20;
     // A crossing just past a bridge's end still lies under the bridge's deck.
     const UNDER_STRUCTURE_MARGIN_M = 3;
 
@@ -389,6 +394,50 @@
         return merged;
     }
 
+    // The stretches of track over water, bank to bank: [[dM0, dM1], …]. `waters` are polygon features; an island is a
+    // hole, or lies between two of them.
+    function waterStretches(track, waters) {
+        const spans = [];
+        for (const { geometry } of waters || []) {
+            const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates]
+                : geometry?.type === 'MultiPolygon' ? geometry.coordinates : [];
+            for (const rings of polygons) {
+                const edges = rings.flatMap(ring => ring.slice(1).map((point, k) => [
+                    track.toX(ring[k][0]), track.toY(ring[k][1]), track.toX(point[0]), track.toY(point[1])]));
+                const banks = new Set([track.chainagesM[0], track.chainagesM[track.chainagesM.length - 1]]);
+                for (const [cx, cy, dx, dy] of edges) {
+                    for (const i of track.segmentsNear(cx, cy, dx, dy, 0)) {
+                        const hit = segmentIntersection(track.xs[i], track.ys[i], track.xs[i + 1], track.ys[i + 1], cx, cy, dx, dy);
+                        if (hit) banks.add(track.chainagesM[i] + (track.chainagesM[i + 1] - track.chainagesM[i]) * hit.t);
+                    }
+                }
+                const inside = ([x, y]) => edges.reduce((odd, [cx, cy, dx, dy]) => (
+                    (cy > y) !== (dy > y) && x < (dx - cx) * (y - cy) / (dy - cy) + cx ? !odd : odd), false);
+                const cuts = [...banks].sort((a, b) => a - b);
+                for (let k = 1; k < cuts.length; k++) {
+                    if (inside(pointAt(track, (cuts[k - 1] + cuts[k]) / 2))) spans.push([cuts[k - 1], cuts[k]]);
+                }
+            }
+        }
+        spans.sort((a, b) => a[0] - b[0]);
+        const merged = [];
+        for (const [from, to] of spans) {
+            const previous = merged[merged.length - 1];
+            if (previous && from <= previous[1] + SAME_REQUIREMENT_M) previous[1] = Math.max(previous[1], to);
+            else merged.push([from, to]);
+        }
+        return merged.filter(([from, to]) => to - from >= WATER_MIN_M);
+    }
+
+    function pointAt(track, dM) {
+        const { chainagesM, xs, ys } = track;
+        let i = 0;
+        while (i < chainagesM.length - 2 && chainagesM[i + 1] < dM) i++;
+        const lengthM = chainagesM[i + 1] - chainagesM[i];
+        const t = lengthM > 0 ? (dM - chainagesM[i]) / lengthM : 0;
+        return [xs[i] + (xs[i + 1] - xs[i]) * t, ys[i] + (ys[i + 1] - ys[i]) * t];
+    }
+
     // Requirement points closer than SAME_REQUIREMENT_M are one physical
     // crossing; a group needs the stricter of its members' clearances.
     function groupCrossings(crossings) {
@@ -415,9 +464,9 @@
 
     // latlngs: the track's vertices [[lat, lng], …]. options.chainagesM: the
     // caller's vertex chainages, so every dM lands in the profile's own domain.
-    // options.roads / options.rails: GeoJSON features.
+    // options.roads / options.rails / options.waters: GeoJSON features.
     // Returns { crossings, requirements, structureConstraints }:
-    //   requirement = { id, kind: 'along-bridge' | 'crossing', dMs, mode:
+    //   requirement = { id, kind: 'along-bridge' | 'crossing' | 'water', dMs, mode:
     //     'over' | 'over-or-under', over: {minM, targetM}, under: {maxM,
     //     targetM} | null, label } — the grade solver's clearanceRequirements;
     //   structureConstraints = soft { type, dM0, dM1, osmWayIds, name,
@@ -494,6 +543,19 @@
                 under: { maxM: clearance.underMaxM, targetM: clearance.underTargetM },
                 label: `križanje${names.length ? ` s ${names.join(', ')}` : ''}`,
                 osmWayIds: [...new Set(group.members.map((member) => member.osmId).filter(Boolean))],
+            });
+        }
+        for (const [from, to] of waterStretches(track, opts.waters)) {
+            const steps = Math.ceil((to - from) / WATER_SAMPLE_M);
+            requirements.push({
+                id: `water-${requirements.length + 1}`,
+                kind: 'water',
+                dMs: Array.from({ length: steps + 1 }, (_, step) => from + (to - from) * step / steps),
+                mode: 'over-or-under',
+                over: { minM: CLEARANCE.road.overMinM, targetM: CLEARANCE.road.overTargetM },
+                under: { maxM: CLEARANCE.road.underMaxM, targetM: CLEARANCE.road.underTargetM },
+                label: 'prijelaz preko vode',
+                osmWayIds: [],
             });
         }
         requirements.sort((a, b) => a.dMs[0] - b.dMs[0]);

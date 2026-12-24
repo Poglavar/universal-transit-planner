@@ -86,6 +86,8 @@ cpSync(sourceWeb, output, {
 const runtimeCity = structuredClone(city);
 const ugtUrl = optionalUrl('TRANSIT_UGT_URL');
 if (ugtUrl) runtimeCity.providers.ugtUrl = ugtUrl;
+const ugtApiUrl = optionalUrl('TRANSIT_UGT_API_URL');
+if (ugtApiUrl) runtimeCity.providers.ugtApiUrl = ugtApiUrl;
 // The page gets the city's 3D viewers resolved from the catalog, best first.
 runtimeCity.proposalViewers = resolveProposalViewers(city, viewerCatalog);
 if (city.cityPack) {

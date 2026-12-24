@@ -1,4 +1,4 @@
-// The chainage dialog: one row per inter-station section, with what we computed
+// The chainage table: one row per inter-station section, with what we computed
 // from the reconstruction beside what HŽ Infrastruktura publishes.
 //
 // Rendering only. Everything numeric comes from planner-grade/line-chainage.js,
@@ -60,12 +60,11 @@
     }
 
     function crossingSummary(levelCrossings) {
-        if (!levelCrossings.total) return '–';
-        const byProtection = levelCrossings.byProtection || {};
-        const detail = Object.entries(byProtection)
-            .map(([kind, count]) => `${count} ${kind}`)
+        if (!levelCrossings?.total) return '';
+        const detail = Object.entries(levelCrossings.byProtection || {})
+            .map(([kind, count]) => `${count} ${kind}`)
             .join(', ');
-        return `<span title="${escapeHtml(detail)}">${levelCrossings.total}</span>`;
+        return `${ui('level crossings', 'prijelazi')}: ${levelCrossings.total}${detail ? ` (${detail})` : ''}`;
     }
 
     function electricalValue(value, unit) {
@@ -115,12 +114,16 @@
             }).join('; ');
     }
 
-    function electrificationCell(electrification) {
-        const title = electrificationTitle(electrification);
-        const titleAttribute = title ? ' title="' + escapeHtml(title) + '"' : '';
-        const active = electrification?.electrifiedLengthM > 0 ? ' lcd-electrified' : '';
-        return '<td class="lcd-electrification' + active + '"' + titleAttribute + '>'
-            + escapeHtml(electrificationSummary(electrification)) + '</td>';
+    // The section's name with everything about it that is words, so the columns
+    // beside it are figures only and fit a side panel.
+    function sectionCell(section) {
+        const electrified = electrificationSummary(section.electrification);
+        const facts = [structureSummary(section.structures || {}),
+            electrified === '–' ? '' : `${ui('electrified', 'elektrificirano')}: ${electrified}`,
+            crossingSummary(section.levelCrossings)];
+        return `<td class="lcd-section">${escapeHtml(section.from)} – ${escapeHtml(section.to)}
+                    <small class="lcd-num">${interval(section)}</small>
+                    <small>${escapeHtml(facts.filter(Boolean).join(' · '))}</small></td>`;
     }
 
     function electrificationRunsHtml(line) {
@@ -145,9 +148,8 @@
         const official = section.official || {};
         const speed = section.speed || {};
         return `
-        <tr class="lcd-row" data-section="${index}">
-            <td class="lcd-name">${escapeHtml(section.from)} – ${escapeHtml(section.to)}</td>
-            <td class="lcd-num" style="white-space:nowrap">${interval(section)}</td>
+        <tr class="lcd-row civil-objects-row is-locatable" data-locate data-entry="0" data-object="${index}" tabindex="0">
+            ${sectionCell(section)}
             <td class="lcd-num">${KM(section.lengthM)}</td>
             <td class="lcd-num">${NUM(section.averageGradePermille, 1)}</td>
             <td class="lcd-num">${NUM(section.maxGradePermille, 1)}</td>
@@ -158,9 +160,6 @@
             <td class="lcd-num">${NUM(speed.maxPossibleSpeedKph)}</td>
             <td class="lcd-num">${NUM(speed.averageSpeedKph)}</td>
             <td class="lcd-num">${MIN(speed.seconds || 0)}</td>
-            ${electrificationCell(section.electrification)}
-            <td class="lcd-num">${crossingSummary(section.levelCrossings || { total: 0 })}</td>
-            <td class="lcd-structures">${escapeHtml(structureSummary(section.structures || {}))}</td>
         </tr>`;
     }
 
@@ -173,30 +172,26 @@
     function proposalHtml(line) {
         const name = line.segments[0].name;
         const decimal = value => NUM(value, 1);
-        const rows = line.sections.map(section => `
-            <tr class="lcd-row">
-                <td class="lcd-name">${escapeHtml(section.from)} – ${escapeHtml(section.to)}</td>
-                <td class="lcd-num" style="white-space:nowrap">${interval(section)}</td>
+        const rows = line.sections.map((section, index) => `
+            <tr class="lcd-row civil-objects-row is-locatable" data-locate data-entry="0" data-object="${index}" tabindex="0">
+                ${sectionCell(section)}
                 <td class="lcd-num">${Math.round(section.lengthM)}</td>
                 <td class="lcd-num">${decimal(section.averageGradePermille)}</td>
                 <td class="lcd-num">${decimal(section.maxGradePermille)}</td>
-                ${electrificationCell(section.electrification)}
-                <td class="lcd-structures">${escapeHtml(structureSummary(section.structures))}</td>
             </tr>`).join('');
-        return `<div class="lcd-head"><div class="lcd-title">
-            <strong>${ui('Chainage', 'Stacionaža')} · ${escapeHtml(name)}</strong>
+        return `<div class="lcd-title">
+            <strong>${escapeHtml(name)}</strong>
             <span>${ui('Track length', 'Duljina trase')} · ${Math.round(line.lengthM)} m</span>
-        </div></div>
+        </div>
         <div class="lcd-scroll"><table class="lcd-table">
-            <thead><tr>
-                <th class="lcd-name">${ui('Section', 'Dionica')}</th>
-                <th>${ui('Chainage', 'Stacionaža')}</th>
-                <th>${ui('Length', 'Duljina')} (m)</th>
-                <th>${ui('Mean grade', 'Prosječni nagib')} (‰)</th>
-                <th>${ui('Max. grade', 'Najveći nagib')} (‰)</th>
-                <th>${ui('Electrification', 'Elektrifikacija')}</th>
-                <th class="lcd-name">${ui('Structures', 'Objekti')}</th>
-            </tr></thead>
+            <thead>
+                <tr>
+                    <th rowspan="2" class="lcd-section">${ui('Section', 'Dionica')}</th>
+                    <th rowspan="2">${ui('Length', 'Duljina')}<br>m</th>
+                    <th colspan="2">${ui('Grade', 'Nagib')} ‰</th>
+                </tr>
+                <tr><th>${ui('mean', 'sred.')}</th><th>${ui('max.', 'maks.')}</th></tr>
+            </thead>
             <tbody>${rows}</tbody>
         </table></div>
         <p class="lcd-note">${ui('Chainage starts at 0+000. A position of 1+250 is 1,250 m from the start of the track.',
@@ -238,8 +233,7 @@
         <table class="lcd-table">
             <thead>
                 <tr>
-                    <th rowspan="2">Dionica</th>
-                    <th rowspan="2">${ui("Chainage", "Stacionaža")}</th>
+                    <th rowspan="2" class="lcd-section">Dionica</th>
                     <th rowspan="2">Duljina<br>km</th>
                     <th colspan="2">Nagib ‰</th>
                     <th colspan="2" class="lcd-official-group">Službeno</th>
@@ -247,9 +241,6 @@
                     <!-- Its own column, not a third "Moguće" one: minutes under a
                          speed group read as a 4 km/h minimum speed. -->
                     <th rowspan="2">Vrijeme<br>min</th>
-                    <th rowspan="2">Elektrifikacija</th>
-                    <th rowspan="2">Prijelazi</th>
-                    <th rowspan="2">Objekti</th>
                 </tr>
                 <tr>
                     <th>sred.</th><th>maks.</th>
@@ -273,40 +264,7 @@
         </p>`;
     }
 
-    function open(line, options = {}) {
-        if (!line || !line.sections?.length) return null;
-        close();
-        const overlay = document.createElement('div');
-        overlay.className = 'lcd-overlay';
-        overlay.setAttribute('role', 'dialog');
-        overlay.setAttribute('aria-modal', 'true');
-        overlay.setAttribute('aria-label', options.title || ui('Chainage', 'Stacionaža pruge'));
-        overlay.innerHTML = `
-            <div class="lcd-modal">
-                <button class="lcd-close" type="button" aria-label="${ui('Close', 'Zatvori')}">×</button>
-                ${tableHtml(line, options)}
-            </div>`;
-        overlay.addEventListener('click', (event) => {
-            if (event.target === overlay || event.target.closest('.lcd-close')) close();
-        });
-        document.addEventListener('keydown', onKeydown);
-        document.body.appendChild(overlay);
-        overlay.querySelector('.lcd-close')?.focus();
-        return overlay;
-    }
-
-    function onKeydown(event) {
-        if (event.key === 'Escape') close();
-    }
-
-    function close() {
-        document.removeEventListener('keydown', onKeydown);
-        document.querySelectorAll('.lcd-overlay').forEach(node => node.remove());
-    }
-
-    root.__lineChainageDialog = {
-        open,
-        close,
+    root.__lineChainageTable = {
         tableHtml,
         structureSummary,
         electrificationSummary,

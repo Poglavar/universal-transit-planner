@@ -5,7 +5,7 @@ body #controls [hidden]{display:none}
 #controls :is(button,input){font:inherit}
 #controls button{margin:0;border-radius:8px;font-weight:600;line-height:1.2}
 #controls :is(button,summary,input,a):focus-visible{outline:2px solid #042d99;outline-offset:1px}
-#controls :is(.nav-row,.sidebar-header,.sidebar-action-row,.b-speed,.b-networks,.b-group summary, .b-speed>div){display:flex;align-items:center}
+#controls :is(.nav-row,.sidebar-header,.sidebar-action-row,.b-group summary){display:flex;align-items:center}
 #controls .nav-row{flex:none;padding:5px 10px 6px 14px;gap:6px;margin:0;background:#fff}
 #controls .sidebar-header{margin:0;gap:8px;flex:1;justify-content:flex-start;min-width:0}
 #controls .sidebar-header h1{font-size:15px;line-height:1.12;letter-spacing:-.025em;font-weight:720}
@@ -14,9 +14,9 @@ body #controls [hidden]{display:none}
 #controls .language-switch button{height:31px;width:33px;padding:0;font-size:12px;border-radius:7px;letter-spacing:.01em;color:var(--b-gray);background:transparent}
 #controls .language-switch button.active{background:#fff;color:var(--b-blue);box-shadow:0 1px 4px #172f6026}
 #controls .language-switch button:hover{color:var(--b-blue)}
-#controls .b-sound,#controls #toggleControls{--b-hit:40px;display:flex;flex:none;align-items:center;justify-content:center;min-height:var(--b-hit);width:var(--b-hit);height:var(--b-hit);padding:0;color:#455b77;background:#f0f3f8;font-size:17px}
+#controls .b-head-btn,#controls #toggleControls{--b-hit:40px;display:flex;flex:none;align-items:center;justify-content:center;min-height:var(--b-hit);width:var(--b-hit);height:var(--b-hit);padding:0;color:#455b77;background:#f0f3f8;font-size:17px}
 #controls .b-sound[aria-pressed=true]{color:var(--b-blue);background:var(--b-ice)}
-#controls .b-sound:hover,#controls #toggleControls:hover{background:#dce8f8}
+#controls .b-head-btn:hover,#controls #toggleControls:hover{background:#dce8f8}
 #controls .sidebar-action-row{flex:none;gap:0;margin:0;padding:0 8px 6px;border-bottom:1px solid var(--b-line);background:#fff}
 #controls .sidebar-action-row :is(button,a){flex:1 0 auto;min-width:0;width:auto;height:var(--b-hit);font-size:12.5px;font-weight:600;border:0;border-radius:7px;padding:0 6px;text-align:center;background:transparent;color:var(--b-blue)}
 #controls .sidebar-action-row :is(button,a):hover{background:var(--b-ice)}
@@ -48,6 +48,7 @@ body #controls [hidden]{display:none}
 #controls .b-stat:last-child{text-align:right}
 #controls .b-stat .summary-value{font-size:14px;letter-spacing:-.025em;line-height:1.3;text-align:inherit;font-weight:700;overflow-wrap:anywhere}
 #controls .b-stat .summary-label{font-size:11.5px;color:var(--b-gray)}
+#controls .b-earnings{border-top:0;padding-top:0}
 #controls summary{user-select:none;cursor:pointer;list-style:none}
 #controls summary::-webkit-details-marker{display:none}
 #controls summary>svg{margin-left:auto;color:var(--b-gray);width:17px;height:17px;flex-shrink:0}
@@ -55,10 +56,6 @@ body #controls [hidden]{display:none}
 #controls summary:hover{color:var(--b-blue)}
 #controls .b-group summary{min-height:60px;gap:11px;padding:9px 0;line-height:1.25}
 .b-icon{flex:none;border-radius:9px;display:grid;place-items:center;width:34px;height:34px;background:var(--b-ice);color:var(--b-blue)}
-#controls button.b-sim-toggle{padding:0;border:1px solid transparent;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
-#controls button.b-sim-toggle:hover{background:#dbe8ff;border-color:#93c5fd}
-#controls button.b-sim-toggle[aria-pressed=false]{background:#f1f5f9;color:var(--b-gray);border-color:#cbd5e1}
-#controls button.b-sim-toggle[aria-pressed=false]:hover{background:#e2e8f0;color:var(--b-ink)}
 .b-label{font-size:14px;font-weight:670;letter-spacing:-.01em}
 .b-label small{display:block;color:var(--b-gray);font-size:12px;margin-top:3px;letter-spacing:0;font-weight:450}
 .b-inside{border-top:1px solid var(--b-line);padding:6px 0 10px}
@@ -72,16 +69,9 @@ body #controls [hidden]{display:none}
 #controls .compact-toggle-input:checked+.compact-toggle-track{background:var(--b-blue)}
 #controls .compact-toggle-input{appearance:none;inset:-6px 0;z-index:1;width:100%;height:auto}
 #controls .compact-toggle-input:focus-visible{outline:none}
-#controls .b-speed,#controls .b-networks{justify-content:space-between;font-size:13.5px;min-height:var(--b-hit);font-weight:480}
-#controls .b-speed>div{background:var(--b-base);border-radius:9px}
-#controls .b-speed button{width:var(--b-hit);height:var(--b-hit);display:grid;place-items:center;padding:0;color:var(--b-blue);background:transparent}
-#controls .b-speed button svg{width:16px}
-#controls .b-speed button:disabled{color:#9baac0}
-#controls .b-speed button:hover:not(:disabled){background:var(--b-ice)}
-#controls .b-speed output{text-align:center;width:42px;font-size:13px;font-weight:620;font-variant-numeric:tabular-nums}
+
 .b-rule{margin:7px 0;border-top:1px solid #e9eef5}
-.b-explain{margin:3px 0 1px;font-size:12px;color:var(--b-gray);line-height:1.4}
-#controls .b-networks{font-size:12.5px}
+
 #controls :is(button:disabled,.share-unavailable){opacity:.58}
 #controls #saveSection{flex:none;padding:10px 12px;background:white;border-top:1px solid var(--b-line)}
 #controls #saveSection>.save-actions button{height:42px;padding:0 7px;font-size:13px}
@@ -98,15 +88,11 @@ body #controls [hidden]{display:none}
  body.sidebar-open #selectionSheet{width:min(400px,calc(100vw - var(--drawer) - 52px))}
  body.sidebar-open .time-clock-revenue-hud{left:calc((100vw - var(--drawer) - 20px)/2)}
  body.objects-panel-open .time-clock-revenue-hud{left:calc((100vw - var(--objects-panel-width) - 10px)/2)}
- body.objects-panel-open.sidebar-open{--editor-right:calc(var(--objects-panel-width) + var(--drawer) + 10px)}
- body.objects-panel-open.sidebar-open .map-action-toolbar{right:calc(var(--visual-viewport-right) + var(--editor-right) + 10px)}
- body.objects-panel-open.sidebar-open .elevation-dock{right:calc(var(--editor-right) + 12px)}
- body.objects-panel-open.sidebar-open .time-clock-revenue-hud{left:calc((100vw - var(--editor-right) - 10px)/2)}
 }
 @media(max-width:768px){
  :root{--b-hit:44px}
  #controls{top:var(--visual-viewport-top);max-height:var(--visual-viewport-height);height:var(--visual-viewport-height);width:var(--visual-viewport-width);border:0;border-radius:0}
- #controls .b-sound,#controls #toggleControls{--b-hit:48px}
+ #controls .b-head-btn,#controls #toggleControls{--b-hit:48px}
  #controls .nav-row{padding:calc(10px + env(safe-area-inset-top)) 9px 1px 12px;gap:5px}
  #controls .language-switch button{width:44px;height:44px}
  #controls .sidebar-action-row{padding-bottom:3px}
@@ -117,7 +103,6 @@ body #controls [hidden]{display:none}
  #controls .compact-toggle-input{inset:-11.5px -4px;width:44px}
  #controls .b-inside{padding:5px 0 10px}
  #controls .b-group summary{min-height:62px}
- #controls .b-speed>div{margin-right:-3px}
 }
 @media(max-width:365px){
  #controls .nav-row{gap:3px;padding-left:9px}
@@ -134,7 +119,7 @@ body #controls [hidden]{display:none}
 #controls .sidebar-tab-content:empty{display:none}
 #controls .b-group summary:focus-visible{border-radius:8px}
 #controls .b-project .line-item-meta{column-gap:4px}
-#controls .b-sound svg{flex:none}
+#controls .b-head-btn svg{flex:none}
 #controls button.b-sound[aria-pressed=false]{color:#6e4e53;background:#f6eeef}
 @media (max-width:768px) {
   body.sidebar-open .planner-cab-hint{visibility:hidden}
@@ -220,8 +205,6 @@ body #controls [hidden]{display:none}
 #controls .b-commands>.project-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0}
 #controls .b-commands button{display:flex;align-items:center;justify-content:center;min-height:calc(var(--b-hit) + 2px);padding:7px 5px;width:100%;margin:0;border:1px solid #d5e0ef;background:#fff;color:#294a78;font-size:12.5px;line-height:1.26;overflow-wrap:anywhere}
 #controls .b-commands button:hover:not(:disabled){background:var(--b-ice);color:var(--b-blue);border-color:#b7caf5}
-#controls .b-commands #openChainage{grid-column:1}
-#controls .b-commands #openSidebarStructures{grid-column:2}
 #controls #catchmentControls{margin:0;padding:5px 0 3px;border-radius:9px}
 @keyframes b-setting-highlight{
   0%{background:#dbeafe;box-shadow:0 0 0 3px rgba(37,99,235,.45)}
@@ -285,25 +268,16 @@ body #controls [hidden]{display:none}
 
 #controls .b-network-parcels[aria-busy=true] .sel-row .sel-value{color:var(--b-gray)}
 
-/* Leave the height controls accessible when the bill opens on a phone. */
+/* On a phone the structures list and the profile (or the map) share the screen
+   half and half: one above the other, or side by side when it is turned. */
 @media(max-width:768px) {
-  body.work-bar-open.objects-panel-open .civil-objects-panel {
-    bottom:calc(var(--elevation-dock-height) + var(--work-bar-height) + 24px + env(safe-area-inset-bottom,0px));
-  }
-  body.work-bar-open.objects-panel-open .elevation-dock.is-expanded {
-    --profile-strip-height:clamp(112px,calc(60dvh - var(--work-bar-height) - 84px - env(safe-area-inset-bottom,0px)),calc(40dvh - 40px));
-  }
+  body.objects-panel-open .elevation-dock { top:50dvh;right:0 }
+  body.objects-panel-open .elevation-dock:not(.hidden) { display:flex;flex-direction:column;border-radius:0 }
+  body.objects-panel-open .elevation-dock-canvas-shell { flex:1;min-height:0 }
+  body.objects-panel-open :is(.elevation-dock-canvas-host,.elevation-dock .sel-profile-canvas) { height:100%;min-height:0 }
+  body.objects-panel-open .elevation-dock-expand { display:none }
 }
-@media(min-width:560px) and (max-width:768px) and (max-height:520px) {
-  body.objects-panel-open { --objects-panel-width:clamp(250px,42vw,320px) }
-  body.work-bar-open.objects-panel-open .civil-objects-panel { bottom:0 }
-  body.work-bar-open.objects-panel-open :is(.elevation-dock,.work-bar) {
-    right:calc(var(--objects-panel-width) + 8px);width:auto
-  }
-  body.work-bar-open.objects-panel-open :is(.elevation-dock-title,.work-bar-btn-compact .work-bar-btn-label) { display:none }
-  body.work-bar-open.objects-panel-open .work-bar-btn-compact { flex:0 0 44px;padding:6px 0 }
-  body.work-bar-open.objects-panel-open .work-bar-btn-compact .work-bar-btn-short { display:inline;font-size:1.15rem }
-  body.work-bar-open.objects-panel-open .work-bar-hint { display:none }
-  body.work-bar-open.objects-panel-open .elevation-dock { --profile-strip-height:90px }
-  body.work-bar-open.objects-panel-open .elevation-dock.is-expanded { --profile-strip-height:clamp(88px,calc(100dvh - var(--work-bar-height) - 146px),184px) }
+@media(max-width:768px) and (orientation:landscape) {
+  body.objects-panel-open .civil-objects-panel { left:50vw;bottom:0 }
+  body.objects-panel-open .elevation-dock { top:0;right:50vw }
 }

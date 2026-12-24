@@ -91,75 +91,6 @@
         return !!key && request?.key === key && !!request.collection;
     }
 
-    function haversineM(a, b) {
-        const lat1 = Number(a?.[0]) * DEG_TO_RAD;
-        const lat2 = Number(b?.[0]) * DEG_TO_RAD;
-        const deltaLat = lat2 - lat1;
-        const deltaLng = (Number(b?.[1]) - Number(a?.[1])) * DEG_TO_RAD;
-        if (![lat1, lat2, deltaLat, deltaLng].every(Number.isFinite)) return Infinity;
-        const sinLat = Math.sin(deltaLat / 2);
-        const sinLng = Math.sin(deltaLng / 2);
-        const h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLng * sinLng;
-        return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
-    }
-
-    function finiteLatLng(point) {
-        const lat = Number(point?.[0]);
-        const lng = Number(point?.[1]);
-        return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
-    }
-
-    // Bounds for the open project plus only its directly connected reference
-    // spans. This gives the layer toggle useful one-hop context without zooming
-    // from Gračac all the way out to every prepared line in Zagreb and Split.
-    function connectedContext(collection, tracks, options) {
-        const toleranceM = Number.isFinite(Number(options?.toleranceM))
-            ? Number(options.toleranceM)
-            : 150;
-        const projectPoints = [];
-        const projectEndpoints = [];
-        for (const track of tracks || []) {
-            const points = (track?.latlngs || []).map(finiteLatLng).filter(Boolean);
-            if (!points.length) continue;
-            projectPoints.push(...points);
-            projectEndpoints.push(points[0], points[points.length - 1]);
-        }
-        if (!projectPoints.length || !projectEndpoints.length) return null;
-        const connected = [];
-        for (const feature of collection?.features || []) {
-            const coordinates = feature?.geometry?.coordinates || [];
-            if (coordinates.length < 2) continue;
-            const endpoints = [
-                finiteLatLng([coordinates[0][1], coordinates[0][0]]),
-                finiteLatLng([coordinates[coordinates.length - 1][1], coordinates[coordinates.length - 1][0]]),
-            ].filter(Boolean);
-            const touches = endpoints.some(endpoint => projectEndpoints.some(
-                projectEndpoint => haversineM(endpoint, projectEndpoint) <= toleranceM,
-            ));
-            if (touches) connected.push(feature);
-        }
-        if (!connected.length) return null;
-        const allPoints = [...projectPoints];
-        for (const feature of connected) {
-            for (const coordinate of feature.geometry.coordinates || []) {
-                const point = finiteLatLng([coordinate[1], coordinate[0]]);
-                if (point) allPoints.push(point);
-            }
-        }
-        const lats = allPoints.map(point => point[0]);
-        const lngs = allPoints.map(point => point[1]);
-        return {
-            south: Math.min(...lats),
-            west: Math.min(...lngs),
-            north: Math.max(...lats),
-            east: Math.max(...lngs),
-            connectedFeatureCount: connected.length,
-            connectedProjectIds: [...new Set(connected
-                .map(feature => Number(feature?.properties?.projectId))
-                .filter(Number.isFinite))],
-        };
-    }
-
     // A missing ordinate drops the whole span rather than defaulting to 0: an
     // absolute alignment silently pinned to sea level would be drawn buried or
     // floating, which reads as a rendering bug rather than missing data.
@@ -276,7 +207,6 @@
         bboxCacheKey,
         requestCacheKey,
         loadedRequestMatches,
-        connectedContext,
         referenceFeatures,
     };
 }(typeof self !== 'undefined' ? self : this));

@@ -5,6 +5,8 @@
     if (typeof module === 'object' && module.exports) module.exports = api;
     if (root) root.__plannerLocationContext = api;
 }(typeof window !== 'undefined' ? window : globalThis, function buildPlannerLocationContext() {
+    const MAP_VIEW_PARAMS = Object.freeze(['lat', 'lon', 'zoom']);
+
     function knownLocationId(value, registry) {
         const id = String(value || '').trim().toLowerCase();
         return registry?.isKnown?.(id) ? id : null;
@@ -20,6 +22,20 @@
         } catch (_error) {
             return null;
         }
+    }
+
+    // The exact map view a link asks for (lat, lon and zoom), or null. lat and lon
+    // without zoom only say where to start: a loaded project is then shown whole.
+    function mapViewFromUrl(search) {
+        const params = new URLSearchParams(search || '');
+        const [lat, lon, zoom] = MAP_VIEW_PARAMS.map(name => Number.parseFloat(params.get(name)));
+        return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && zoom >= 0 ? { lat, lon, zoom } : null;
+    }
+
+    function setMapView(url, { lat, lon, zoom }) {
+        url.searchParams.set('lat', lat.toFixed(6));
+        url.searchParams.set('lon', lon.toFixed(6));
+        url.searchParams.set('zoom', String(Number(zoom.toFixed(2))));
     }
 
     function initialLocationId(search, registry, fallback = null) {
@@ -74,11 +90,14 @@
     }
 
     return {
+        MAP_VIEW_PARAMS,
         geometryLocationId,
         initialLocationId,
         locationCenter,
         locationFromCoordinates,
+        mapViewFromUrl,
         projectLocationId,
+        setMapView,
         withoutLegacyLocation,
     };
 }));

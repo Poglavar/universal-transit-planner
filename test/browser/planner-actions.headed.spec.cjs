@@ -941,7 +941,7 @@ test.describe('popups and removal', () => {
       await page.keyboard.press('Escape');
       await expect(popup).toBeHidden();
     }
-    await page.locator('#tabDesign').click();
+    await page.locator('#tabDraw').click();
     // The strip's ⚙ settings and 📋 list of structures, for a selected route.
     await drawRoute(page);
     await clickRoute(page, 0, 0.3);

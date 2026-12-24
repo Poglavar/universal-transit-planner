@@ -9,6 +9,10 @@ const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/>
 </svg>`;
+const rowIcon = path => TRASH_ICON.replace(/<path d="[^"]*"/, `<path d="${path}"`);
+const STRUCTURES_ICON = rowIcon('M2 6h20v3H2ZM4 9v10M12 9v10M20 9v10M4 15a4 4 0 0 1 8 0a4 4 0 0 1 8 0'); // a viaduct
+const SECTION_ICON = rowIcon('M2 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M16 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M8 12h8'); // two stations and the track between
+const CHAINAGE_ICON = rowIcon('M2 8h20v8H2ZM6 8v4M10 8v3M14 8v4M18 8v3'); // a ruler
 document.getElementById('simSpeedDown').setAttribute('aria-label', ui('Slow down simulation', 'Uspori simulaciju'));
 document.getElementById('simSpeedUp').setAttribute('aria-label', ui('Speed up simulation', 'Ubrzaj simulaciju'));
 const DEFAULT_MAP_CENTER = Array.isArray(CITY_CONFIG.center) ? CITY_CONFIG.center : [0, 0];
@@ -43,6 +47,9 @@ function ensureBasemapLayer() {
         attribution: basemap.attribution
             || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         crossOrigin: true,
+        // Leaflet stops at 18 by default, while the overlays let the map go to 19:
+        // without this the streets vanish on the last zoom step under an overlay.
+        maxZoom: 19,
     }).addTo(map);
     return basemapLayer;
 }
@@ -71,6 +78,8 @@ trackLevelPane.style.pointerEvents = 'none';
 // default overlay pane (400) so the user's own tracks always draw over it, and
 // click-through so it can never swallow a drawing click.
 const REFERENCE_RAIL_PANE = 'reference-rail-pane';
+const UGT_PLAN_PANE = 'ugt-plan-pane';
+map.createPane(UGT_PLAN_PANE).style.zIndex = '385';
 const referenceRailPane = map.createPane(REFERENCE_RAIL_PANE);
 referenceRailPane.style.zIndex = '395';
 referenceRailPane.style.pointerEvents = 'none';
@@ -90,302 +99,6 @@ const apiEndpoint = path => API_BASE_URL ? `${API_BASE_URL}${path}` : null;
 const CATCHMENT_STATS_URL = apiEndpoint('/buildings/catchment-stats');
 const STATION_CATCHMENT_URL = apiEndpoint('/transit/station-catchment');
 const PARCEL_VALUATION_URL = apiEndpoint('/parcels/ownership-valuation');
-
-// ─── City Finance & Fund Mode ──────────────────────────────────────────────
-const CITY_FINANCE_STORAGE_KEY = 'utp-city-finance-v1';
-let financeParcelOverlaysLayer = null;
-let fundSelectedParcelLayer = null;
-let lastFinancePersistAt = 0;
-
-function loadSavedCityFinanceState() {
-    try {
-        const raw = localStorage.getItem(CITY_FINANCE_STORAGE_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        // Simulation always starts OFF on fresh page load until started explicitly.
-        return parsed && typeof parsed === 'object' ? { ...parsed, simulationActive: false } : null;
-    } catch {
-        return null;
-    }
-}
-
-function persistCityFinanceState(ctrl, { force = false } = {}) {
-    const now = Date.now();
-    if (!force && now - lastFinancePersistAt < 5000) return;
-    lastFinancePersistAt = now;
-    try {
-        localStorage.setItem(CITY_FINANCE_STORAGE_KEY, JSON.stringify(ctrl.serialize()));
-    } catch {
-        // Session state still works if storage is unavailable.
-    }
-}
-
-function getNetworkAnnualOperatingCostEur() {
-    if (!window.__cityFinance?.computeAnnualOperatingCostEur) return 0;
-    return window.__cityFinance.computeAnnualOperatingCostEur({
-        tracks: project.tracks,
-        stations: project.stations,
-        lines: project.lines,
-    });
-}
-window.getNetworkAnnualOperatingCostEur = getNetworkAnnualOperatingCostEur;
-
-// A year of fares at today's network, for the budget calendar: the riders the
-// demand model sends out in a day, as far as the line's trains can carry them.
-const SERVICE_HOURS_PER_DAY = 18;
-// Over a whole day, both ways, trains run far from full.
-const AVERAGE_TRAIN_LOAD = 0.25;
-function getNetworkAnnualFareEur() {
-    if (typeof PassengerDemand === 'undefined') return 0;
-    const counted = new Set();
-    let ridersPerDay = 0;
-    for (const line of project.lines) {
-        const trains = (line.trains || []).length;
-        const stops = (line.stationIds || []).map(id => _stationById.get(id))
-            .filter(station => station && station.stationType !== 'depot');
-        if (!trains || stops.length < 2) continue;
-        const gauge = normalizeGauge(line.gauge);
-        const oneWayHours = getLineLengthKm(line) / LINE_SPEED_KMH[gauge]
-            + stops.length * getLineStopDwellSeconds(line) / 3600;
-        if (!(oneWayHours > 0)) continue;
-        const places = trains * TRAIN_CAPACITY[gauge] * AVERAGE_TRAIN_LOAD * SERVICE_HOURS_PER_DAY / oneWayHours;
-        const riders = stops.filter(station => !counted.has(station))
-            .reduce((sum, station) => sum + PassengerDemand.dailyDepartures(station), 0);
-        stops.forEach(station => counted.add(station));
-        ridersPerDay += Math.min(riders, places);
-    }
-    return Math.round(ridersPerDay * 365 * FARE_EUR);
-}
-window.getNetworkAnnualFareEur = getNetworkAnnualFareEur;
-
-window.cityFinance = window.__cityFinance
-    ? window.__cityFinance.createController(loadSavedCityFinanceState(), {
-        onChange: (_state, reason) => {
-            if (window.cityFinance) persistCityFinanceState(window.cityFinance, { force: reason !== 'tick' });
-            window.refreshFundPanel?.();
-        },
-    })
-    : null;
-
-function syncFinanceParcelOverlays() {
-    if (financeParcelOverlaysLayer) {
-        map.removeLayer(financeParcelOverlaysLayer);
-        financeParcelOverlaysLayer = null;
-    }
-    const st = window.cityFinance?.getState();
-    if (!st) return;
-    const layers = [];
-    for (const sale of st.soldParcels || []) {
-        if (!sale.geometry) continue;
-        layers.push(L.geoJSON(sale.geometry, {
-            style: {
-                color: '#e11d48',
-                weight: 2.5,
-                fillColor: '#fb7185',
-                fillOpacity: 0.68,
-            },
-            interactive: false,
-        }));
-    }
-    for (const ex of st.expropriations || []) {
-        if (!ex.geometry) continue;
-        const done = ex.status === 'completed';
-        layers.push(L.geoJSON(ex.geometry, {
-            style: {
-                color: done ? '#16a34a' : '#d97706',
-                weight: 2.5,
-                dashArray: done ? null : '6, 4',
-                fillColor: done ? '#22c55e' : '#f59e0b',
-                fillOpacity: done ? 0.55 : 0.45,
-            },
-            interactive: false,
-        }));
-    }
-    if (layers.length > 0) {
-        financeParcelOverlaysLayer = L.layerGroup(layers).addTo(map);
-    }
-}
-window.syncFinanceParcelOverlays = syncFinanceParcelOverlays;
-syncFinanceParcelOverlays();
-
-function clearFundParcelSelection() {
-    if (fundSelectedParcelLayer) {
-        map.removeLayer(fundSelectedParcelLayer);
-        fundSelectedParcelLayer = null;
-    }
-    if (selectedObject?.type === 'parcelValuation') {
-        deselectObject();
-    }
-}
-window.clearFundParcelSelection = clearFundParcelSelection;
-
-function highlightFundParcelGeometry(parcel) {
-    if (fundSelectedParcelLayer) {
-        map.removeLayer(fundSelectedParcelLayer);
-        fundSelectedParcelLayer = null;
-    }
-    if (!parcel?.geometry) return;
-    const sold = window.cityFinance?.isParcelSold(parcel.parcel_id);
-    const exprop = window.cityFinance?.getParcelExpropriation(parcel.parcel_id);
-    const color = sold
-        ? '#e11d48'
-        : exprop?.status === 'completed'
-            ? '#16a34a'
-            : exprop
-                ? '#d97706'
-                : parcel.is_sellable
-                    ? '#16a34a'
-                    : parcel.is_public
-                        ? '#475569'
-                        : '#d97706';
-    const fillColor = sold ? '#fb7185' : color;
-    const fillOpacity = sold ? 0.72 : 0.38;
-    fundSelectedParcelLayer = L.geoJSON(parcel.geometry, {
-        style: {
-            color,
-            weight: 3.5,
-            fillColor,
-            fillOpacity,
-        },
-        interactive: false,
-    }).addTo(map);
-}
-
-const buildLedger = window.__cityFinance?.createBuildLedger() ?? null;
-
-// The trains of a line, bought and sold as one priced object.
-const lineFleets = new WeakMap();
-const trainPriceEur = line => window.__cityFinance?.VEHICLE_PRICE_EUR[normalizeGauge(line.gauge)] ?? 0;
-function lineFleet(line) {
-    if (!lineFleets.has(line)) {
-        lineFleets.set(line, { get cost() { return (line.trains || []).length * trainPriceEur(line); } });
-    }
-    return lineFleets.get(line);
-}
-
-function getBudgetObjects() {
-    return [...project.tracks, ...project.stations, ...project.transferLinks, ...project.lines.map(lineFleet)];
-}
-
-// Brings the budget in line with what stands on the map. Runs with every project
-// summary, so building, undo, removal and a dearer alignment all count the same.
-let pendingBudgetCheck = null;
-let paidRouteEdit = null; // the newest editing step the budget has accepted
-function settleBuildBudget() {
-    if (!buildLedger || !window.cityFinance) return;
-    const before = window.cityFinance.getState();
-    const spentEur = window.cityFinance.setBuildSpend(
-        buildLedger.settle(getBudgetObjects(), { charge: before.budgetConstrained }),
-    );
-    if (pendingBudgetCheck) {
-        pendingBudgetCheck.spentEur += spentEur;
-        return;
-    }
-    // An edit records its undo step before or after it is priced, but always in
-    // one go, so the check waits until the edit is complete.
-    pendingBudgetCheck = { cashEur: before.cashEur, spentEur };
-    queueMicrotask(checkBuildBudget);
-}
-
-// An edit the budget cannot pay for is taken back. What gets dearer later, when
-// the terrain under a route arrives, has already been built and is owed.
-function checkBuildBudget() {
-    const { cashEur: cashBeforeEur, spentEur } = pendingBudgetCheck;
-    pendingBudgetCheck = null;
-    const { cashEur } = window.cityFinance.getState();
-    const unpaid = spentEur > 0 && cashEur < -1;
-    const edit = routeEditUndoHistory.peek();
-    const openFund = { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') };
-    if (unpaid && edit && edit !== paidRouteEdit && undoLastRouteEdit(edit, { quiet: true })) {
-        setStatusMessage(ui(
-            `Not enough budget: the change costs ${formatCost(spentEur)}, available ${formatCost(Math.max(0, cashBeforeEur))}. It was undone.`,
-            `Nedovoljno sredstava: izmjena stoji ${formatCost(spentEur)}, raspoloživo ${formatCost(Math.max(0, cashBeforeEur))}. Izmjena je poništena.`,
-        ), true, openFund);
-        return;
-    }
-    paidRouteEdit = edit;
-    if (unpaid && cashBeforeEur >= 0) {
-        setStatusMessage(ui(
-            'The budget is overdrawn. Nothing new can be built until it is positive again.',
-            'Proračun je u minusu. Nova gradnja nije moguća dok ponovno ne bude u plusu.',
-        ), true, openFund);
-    }
-}
-
-// The price of these objects changed without anything being built: other unit
-// prices, or a project whose terrain arrived after it was opened.
-function keepPaidBuildCosts(objects) {
-    if (buildLedger) for (const object of objects) buildLedger.setPaid(object);
-}
-
-// Starts the budget again. What stands on the map stays, already paid for, so the
-// new budget is neither charged for it nor refunded when it is removed.
-async function resetBuildBudget() {
-    if (!window.cityFinance) return;
-    const confirmed = await askConfirm(ui(
-        'The balance returns to €20M in year 1. Loans, land sales, expropriations and all earnings are erased. Everything built stays on the map.',
-        'Stanje se vraća na 20 mil. EUR u 1. godini. Brišu se krediti, prodaje zemljišta, izvlaštenja i sva zarada. Sve izgrađeno ostaje na karti.',
-    ), {
-        title: ui('Reset the budget?', 'Resetirati proračun?'),
-        confirmLabel: ui('Reset', 'Resetiraj'),
-        cancelLabel: ui('Cancel', 'Odustani'),
-    });
-    if (!confirmed) return;
-    for (const object of getBudgetObjects()) buildLedger.setPaid(object, 0);
-    window.cityFinance.reset();
-    markProjectDirty();
-    syncFinanceParcelOverlays();
-    setStatusMessage(ui('The build budget starts again at €20M.', 'Proračun ponovno počinje s 20 mil. EUR.'));
-}
-window.resetBuildBudget = resetBuildBudget;
-
-function buyTrain(line, offset) {
-    if (!canAffordBuild(trainPriceEur(line)) || !addTrainToLine(line, offset)) return false;
-    settleBuildBudget();
-    // The author's own change of the fleet is a change of the proposal: Save must open.
-    markProjectDirty();
-    if (window.cityFinance?.getState().budgetConstrained) {
-        setStatusMessage(ui(`Train bought for ${formatCost(trainPriceEur(line))}.`, `Vlak kupljen za ${formatCost(trainPriceEur(line))}.`));
-    }
-    return true;
-}
-
-// Years of budget that passed since the project was opened or saved are unsaved
-// work, though nothing on the map changed. A few seconds of simulation are not.
-const UNSAVED_BUDGET_DAYS = 30;
-let savedBudgetDay = window.cityFinance?.getState().simDaysElapsed ?? 0;
-function hasUnsavedWork() {
-    if (projectDirty) return true;
-    const state = window.cityFinance?.getState();
-    return Boolean(state && !state.infiniteMoney && project.tracks.length > 0 && projectLifecyclePolicy().canEdit
-        && state.simDaysElapsed - savedBudgetDay >= UNSAVED_BUDGET_DAYS);
-}
-
-function canAffordBuild(costEur) {
-    if (!window.cityFinance) return true;
-    const res = window.cityFinance.canAfford(costEur);
-    if (res.ok) return true;
-    setStatusMessage(
-        ui(
-            `Not enough budget (needs ${formatCost(res.requiredEur)}, available ${formatCost(res.availableEur)}). Sell city land or borrow in the Fund tab.`,
-            `Nedovoljno sredstava u proračunu (treba ${formatCost(res.requiredEur)}, raspoloživo ${formatCost(res.availableEur)}). Otvorite Financije.`,
-        ),
-        true,
-        { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') },
-    );
-    return false;
-}
-
-function estimateDraftTrackCost(gauge, latlngs, trackLevel) {
-    if (!Array.isArray(latlngs) || latlngs.length < 2) return 0;
-    const temp = {
-        gauge: normalizeGauge(gauge),
-        latlngs,
-        levels: latlngs.map(() => trackLevel),
-        trackCount: 2,
-    };
-    return Math.max(0, Number(computeTrackConstructionCost(temp)) || 0);
-}
 
 async function inspectParcelValuationAt(latlng) {
     if (!PARCEL_VALUATION_URL) {
@@ -432,7 +145,9 @@ const TERRAIN_MAP_API = window.TerrainMapLayer;
 // ({name, stopType, osmType, osmId, lat, lng}) from public.rail_station, so
 // both the station-name lookup and the chainage dialog read one source.
 const RAIL_STATIONS_URL = apiEndpoint('/transit/rail-stations');
-const TRAM_STOPS_URL = CITY_CONFIG.staticData?.tramStops || null;
+const TRAM_STOPS_URL = apiEndpoint('/transit/tram-stops');
+// Today's railways across the city.
+const RAIL_TRACKS_URL = apiEndpoint(`/transit/rail-tracks?bbox=${['west', 'south', 'east', 'north'].map(side => CITY_CONFIG.bounds?.[side])}`);
 const TEST_CONFIG = window.__TRANSIT_TEST_CONFIG ?? window.__TRANSIT_TEST_CONFIG__ ?? {};
 // transit-pricing.js is loaded unconditionally before this file (see
 // transit.html) and is the single source of the cost model — the duplicate
@@ -574,9 +289,6 @@ const TRAIN_CAPACITY = {
     g1435: 400,
 };
 let nextTrainId = 1;
-
-// Fare in EUR per boarding passenger
-const FARE_EUR = 1;
 
 // Lazy-initialised AudioContext for arrival beeps — only after user gesture
 let _audioCtx = null;
@@ -963,12 +675,6 @@ let densityAreaBoxes = []; // the extent of each area, as map bounds
 let densityAreasPromise = null;
 let densityAreasFailed = false;
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
-const toggleRailStationsBtn = document.getElementById('toggleRailStations');
-const toggleRailStationsText = document.getElementById('toggleRailStationsText');
-const toggleReferenceRailProjectsBtn = document.getElementById('toggleReferenceRailProjects');
-const toggleReferenceRailProjectsText = document.getElementById('toggleReferenceRailProjectsText');
-const toggleTramStopsBtn = document.getElementById('toggleTramStops');
-const toggleTramStopsText = document.getElementById('toggleTramStopsText');
 const toggleTerrainMapInput = document.getElementById('toggleTerrainMap');
 const toggleTerrainMapText = document.getElementById('toggleTerrainMapText');
 const terrainMapLegend = document.getElementById('terrainMapLegend');
@@ -989,7 +695,6 @@ const toastContainer = document.getElementById('toastContainer');
 const gameLogModal = document.getElementById('gameLogModal');
 const gameLogContent = document.getElementById('gameLogContent');
 const openGameLogBtn = document.getElementById('openGameLog');
-const openChainageBtn = document.getElementById('openChainage');
 const openReliefViewerBtn = document.getElementById('openReliefViewer');
 const closeGameLogBtn = document.getElementById('closeGameLog');
 const clearGameLogBtn = document.getElementById('clearGameLog');
@@ -1138,6 +843,7 @@ function setStation3DMapSuspended(active) {
     if (next) {
         stopDemandClock();
         clearTransitToasts();
+        ensureTrainAnimationLoop();
         return;
     }
     ensureBasemapLayer();
@@ -1189,6 +895,7 @@ function syncViewportChrome() {
     // the scale and the legend ride above it instead of under it.
     const dockElement = document.getElementById('elevationDock');
     const dockVisible = dockElement && !dockElement.classList.contains('hidden');
+    document.getElementById('showStructuresProfile').hidden = Boolean(dockVisible);
     const dockHeight = dockVisible ? dockElement.getBoundingClientRect().height : 0;
     rootStyle.setProperty('--elevation-dock-height', `${Math.round(dockHeight)}px`);
 }
@@ -1216,8 +923,9 @@ function syncSidebarDom() {
 }
 
 function setSidebarOpen(open) {
-    // The phone menu fills the viewport. Leave the editor open beneath it.
-    if (open && mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
+    // The side panel and the structures list share the right side: one at a time.
+    structuresHidSidebar = false;
+    if (open && isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
     sidebarOpen = open;
     // On mobile, opening the sidebar dismisses ordinary object details so the
     // two stacked panels do not fight for space. The exclusive edit mode keeps
@@ -1866,7 +1574,7 @@ function invalidateTrackHashMemo(track = null) {
 function setTrackVerticalProfile(track, profile) {
     track.verticalProfile = profile;
     invalidateTrackHashMemo(track);
-    refreshChainageButton();
+    refreshChainageButtons();
 }
 
 function currentTrackGeomHash(track) {
@@ -3010,11 +2718,8 @@ async function resetTrackProfileLocks(track) {
 // here; the drawing stays pure in profile-strip.js / profile-render.js.
 let elevationDockStrip = null;      // handle from __profileStrip.attach
 let elevationDockEditable = false;  // whether the strip accepts height edits now
-// The work bar's "Visine" switch: whether editing shows the height strip.
-let editProfileVisible = true;
+let profileClosedFor = null;        // the selection whose strip was closed with its ×
 
-// The route whose heights the dock shows: while editing, the route being
-// worked on (unless "Visine" is off); otherwise the selected route.
 // After a route's data changes: its panel if it is the selected object (the
 // panel refreshes the strip too), else the strip if it shows that route, as it
 // does for the route being edited, which is not a selection.
@@ -3033,19 +2738,34 @@ function refreshTrackViews(track) {
     }
 }
 
+// The route whose heights the dock shows: while editing, the route being
+// worked on; otherwise the selected route, until its strip is closed, or the
+// one the structures list was opened for.
 function elevationDockTargetTrack() {
     if (currentMode === 'edit') {
         const focused = typeof routeEditFocusTrack !== 'undefined' ? routeEditFocusTrack : null;
-        return editProfileVisible && focused && project.tracks.includes(focused) ? focused : null;
+        return focused && project.tracks.includes(focused) ? focused : null;
     }
-    return selectedObject?.type === 'track' ? selectedObject.ref : null;
+    if (selectedObject?.type === 'track') return selectedObject !== profileClosedFor ? selectedObject.ref : null;
+    return !structuresProfile?.hidden && project.tracks.includes(structuresProfile?.track) ? structuresProfile.track : null;
+}
+
+// × on the strip. Selecting the route again, or working on it, brings it back.
+function closeElevationDock() {
+    if (structuresProfile) structuresProfile = { track: structuresProfile.track, before: null, hidden: true };
+    if (currentMode === 'edit') {
+        routeEditFocusTrack = null;
+        refreshRouteEditMidpointHandles();
+        refreshWorkBar();
+    }
+    profileClosedFor = selectedObject;
+    updateElevationDock();
 }
 
 // "Uredi visine" on a selected route's strip: edit that route with its
 // heights showing.
 function startHeightEditing(track) {
     if (!track || !project.tracks.includes(track)) return;
-    editProfileVisible = true;
     setElevationDockExpanded(true);
     enterEditMode({ focusTrack: track });
 }
@@ -3518,19 +3238,16 @@ function roadCrossingRadius(highway) {
 
 let referenceRailCrossingFeaturesPromise = null;
 
-// The bbox `/roads` endpoint is genuinely road-only. A city pack may declare
-// static reference tracks; reuse those same sources for profile crossings.
+// The bbox `/roads` endpoint is genuinely road-only: tracks come from the same places as today's trams and trains.
 function loadReferenceRailCrossingFeatures() {
     if (referenceRailCrossingFeaturesPromise) return referenceRailCrossingFeaturesPromise;
-    const tramUrl = CITY_CONFIG.staticData?.tramTracks
-        || (CAPABILITIES.referenceTransit ? `${API_BASE_URL}/transit/tram-tracks` : null);
     const sources = [
-        { url: CITY_CONFIG.staticData?.railTracks, railway: 'rail' },
-        { url: tramUrl, railway: 'tram' },
+        { url: CAPABILITIES.referenceRail && RAIL_TRACKS_URL, railway: 'rail' },
+        { url: CAPABILITIES.referenceTransit && REFERENCE_TRAM_GEOMETRY_URL, railway: 'tram' },
     ].filter(source => source.url);
     referenceRailCrossingFeaturesPromise = Promise.all(sources.map(async (source) => {
         try {
-            const response = await fetch(source.url, { cache: 'no-store' });
+            const response = await fetch(source.url);
             if (!response.ok) throw new Error(`${source.url} ${response.status}`);
             const collection = await response.json();
             return (collection.features || []).map((feature) => ({
@@ -3550,7 +3267,7 @@ function loadReferenceRailCrossingFeatures() {
     return referenceRailCrossingFeaturesPromise;
 }
 
-// The roads and railways around a track and what they ask of its heights
+// The roads, railways and water around a track and what they ask of its heights
 // (clearance-requirements.js): the strip's crossing dots, the crossings the
 // grade solver must pass over or under, and the bridges/tunnels the track runs
 // along. Fetched before a solve and cached per geometry. Roads are asked for in
@@ -3562,18 +3279,45 @@ const CLEARANCE_EVIDENCE_PIECE_M = 2000;
 const CLEARANCE_EVIDENCE_MARGIN_DEG = 0.0005;   // ~50 m around each piece
 const CLEARANCE_EVIDENCE_TIMEOUT_MS = 12_000;
 
+function clearanceEvidenceBbox(points) {
+    let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
+    for (const [lat, lng] of points) {
+        minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
+        minLng = Math.min(minLng, lng); maxLng = Math.max(maxLng, lng);
+    }
+    const m = CLEARANCE_EVIDENCE_MARGIN_DEG;
+    return `${minLng - m},${minLat - m},${maxLng + m},${maxLat + m}`;
+}
+
+// The rivers and lakes around the track. A service without water data answers 404: that is no water, not a failure.
+const WATER_EVIDENCE_PIECE_M = 5000;
+async function fetchWaterAlongTrack(track) {
+    const pieces = window.__clearanceRequirements.roadQueryPieces(track.latlngs, trackVertexChainages(track), WATER_EVIDENCE_PIECE_M);
+    const byId = new Map();
+    let complete = true;
+    for (const points of pieces) {
+        try {
+            const resp = await fetch(`${API_BASE_URL}/water?bbox=${encodeURIComponent(clearanceEvidenceBbox(points))}`,
+                { signal: AbortSignal.timeout(CLEARANCE_EVIDENCE_TIMEOUT_MS) });
+            if (resp.status === 404) break;
+            if (!resp.ok) throw new Error(`water ${resp.status}`);
+            const { features, metadata } = await resp.json();
+            for (const feature of features) byId.set(feature.properties?.id ?? byId.size, feature);
+            if (metadata?.truncated) complete = false;
+        } catch (err) {
+            console.warn('[water] clearance evidence piece failed:', err?.message || err);
+            complete = false;
+        }
+    }
+    return { waters: [...byId.values()], complete };
+}
+
 async function fetchRoadsAlongTrack(track) {
     const pieces = window.__clearanceRequirements.roadQueryPieces(
         track.latlngs, trackVertexChainages(track), CLEARANCE_EVIDENCE_PIECE_M,
     );
     async function readPiece(points) {
-        let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
-        for (const [lat, lng] of points) {
-            minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
-            minLng = Math.min(minLng, lng); maxLng = Math.max(maxLng, lng);
-        }
-        const m = CLEARANCE_EVIDENCE_MARGIN_DEG;
-        const bbox = `${minLng - m},${minLat - m},${maxLng + m},${maxLat + m}`;
+        const bbox = clearanceEvidenceBbox(points);
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), CLEARANCE_EVIDENCE_TIMEOUT_MS);
         try {
@@ -3631,8 +3375,9 @@ function ensureTrackClearanceEvidence(track) {
     if (trackClearanceEvidence(track)?.complete) return Promise.resolve(track._clearanceEvidence);
     if (track._clearanceEvidenceLoad?.geomHash === geomHash) return track._clearanceEvidenceLoad.promise;
     const promise = (async () => {
-        const [roadAnswer, railAnswer] = await Promise.all([
+        const [roadAnswer, waterAnswer, railAnswer] = await Promise.all([
             fetchRoadsAlongTrack(track),
+            fetchWaterAlongTrack(track),
             loadReferenceRailCrossingFeatures(),
         ]);
         if (currentTrackGeomHash(track) !== geomHash) return null;
@@ -3640,6 +3385,7 @@ function ensureTrackClearanceEvidence(track) {
             chainagesM: trackVertexChainages(track),
             roads: roadAnswer.roads,
             rails: railAnswer.features,
+            waters: waterAnswer.waters,
         });
         // The strip's dots: sized by class, one per physical rail crossing.
         const dots = found.crossings.map((crossing) => ({
@@ -3655,7 +3401,7 @@ function ensureTrackClearanceEvidence(track) {
         }));
         const evidence = {
             geomHash,
-            complete: roadAnswer.complete && railAnswer.complete,
+            complete: roadAnswer.complete && waterAnswer.complete && railAnswer.complete,
             crossings: window.__roadCrossing.clusterRailCrossings(dots),
             requirements: found.requirements,
             structureConstraints: found.structureConstraints,
@@ -3805,12 +3551,15 @@ function updateElevationDock() {
     // it is recomputed after the strip has appeared or gone.
     queueMicrotask(syncViewportChrome);
     const track = elevationDockTargetTrack();
-    if (track && isCivilObjectsPanelOpen()) syncCivilObjectsLink();
+    if (track && isCivilObjectsPanelOpen()) {
+        syncCivilObjectsLink();
+        if (trackList === 'chainage' && renderedChainage?.track !== track) renderCivilObjectsPanel();
+    }
     const editable = currentMode === 'edit' || (isEditingUnlocked() && Boolean(track));
     dock.classList.toggle('is-editable', editable);
     const editHeightsBtn = dock.querySelector('.elevation-dock-edit');
     if (editHeightsBtn) {
-        editHeightsBtn.hidden = editable || !track || !isEditingUnlocked();
+        editHeightsBtn.hidden = editable || !track || !projectLifecyclePolicy().canEdit;
         editHeightsBtn.onclick = () => startHeightEditing(track);
     }
     const fresh = track && trackHasFreshAslProfile(track) && track.verticalProfile;
@@ -4188,9 +3937,22 @@ function toggleCivilObjectsSort(key) {
     renderCivilObjectsPanel();
 }
 
+// The panel holds one of two lists about the tracks: their structures, or the
+// chainage of one of them. Everything around the list is the same for both.
+let trackList = 'structures';
+
 function renderCivilObjectsPanel() {
     const content = document.getElementById('civilObjectsContent');
     if (!content || !window.__civilObjectsView) return;
+    const chainage = trackList === 'chainage';
+    document.getElementById('civilObjectsTitle').textContent = chainage
+        ? ui('Chainage', 'Stacionaža') : ui('Structures on the network', 'Objekti na mreži');
+    document.getElementById('civilObjectsHint').textContent = chainage
+        ? ui('Click a row to see that section on the map.', 'Kliknite redak da dionicu vidite na karti.')
+        : ui('Click a column heading to sort, or a row to locate the structure on the map.',
+            'Kliknite zaglavlje stupca za sortiranje, a redak da ga pokažete na karti.');
+    if (chainage) return void renderChainage(content);
+    renderedChainage = null;
     const overrides = currentObjectCostOverrides();
     const detailed = collectProjectCivilObjects();
     const entries = civilObjectsEntries(detailed);
@@ -4273,10 +4035,14 @@ function fitCivilObjectBounds(bounds, animate) {
     const size = map.getSize();
     const dock = document.getElementById('elevationDock');
     const side = sidebarOpen ? controlsDiv : document.getElementById('civilObjectsPanel');
-    const right = mobileSidebarMedia.matches ? 0 : size.x - side.getBoundingClientRect().left;
-    const bottom = dock.classList.contains('hidden') ? 0 : size.y - dock.getBoundingClientRect().top;
+    const { left, width, bottom: sideBottom } = side.getBoundingClientRect();
+    // On a phone the list lies across the top half, and the heights cover the
+    // half where the map shows once they are closed.
+    const across = width > size.x * 0.9;
+    const right = across ? 0 : size.x - left;
+    const bottom = across || dock.classList.contains('hidden') ? 0 : size.y - dock.getBoundingClientRect().top;
     map.fitBounds(bounds, {
-        paddingTopLeft: [32, 54],
+        paddingTopLeft: [32, across ? sideBottom + 40 : 54],
         paddingBottomRight: [Math.min(size.x - 100, right + 32), Math.min(size.y - 100, bottom + 32)],
         maxZoom: 16,
         animate,
@@ -4289,10 +4055,18 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
     const rendered = civilObjectsRendered[entryIndex];
     const object = rendered?.entry?.objects?.[objectIndex];
     if (!rendered?.track || !object) return;
-    const latlngs = civilObjectLatLngs(rendered.track, object);
+    showStretchOnMap(rendered.track, object);
+}
+
+// `stretch`: { dM0, dM1 } along the track.
+function showStretchOnMap(track, stretch) {
+    const latlngs = civilObjectLatLngs(track, stretch);
     if (latlngs.length < 2) return;
 
     clearCivilObjectLocate();
+    // A phone has room for the list and one more: the map, to see this on.
+    if (mobileSidebarMedia.matches && elevationDockTargetTrack()) closeElevationDock();
+    if (structuresProfile?.hidden) structuresProfile.track = track;
     const bounds = L.latLngBounds(latlngs.map(point => L.latLng(point[0], point[1])));
     fitCivilObjectBounds(bounds, true);
     civilObjectLocateLayer = L.polyline(latlngs, {
@@ -4312,43 +4086,75 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
     }
 }
 
-// The sidebar shortcut and shared links open the same view. Keep the active
-// editing session when reopening the panel from the sidebar.
-function openStructuresWithProfile(track) {
-    hidePlannerCabHint();
-    if (currentMode === 'edit' && elevationDockTargetTrack() === track) {
-        setElevationDockExpanded(true);
+// The route whose heights the list shows, and the route that was
+// selected before it opened; `hidden` once × has closed them. Null when the
+// list brought no heights.
+let structuresProfile = null;
+let structuresHidSidebar = false;   // the list closed the open side panel
+
+function closeStructuresProfile() {
+    const shown = structuresProfile;
+    structuresProfile = null;
+    if (!shown) return;
+    if (currentMode === 'explore' && !selectedObject && project.tracks.includes(shown.before)) {
+        selectObject('track', shown.before.id, shown.before);
     } else {
-        startHeightEditing(track);
+        updateElevationDock();
     }
-    openCivilObjectsPanel();
+}
+
+// The button on a route's row and shared links open the same view: the list,
+// and that route's heights to look at. "Uredi visine" there starts editing; an
+// edit already under way goes on.
+function openListWithProfile(list, track, fit = true) {
+    hidePlannerCabHint();
+    if (currentMode === 'edit') {
+        startHeightEditing(track);
+    } else {
+        const before = structuresProfile ? structuresProfile.before
+            : selectedObject?.type === 'track' ? selectedObject.ref : null;
+        if (currentMode !== 'explore') setMode('explore');
+        deselectObject();
+        structuresProfile = { track, before };
+        setElevationDockExpanded(true);
+        updateElevationDock();
+    }
+    openCivilObjectsPanel(list);
     requestAnimationFrame(() => {
-        if (isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
+        if (fit && isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
             fitCivilObjectBounds(L.latLngBounds(track.latlngs), false);
         }
     });
 }
 
-function openSidebarStructures() {
-    if (!CAPABILITIES.terrain || !project.tracks.length) return;
-    if (hasDraftLine()) return setStatusMessage(I18N.t('finishTrackHint'));
-    openStructuresWithProfile(chainageTrack() || project.tracks[0]);
+// The list's own button for the heights, there while they are closed.
+function showStructuresProfile() {
+    openListWithProfile(trackList, structuresProfile?.track || chainageTrack() || project.tracks[0]);
 }
 
-function openCivilObjectsPanel() {
+function openTrackList(list, track = chainageTrack() || project.tracks[0]) {
+    if (!CAPABILITIES.terrain || !project.tracks.length) return;
+    if (hasDraftLine()) return setStatusMessage(I18N.t('finishTrackHint'));
+    openListWithProfile(list, track);
+}
+
+function openCivilObjectsPanel(list = 'structures') {
     const panel = document.getElementById('civilObjectsPanel');
     if (!panel) return;
     // The panel takes the right third, so everything that would end up fighting
     // it for that space steps out of the way: the sidebar collapses, the map
     // tools fold back behind their drawing button, and the selection sheet minimises
     // to its ⓘ chip. All three are the app's own existing "get small" gestures
-    // rather than a fourth kind of hiding, so one click brings any of them back
-    // with the panel still open.
+    // rather than a fourth kind of hiding, so one click brings any of them back.
+    // The sidebar takes the panel's place when it does.
+    const hidSidebar = structuresHidSidebar || (sidebarOpen && !mobileSidebarMedia.matches);
     setSidebarOpen(false);
+    structuresHidSidebar = hidSidebar;
     // Collapsing the tools also LEAVES whatever mode they armed, which would
     // discard a track being drawn — so a draft in progress keeps them open. A
     // read-only list must not throw away work to make room for itself.
     if (mapActionsOpen && currentMode === 'explore' && !trackElectrificationEditor) setMapActionsOpen(false);
+    trackList = list;
     renderCivilObjectsPanel();
     panel.classList.remove('hidden');
     document.body.classList.add('objects-panel-open');
@@ -4365,6 +4171,9 @@ function closeCivilObjectsPanel() {
     syncCivilObjectsLink();
     syncViewportChrome();
     clearCivilObjectLocate();
+    if (structuresHidSidebar && !mobileSidebarMedia.matches) setSidebarOpen(true);
+    structuresHidSidebar = false;
+    closeStructuresProfile();
 }
 
 function isCivilObjectsPanelOpen() {
@@ -5195,6 +5004,11 @@ function splitTrackAtPoint(track, lat, lng) {
     } else {
         project.tracks.push(trackA, trackB);
     }
+    // Now that the stations are on their halves: the same heights and price as before, at once.
+    for (const half of [trackA, trackB]) {
+        const carried = half._terrainProfile && projectProfileGeoAnchors(half);
+        if (carried) rederiveTrackProfileFromPvis(half, carried);
+    }
 
     // Rebuild motion profiles for any lines that have stations on the split tracks.
     // Lines are station lists — the split doesn't change them, only the underlying track geometry.
@@ -5210,7 +5024,8 @@ function splitTrackAtPoint(track, lat, lng) {
 // The heights drawn on a route survive its split. The pinned heights go to
 // the half they lie on; the whole profile goes over as geographic anchors,
 // which each half's first profile pass re-derives from, exactly as after a
-// node is moved, instead of solving the half from scratch.
+// node is moved, instead of solving the half from scratch. The ground samples
+// go over too, so that pass need not wait for the server.
 function carrySplitProfile(track, trackA, trackB, junctionPt) {
     const splitM = trackChainageAtLatLng(track, junctionPt[0], junctionPt[1]);
     if (!Number.isFinite(splitM)) return;
@@ -5228,6 +5043,12 @@ function carrySplitProfile(track, trackA, trackB, junctionPt) {
     }
     const profile = track.verticalProfile;
     if (!Array.isArray(profile?.pvis) || profile.pvis.length < 2) return;
+    const terrain = trackHasFreshTerrainProfile(track) ? track._terrainProfile : null;
+    const ground = terrain && window.__verticalProfile.splitTerrainPoints(terrain.points, terrain.stepM, splitM);
+    if (ground) {
+        trackA._terrainProfile = { ...terrain, geomHash: currentTrackGeomHash(trackA), points: ground.before };
+        trackB._terrainProfile = { ...terrain, geomHash: currentTrackGeomHash(trackB), points: ground.after };
+    }
     const halves = window.__verticalProfile.splitProfileNodes(
         profile.pvis,
         splitM,
@@ -6298,8 +6119,8 @@ function finishLineBuilding() {
         // Build combined motion profile and start trains
         buildLineMotionProfileFromStations(line);
         updateLineStationStopsFromIds(line);
-        // Without money for its first train the line waits for one.
-        if (!canAffordBuild(trainPriceEur(line))) line.savedTrainCount = 0;
+        // Without track or money for its first train the line waits for one.
+        if (line.run === false || !canAffordTrain(line)) line.savedTrainCount = 0;
         startLineTrain(line);
         setStatusMessage(`Linija ${line.number} stvorena: ${line.stationIds.length} stanica.`);
     }
@@ -6366,7 +6187,9 @@ function startExtendFromEndpoint(track, endpointIndex) {
     const startedFromExplore = currentMode === 'explore';
     setMode('drawLine');
     if (startedFromExplore) drawingStartedFromMap = true;
-    extendingTrack = { track, endpoint };
+    // From built track the drawing goes on as a new, planned one.
+    if (isBudgetGame() && isBuilt(track)) drawingStartJunctionTrackId = track.id;
+    else extendingTrack = { track, endpoint };
     drawingTrackLevel = normalizeTrackLevel(
         endpoint === 'start'
             ? track.levels?.[0]
@@ -6407,11 +6230,20 @@ function formatNumber(n) {
     return Math.round(n).toLocaleString(UI_LOCALE);
 }
 
+const formatSigned = n => `${n < 0 ? '−' : '+'}${formatNumber(Math.abs(n))}`;
+
 function formatCost(eur) {
     if (eur < 0) return `−${formatCost(-eur)}`;
     if (eur >= 1_000_000_000) return `${I18N.formatDecimal(eur / 1_000_000_000, 2)} ${ui('B', 'mlrd')} EUR`;
     if (eur >= 1_000_000) return `${I18N.formatDecimal(eur / 1_000_000, 1)} ${ui('M', 'mil.')} EUR`;
     return `${formatNumber(eur)} EUR`;
+}
+
+// Short enough for a button: 100,030 reads 100k.
+function formatCostShort(eur) {
+    const thousands = Math.round(eur / 1000);
+    if (thousands < 1) return formatCost(eur);
+    return thousands < 1000 ? `${thousands}k EUR` : formatCost(Math.max(eur, 1_000_000));
 }
 
 function formatDistanceMeters(distanceMeters) {
@@ -6664,8 +6496,8 @@ function getLineStopDwellSeconds(line) {
     return LINE_STOP_DWELL_SECONDS[normalizeGauge(line.gauge)];
 }
 
-function computeProjectCoverageStats() {
-    return window.__networkReach.calculate(project.stations, getCurrentWalkMinutes(), polygons =>
+function computeCoverageStats(stations) {
+    return window.__networkReach.calculate(stations, getCurrentWalkMinutes(), polygons =>
         fetchJson(apiEndpoint('/transit/project-catchment'), { polygons }));
 }
 
@@ -6769,8 +6601,8 @@ function normalizeSavedProjectData(rawData) {
         stations,
         transferLinks,
         location,
-        // City-finance.js checks every field when the budget is loaded.
-        finance: rawData?.finance && typeof rawData.finance === 'object' ? rawData.finance : null,
+        // game-save.js: the budget, its plans and when everything was built.
+        game: window.__gameSave.read(rawData, window.UgtPlan.cidOf),
     };
 }
 
@@ -6828,6 +6660,7 @@ function buildCanonicalProjectData() {
         })
         .filter(Boolean);
     const authoredIdentity = PROJECT_LIFECYCLE_API.authoredProjectIdentity();
+    const game = saveGame(validStations.map(({ station }) => station));
 
     return {
         // v10 adds track.verticalProfile (auto-solved vertical alignment,
@@ -6874,17 +6707,7 @@ function buildCanonicalProjectData() {
         })),
         stations,
         transferLinks,
-        ...(window.cityFinance?.hasSavedActivity?.()
-            ? { finance: {
-                ...window.cityFinance.serializeForProject(),
-                builtPaid: {
-                    tracks: project.tracks.map(track => Math.round(buildLedger.paidFor(track))),
-                    stations: validStations.map(({ station }) => Math.round(buildLedger.paidFor(station))),
-                    transferLinks: project.transferLinks.map(link => Math.round(buildLedger.paidFor(link))),
-                    trains: project.lines.map(line => Math.round(buildLedger.paidFor(lineFleet(line)))),
-                },
-            } }
-            : {}),
+        ...(game ? { game } : {}),
     };
 }
 
@@ -7326,7 +7149,7 @@ function updateLineStationStopsFromIds(line) {
         return;
     }
 
-    line.stationStops = buildLineStationStops(line).map(stop => ({
+    line.stationStops = runningLineStops(line).map(stop => ({
         stationId: stop.stationId,
         offsetMeters: stop.offsetMeters,
     }));
@@ -8394,8 +8217,6 @@ function getUndergroundStationAlignment(track, latlng) {
     const stationElevM = getStationCheckElevationM(track, stationPoint[0], stationPoint[1]);
     const measure = (point) => {
         const local = toLocal(point);
-        const alongM = local.x * axisX + local.y * axisY;
-        if (Math.abs(alongM) > UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS) return;
         alignment.envelopeLatLngs.push(point);
         alignment.driftM = Math.max(
             alignment.driftM,
@@ -8406,25 +8227,27 @@ function getUndergroundStationAlignment(track, latlng) {
         if (elevM == null) return;
         alignment.levelErrorM = Math.max(alignment.levelErrorM, Math.abs(elevM - stationElevM));
     };
-    // Skip whole segments that lie entirely off one end of the envelope, so the
-    // fixed-step sampling only runs on the two or three segments that touch it.
-    for (let index = 0; index < centreline.length - 1; index++) {
-        const fromLocal = toLocal(centreline[index]);
-        const toLocalEnd = toLocal(centreline[index + 1]);
-        const fromAlongM = fromLocal.x * axisX + fromLocal.y * axisY;
-        const toAlongM = toLocalEnd.x * axisX + toLocalEnd.y * axisY;
-        const half = UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS;
-        if ((fromAlongM > half && toAlongM > half) || (fromAlongM < -half && toAlongM < -half)) continue;
-        const segmentLengthM = distanceMetersLatLng(
-            centreline[index][0], centreline[index][1],
-            centreline[index + 1][0], centreline[index + 1][1],
-        );
-        const steps = Math.max(1, Math.ceil(segmentLengthM / UNDERGROUND_STATION_ENVELOPE_SAMPLE_M));
-        for (let step = 0; step < steps; step++) {
-            measure(interpolateSegmentPosition(centreline, index, step / steps));
+    // The station's stretch is measured along the track. Another part of the
+    // same track can lie beside the station, and is not in it.
+    const half = UNDERGROUND_STATION_ENVELOPE_HALF_LENGTH_METERS;
+    const lengths = centreline.slice(1).map((point, index) => distanceMetersLatLng(
+        centreline[index][0], centreline[index][1], point[0], point[1],
+    ));
+    let fromM = -lengths[anchor.segmentIndex] * anchor.t
+        - lengths.slice(0, anchor.segmentIndex).reduce((sum, lengthM) => sum + lengthM, 0);
+    for (let index = 0; index < lengths.length && fromM <= half; index++) {
+        const lengthM = lengths[index];
+        const start = Math.max(fromM, -half);
+        const end = Math.min(fromM + lengthM, half);
+        if (lengthM > 0 && end > start) {
+            const steps = Math.ceil((end - start) / UNDERGROUND_STATION_ENVELOPE_SAMPLE_M);
+            for (let step = alignment.envelopeLatLngs.length ? 1 : 0; step <= steps; step++) {
+                const atM = start + (end - start) * step / steps;
+                measure(interpolateSegmentPosition(centreline, index, (atM - fromM) / lengthM));
+            }
         }
+        fromM += lengthM;
     }
-    measure(centreline[centreline.length - 1]);
     alignment.ok = alignment.driftM <= UNDERGROUND_STATION_STRAIGHT_TOLERANCE_METERS
         && alignment.levelErrorM <= UNDERGROUND_STATION_LEVEL_TOLERANCE_METERS;
     return alignment;
@@ -8923,7 +8746,7 @@ function createStationDistanceLayer(line, stationStops) {
 function renderCommittedStationDistanceLabels(line) {
     clearLineStationDistanceLabels(line);
     if (!shouldShowCommittedStationDistances()) return;
-    const layer = createStationDistanceLayer(line, line.stationStops || []);
+    const layer = createStationDistanceLayer(line, buildLineStationStops(line));
     if (!layer) return;
     layer.addTo(map);
     line.stationDistanceLayer = layer;
@@ -9047,7 +8870,7 @@ function updateLineStationStops(line, options = {}) {
         return;
     }
 
-    const stationStops = buildLineStationStops(line).map(stop => ({
+    const stationStops = runningLineStops(line).map(stop => ({
         stationId: stop.stationId,
         offsetMeters: stop.offsetMeters,
     }));
@@ -9182,8 +9005,8 @@ function handleTrainArrival(train, line, stationId) {
     recomputeWaitingCount(station);
 
     if (boarded > 0) {
-        train.totalRevenue = (train.totalRevenue || 0) + boarded * FARE_EUR;
-        project.totalRevenue = (project.totalRevenue || 0) + boarded * FARE_EUR;
+        train.totalRevenue = (train.totalRevenue || 0) + boarded * gameParam('fareEur');
+        project.totalRevenue = (project.totalRevenue || 0) + boarded * gameParam('fareEur');
         updateRevenueDisplay();
     }
 
@@ -9339,6 +9162,9 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
         train.pendingDirection = null;
         train.atTerminus = false;   // departing after a terminus turnaround
     }
+    // The ends of the line, or of the part of it that is built.
+    const firstM = line.run ? line.run.fromM : 0;
+    const lastM = line.run ? Math.min(line.run.toM, profile.totalLengthMeters) : profile.totalLengthMeters;
     // Train is moving — clear the paused station so profile rebuilds don't snap it back.
     train.pausedStationId = null;
     train.currentSpeedMps = speedMps;
@@ -9369,7 +9195,7 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
             train.pauseRemainingSeconds = getLineStopDwellSeconds(line);
             train.pausedStationId = nextStation.stationId;
             handleTrainArrival(train, line, nextStation.stationId);
-            if (nextStation.offsetMeters <= TRAIN_STOP_MATCH_EPSILON_METERS) {
+            if (nextStation.offsetMeters <= firstM + TRAIN_STOP_MATCH_EPSILON_METERS) {
                 heldForConnection = offerRailConnectionChoice(
                     train,
                     line,
@@ -9377,7 +9203,7 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
                     nextStation.offsetMeters,
                 );
                 if (!heldForConnection) train.pendingDirection = 1;
-            } else if (nextStation.offsetMeters >= profile.totalLengthMeters - TRAIN_STOP_MATCH_EPSILON_METERS) {
+            } else if (nextStation.offsetMeters >= lastM - TRAIN_STOP_MATCH_EPSILON_METERS) {
                 heldForConnection = offerRailConnectionChoice(
                     train,
                     line,
@@ -9392,8 +9218,8 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
     // turnaround. Reflecting the position and flipping direction mid-cruise (the
     // old bounce) teleported the cab and flipped its heading in one frame, which
     // spiked the speed and the engine whine.
-    if (nextDistance >= profile.totalLengthMeters) {
-        nextDistance = profile.totalLengthMeters;
+    if (nextDistance >= lastM) {
+        nextDistance = lastM;
         if (train.direction > 0) {
             if (!heldForConnection) {
                 heldForConnection = offerRailConnectionChoice(
@@ -9409,8 +9235,8 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
             }
             train.atTerminus = true;
         }
-    } else if (nextDistance <= 0) {
-        nextDistance = 0;
+    } else if (nextDistance <= firstM) {
+        nextDistance = firstM;
         if (train.direction < 0) {
             if (!heldForConnection) {
                 heldForConnection = offerRailConnectionChoice(train, line, train.direction, 0);
@@ -9425,8 +9251,16 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
     train.distanceMeters = nextDistance;
 }
 
+// Off the map while the calendar runs faster than trains can be watched; the 3D view always has them.
+const areVehiclesRunning = () => isStation3DMapSuspended() || window.simClock.vehiclesShown();
+window.simClock.onChange(() => {
+    document.body.classList.toggle('are-vehicles-hidden', !window.simClock.vehiclesShown());
+    ensureTrainAnimationLoop();
+    window.refreshPlayPanel?.();
+});
+
 function tickTrainAnimations(timestamp) {
-    if (animatedLines.size === 0) {
+    if (animatedLines.size === 0 || !areVehiclesRunning()) {
         trainAnimationFrameId = null;
         lastTrainAnimationTimestamp = null;
         return;
@@ -9472,7 +9306,7 @@ function tickTrainAnimations(timestamp) {
 }
 
 function ensureTrainAnimationLoop() {
-    if (trainAnimationFrameId !== null) return;
+    if (trainAnimationFrameId !== null || animatedLines.size === 0) return;
     trainAnimationFrameId = requestAnimationFrame(tickTrainAnimations);
 }
 
@@ -9543,7 +9377,7 @@ function startLineTrain(line) {
     // Remember how many trains existed before reset (e.g. vertex drag).
     // Fall back to savedTrainCount (set during project load) if no trains are running yet.
     // saved-lines.js: a line saved without trains stays without, a new line gets one.
-    const trainCount = SavedLines.trainsToStart(line.trains ? line.trains.length : null, line.savedTrainCount);
+    let trainCount = SavedLines.trainsToStart(line.trains ? line.trains.length : null, line.savedTrainCount);
     stopLineTrain(line);
 
     // Rebuild motion profile: multi-station lines build from station paths, single-track use track geometry
@@ -9570,6 +9404,8 @@ function startLineTrain(line) {
 
     const profile = getLineMotionProfile(line);
     if (!profile || profile.totalLengthMeters <= 0) return;
+    // Nothing to run on yet: its first train comes with its first section.
+    if (line.run === false) trainCount = 0;
 
     line.trains = [];
 
@@ -10255,34 +10091,41 @@ function refreshVisibleHeatmaps() {
     }, 140);
 }
 
-function updateRailStationsButton() {
-    toggleRailStationsBtn.checked = railStationsVisible;
-    toggleRailStationsBtn.disabled = railStationsLoading;
-    const label = toggleRailStationsBtn.closest('label');
-    label?.classList.toggle('is-loading', railStationsLoading);
-    label?.setAttribute('aria-busy', String(railStationsLoading));
-    toggleRailStationsText.textContent = ui('Legacy rail', 'Postojeća željeznica');
-}
+// ─── The trams and trains that run today ────────────────────────────────────
+// Each network is shown at one of three levels: 0 hidden, 1 its tracks, 2 also its stops and moving vehicles.
+let tramTracksVisible = false;
+const EXISTING_NETWORKS = {
+    tram: { level: () => (tramStopsVisible ? 2 : tramTracksVisible ? 1 : 0), loading: () => tramStopsLoading },
+    rail: { level: () => (railStationsVisible ? 2 : referenceRailVisible ? 1 : 0), loading: () => railStationsLoading || referenceRailLoading },
+};
+const refreshExistingNetworks = () => window.refreshExistingNetworks?.();
 
-function updateReferenceRailProjectsButton() {
-    if (!toggleReferenceRailProjectsBtn) return;
-    toggleReferenceRailProjectsBtn.checked = referenceRailVisible;
-    toggleReferenceRailProjectsBtn.disabled = referenceRailLoading;
-    const label = toggleReferenceRailProjectsBtn.closest('label');
-    label?.classList.toggle('is-loading', referenceRailLoading);
-    label?.setAttribute('aria-busy', String(referenceRailLoading));
-    if (toggleReferenceRailProjectsText) {
-        toggleReferenceRailProjectsText.textContent = ui('Rail tracks', 'Željezničke pruge');
+async function setExistingNetwork(name, level) {
+    if (EXISTING_NETWORKS[name].loading()) return;
+    if (name === 'tram') {
+        if ((level === 2) !== tramStopsVisible) await toggleTramStops();
+        if ((level > 0) !== tramTracksVisible) await setTramTrackVisibility(level > 0);
+    } else {
+        if ((level === 2) !== railStationsVisible) await toggleRailStations();
+        if ((level > 0) !== referenceRailVisible) await toggleReferenceRailProjects();
     }
 }
 
-function updateTramStopsButton() {
-    toggleTramStopsBtn.checked = tramStopsVisible;
-    toggleTramStopsBtn.disabled = tramStopsLoading;
-    const label = toggleTramStopsBtn.closest('label');
-    label?.classList.toggle('is-loading', tramStopsLoading);
-    label?.setAttribute('aria-busy', String(tramStopsLoading));
-    toggleTramStopsText.textContent = ui('Legacy tram', 'Postojeći tramvaj');
+async function setTramTrackVisibility(value, { syncUrl = true } = {}) {
+    if (!CAPABILITIES.referenceTransit) return;
+    const show = visible => {
+        tramTracksVisible = visible;
+        refreshExistingNetworks();
+        if (syncUrl) syncMapLayersToUrl();
+    };
+    show(value);
+    try {
+        const sim = await waitForTramSimApi();
+        if (tramTracksVisible === value) sim.setTrackVisibility(value);
+    } catch {
+        show(false);
+        setStatusMessage(ui('Tram tracks unavailable.', 'Tramvajske pruge nisu dostupne.'), true);
+    }
 }
 
 function updateTerrainMapButton() {
@@ -10459,7 +10302,7 @@ function clearRailStationsLayer() {
     }
     railStationsVisible = false;
     railStationsLoading = false;
-    updateRailStationsButton();
+    refreshExistingNetworks();
 }
 
 function clearTramStopsLayer() {
@@ -10468,7 +10311,7 @@ function clearTramStopsLayer() {
     }
     tramStopsVisible = false;
     tramStopsLoading = false;
-    updateTramStopsButton();
+    refreshExistingNetworks();
 }
 
 function createReferenceStopsLayer(stops, markerClassName, markerHtml, fallbackTitle) {
@@ -10558,7 +10401,7 @@ async function toggleRailStations() {
     }
 
     railStationsLoading = true;
-    updateRailStationsButton();
+    refreshExistingNetworks();
 
     try {
         const simulationAvailable = supportsReferenceSimulation(getProjectLocationId(), 'rail');
@@ -10572,7 +10415,7 @@ async function toggleRailStations() {
         }
         railStationsVisible = true;
         if (window.railwaySim) window.railwaySim.setEnabled(simulationAvailable);
-        if (simulationAvailable && !referenceRailVisible && !referenceRailLoading) void toggleReferenceRailProjects({keepView:true});
+        if (simulationAvailable && !referenceRailVisible && !referenceRailLoading) void toggleReferenceRailProjects();
         setStatusMessage(stations.length > 0
             ? ui(`Showing ${formatNumber(stations.length)} existing railway stations.`, `Prikazano ${formatNumber(stations.length)} postojećih željezničkih stanica.`)
             : ui('Showing railway traffic.', 'Prikazan je željeznički promet.'));
@@ -10581,28 +10424,28 @@ async function toggleRailStations() {
         setStatusMessage('Učitavanje željezničkih stanica nije uspjelo.', true);
     } finally {
         railStationsLoading = false;
-        updateRailStationsButton();
+        refreshExistingNetworks();
     }
 }
 
-async function toggleReferenceRailProjects({keepView=false} = {}) {
+async function toggleReferenceRailProjects() {
     if (referenceRailLoading) return;
     if (referenceRailVisible) {
         referenceRailVisible = false;
         rememberReferenceRailVisible(false);
         lastReferenceRailSnap = null;
         await refreshReferenceRailMapLayer();
-        updateReferenceRailProjectsButton();
+        refreshExistingNetworks();
         syncMapActionButtons();
         syncMapLayersToUrl();
-        setStatusMessage('Ostale pruge su skrivene na karti i u 3D prikazu.');
+        setStatusMessage(ui('Existing railways are hidden on the map and in 3D.', 'Postojeće pruge skrivene su na karti i u 3D prikazu.'));
         return;
     }
 
     referenceRailLoading = true;
     referenceRailVisible = true;
     rememberReferenceRailVisible(true);
-    updateReferenceRailProjectsButton();
+    refreshExistingNetworks();
     syncMapLayersToUrl();
     try {
         const count = await refreshReferenceRailMapLayer();
@@ -10612,18 +10455,17 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
         if (currentMode === 'drawLine' || currentMode === 'edit') {
             void ensureReferenceRailSnapGeometry();
         }
-        if (!keepView) fitMapToConnectedReferenceRailContext();
         setStatusMessage(count > 0
-            ? ui(`Showing ${formatNumber(count)} sections of other projects on the map and in 3D.`, `Prikazano ${formatNumber(count)} dionica drugih projekata na karti i u 3D prikazu.`)
-            : ui('No other railway projects are prepared for this area.', 'Za ovo područje nema pripremljenih drugih željezničkih projekata.'));
+            ? ui(`Showing existing railways on the map and in 3D (${formatNumber(count)} sections).`, `Postojeće pruge prikazane su na karti i u 3D prikazu (dionica: ${formatNumber(count)}).`)
+            : ui('There are no existing railways here.', 'Ovdje nema postojećih pruga.'));
     } catch (error) {
         console.error('Reference rail projects load error:', error);
         referenceRailVisible = false;
         await refreshReferenceRailMapLayer();
-        setStatusMessage('Učitavanje drugih željezničkih projekata nije uspjelo.', true);
+        setStatusMessage(ui('The existing railways could not be loaded.', 'Postojeće pruge nisu učitane.'), true);
     } finally {
         referenceRailLoading = false;
-        updateReferenceRailProjectsButton();
+        refreshExistingNetworks();
         syncMapActionButtons();
         syncMapLayersToUrl();
     }
@@ -10638,7 +10480,7 @@ async function toggleTramStops() {
     }
 
     tramStopsLoading = true;
-    updateTramStopsButton();
+    refreshExistingNetworks();
 
     try {
         if (!TRAM_STOPS_URL) throw new Error('No reference-transit stop dataset is configured.');
@@ -10649,14 +10491,14 @@ async function toggleTramStops() {
         tramStopsLayer.addTo(map);
         tramStopsVisible = true;
         if (window.tramSim) window.tramSim.setEnabled(true);
-        window.setTramTrackVisibility?.(true);
+        void setTramTrackVisibility(true);
         setStatusMessage(`Prikazano ${formatNumber(stops.length)} postojećih tramvajskih stanica.`);
     } catch (error) {
         console.error('Tram stops load error:', error);
         setStatusMessage('Učitavanje tramvajskih stanica nije uspjelo.', true);
     } finally {
         tramStopsLoading = false;
-        updateTramStopsButton();
+        refreshExistingNetworks();
     }
 }
 
@@ -10874,6 +10716,7 @@ function startFreshProjectInLocation(locId) {
     const params = new URLSearchParams(window.location.search);
     params.delete('project');            // a new project, not the shared one
     params.delete('loc');
+    for (const name of PLANNER_LOCATION_API.MAP_VIEW_PARAMS) params.delete(name);
     const center = PLANNER_LOCATION_API.locationCenter(window.__locationRegistry, locId);
     if (center) {
         params.set('lat', center.lat.toFixed(6));
@@ -11181,13 +11024,6 @@ async function applySharedTram3DLink(options = {}) {
 for (const [field,state] of Object.entries(heatmaps)) {
     state.input.onchange=()=>toggleHeatmap(field);
 }
-toggleRailStationsBtn.onchange = () => { toggleRailStations(); };
-if (toggleReferenceRailProjectsBtn) {
-    toggleReferenceRailProjectsBtn.onchange = () => {
-        toggleReferenceRailProjects();
-    };
-}
-toggleTramStopsBtn.onchange = () => { toggleTramStops(); };
 if (toggleTerrainMapInput) {
     toggleTerrainMapInput.onchange = () => {
         closeSidebarOnMobile();
@@ -11234,8 +11070,6 @@ if (INITIAL_MAP_LAYERS_FROM_URL) {
     }
 }
 updateHeatmapButtons();
-updateRailStationsButton();
-updateTramStopsButton();
 updateTerrainMapButton();
 updateParcelDevelopabilityButton();
 updatePublicLandButton();
@@ -11772,10 +11606,11 @@ function trackElectrificationSummaryLabel(track) {
     if (summary.status === 'conductor-rail') {
         return ui(`Third rail · ${formatTrackElectrificationLength(summary.totalM)}`, `Treća tračnica · ${formatTrackElectrificationLength(summary.totalM)}`);
     }
-    if (summary.status === 'none') return 'Nije elektrificirana';
-    if (summary.status === 'unknown') return 'Nepoznato';
-    return `${formatTrackElectrificationLength(summary.electrifiedM)} od `
-        + `${formatTrackElectrificationLength(summary.totalM)} elektrificirano`;
+    if (summary.status === 'none') return ui('Not electrified', 'Nije elektrificirana');
+    if (summary.status === 'unknown') return ui('Unknown', 'Nepoznato');
+    const electrified = formatTrackElectrificationLength(summary.electrifiedM);
+    const total = formatTrackElectrificationLength(summary.totalM);
+    return ui(`${electrified} of ${total} electrified`, `${electrified} od ${total} elektrificirano`);
 }
 
 // Where the electrification value comes from, as a small note under it:
@@ -11995,6 +11830,7 @@ function buildSelectionHTML(type, ref) {
         // The elevation graph itself lives in the map-docked strip (#elevationDock,
         // updateElevationDock) — the sheet keeps only the one-line summary + any warning.
         detailsHTML = `
+            ${window.worksProgress.objectRow(track)}
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeName}</span></div>
             <div class="sel-row"><span class="sel-label">Duljina:</span><span class="sel-value">${I18N.formatDecimal(track.lengthKm, 1)} km</span></div>
             <div class="sel-row"><span class="sel-label">Cijena:</span><span class="sel-value">${formatCost(track.cost)}</span></div>
@@ -12028,7 +11864,7 @@ function buildSelectionHTML(type, ref) {
         }).join(', ');
         const lineRevenue = activeTrains.reduce(
             (sum, train) => sum + (train.totalPassengers || 0), 0,
-        ) * FARE_EUR;
+        ) * gameParam('fareEur');
         const lineLengthKm = getLineLengthKm(line);
         const activeLineColor = normalizeLineColor(line.color) || getLineColor(line.number || line.id);
         const colorRowHTML = projectLifecyclePolicy().canEdit
@@ -12124,6 +11960,7 @@ function buildSelectionHTML(type, ref) {
                 + '</span></div>';
 
         detailsHTML = `
+            ${window.worksProgress.objectRow(station)}
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeLabel}</span></div>
             <div class="sel-row"><span class="sel-label">Trasa:</span><span class="sel-value">${trackLabel}</span></div>
             <div class="sel-row"><span class="sel-label">Građevina:</span><span class="sel-value">${stationStructure} · ${stationHalfSpanM * 2} m</span></div>
@@ -12148,10 +11985,13 @@ function buildSelectionHTML(type, ref) {
                 <div class="sel-row sel-row-walk-toggle"><span class="sel-label">Hodanje:</span><button class="sel-value sel-walk-link" type="button" title="${ui('Change walking time in Catchment settings', 'Promijeni vrijeme hodanja u postavkama Dosega')}">${station.walkMinutes > 0 ? `${station.walkMinutes} min` : ui('Off', 'Isključeno')}</button></div>
                 <div class="sel-row"><span class="sel-label">Stanovnika:</span><span class="sel-value sel-pop-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatReachCount(station.catchmentPopulation)}</span></div>
                 <div class="sel-row"><span class="sel-label">${ui('Estimated jobs', 'Radnih mjesta (procjena)')}</span><span class="sel-value sel-jobs-value">${stationCatchmentLoading ? inlineSpinnerHTML : formatReachCount(station.catchmentJobs)}</span></div>
+                ${station.plannedPopulation || station.plannedJobs
+                    ? `<div class="sel-row"><span class="sel-label">${ui('From the plan', 'Iz plana')}</span><span class="sel-value">${ui(`${formatSigned(station.plannedPopulation)} residents · ${formatSigned(station.plannedJobs)} jobs`, `${formatSigned(station.plannedPopulation)} stanovnika · ${formatSigned(station.plannedJobs)} radnih mjesta`)}</span></div>` : ''}
                 ${stationParcels && station.walkMinutes > 0
                     ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(station)}</div>` : ''}
             </details>
         `;
+        if (track) extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-section" type="button">${ui('Section from here', 'Dionica odavde')}</button>`;
         // "Vidi" (3D view) goes after Zatvori (rendered via trailingActionsHTML below).
         trailingActionsHTML = '<button class="sel-popup-btn sel-popup-btn-3d" type="button">Vidi</button>';
         if (station.stationType === 'depot' && isEditingUnlocked()) {
@@ -12234,14 +12074,18 @@ function buildSelectionHTML(type, ref) {
                 : effectiveCategory === 'public_other'
                     ? 'is-public'
                     : 'is-private';
-            const valueText = parcel.market_value_eur != null ? formatCost(parcel.market_value_eur) : '—';
+            const prices = fundParcelPrices(parcel);
+            const valueText = parcel.market_value_eur != null ? formatCost(prices.landEur) : '—';
+            // Shown where the city would pay for them; its own parcels sell at the land's value.
+            const buildingsEur = parcel.is_public || parcel.is_city_owned ? 0 : parcel.buildings_value_eur || 0;
             const rateText = parcel.rate_eur_m2 != null
-                ? `${formatNumber(Math.round(parcel.rate_eur_m2))} EUR/m²${parcel.valuation_year ? ` (${parcel.valuation_year})` : ''}`
+                ? `${formatNumber(Math.round(parcel.rate_eur_m2 * gameFactor('landPrice')))} EUR/m² (${landBasisLabel(parcel.rate_basis) || parcel.valuation_year || 'PPV'})`
                 : '—';
             const restriction = parcel.sale_restriction === 'co_owned'
                 ? ui('Co-owned (not for sale)', 'Suvlasništvo (nije za prodaju)')
                 : parcel.sale_restriction === 'public_good'
                     ? ui('Public good (not for sale)', 'Javno dobro (nije za prodaju)')
+                    : parcel.sale_restriction === 'public_use' ? ui('In public use (not for sale)', 'U javnoj uporabi (nije za prodaju)')
                     : parcel.is_road ? ui('Road / infrastructure (not for sale)', 'Prometnica (nije za prodaju)')
                     : parcel.is_public && !parcel.is_city_owned ? ui('Another public owner (not the city’s to sell)', 'Drugi javni vlasnik (grad je ne može prodati)')
                     : parcel.market_value_eur > 0 ? ''
@@ -12250,7 +12094,9 @@ function buildSelectionHTML(type, ref) {
             const statusRow = sold
                 ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Sold (proceeds credited)', 'Prodano (uplaćeno u proračun)')}</span></div>`
                 : exprop
-                    ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${exprop.status === 'completed' ? ui('Completed — acquired by city', 'Dovršeno — gradsko') : ui('In progress (~1 year)', 'U tijeku (~1 god.)')}</span></div>`
+                    ? (exprop.status === 'completed'
+                        ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${ui('Completed — acquired by city', 'Dovršeno — gradsko')}</span></div>`
+                        : window.worksProgress.parcelRow(exprop.parcelId))
                     : restriction
                         ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${restriction}</span></div>`
                         : '';
@@ -12258,18 +12104,45 @@ function buildSelectionHTML(type, ref) {
                 ${parcel.district ? `<div class="sel-row"><span class="sel-label">${ui('District', 'K.O.')}:</span><span class="sel-value">${escapeHtml(parcel.district)}</span></div>` : ''}
                 <div class="sel-row"><span class="sel-label">${ui('Ownership', 'Vlasništvo')}:</span><span class="sel-parcel-badge ${badgeClass}">${escapeHtml(catLabel)}</span></div>
                 <div class="sel-row"><span class="sel-label">${ui('Area', 'Površina')}:</span><span class="sel-value">${formatNumber(Math.round(parcel.area_m2 || 0))} m²</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Land rate (PPV)', 'Cijena zemljišta (PPV)')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
-                <div class="sel-row"><span class="sel-label">${ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
+                <div class="sel-row"><span class="sel-label">${ui('Land rate', 'Cijena zemljišta')}:</span><span class="sel-value">${escapeHtml(rateText)}</span></div>
+                <div class="sel-row"><span class="sel-label">${buildingsEur ? ui('Land value', 'Vrijednost zemljišta') : ui('Market value', 'Tržišna vrijednost')}:</span><span class="sel-value">${escapeHtml(valueText)}</span></div>
+                ${buildingsEur ? `<div class="sel-row"><span class="sel-label">${ui('Buildings', 'Zgrade')}:</span><span class="sel-value">${formatCost(buildingsEur)}</span></div>` : ''}
+                ${prices.nearStation && parcel.is_sellable && !sold ? `<div class="sel-row"><span class="sel-label">${ui('Near a station', 'Uz stanicu')}:</span><span class="sel-value">+${gameParam('stationPremium')} %</span></div>` : ''}
                 ${statusRow}
             `;
             if (parcel.is_sellable && !sold) {
-                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${valueText})`, `Prodaj gradsko zemljište (+${valueText})`)}</button>`;
+                const priceText = formatCostShort(prices.saleEur);
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${priceText})`, `Prodaj gradsko zemljište (+${priceText})`)}</button>`;
             } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
-                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${valueText})`, `Pokreni izvlaštenje (~1 god., −${valueText})`)}</button>`;
+                const costText = formatCost(prices.expropriationEur);
+                const expropriationMonths = Math.round(window.__cityFinance.COSTS.expropriationDays / window.__cityFinance.DAYS_PER_MONTH);
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~${expropriationMonths} months, −${costText})`, `Pokreni izvlaštenje (~${expropriationMonths} mj., −${costText})`)}</button>`;
             }
             if (CITY_CONFIG.providers?.ugtUrl && window.UgtLink?.parcelUrl) {
                 extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-ugt-plan" type="button">${ui('Draft plan (UGT)', 'Izradi plan (UGT)')}</button>`;
             }
+        }
+    } else if (type === 'ugtPlot') {
+        const { plan, plot, cityPlot } = ugtPlotNow(ref);
+        const land = plot?.land;
+        const homes = plan?.effects.buildings.filter(building => building.plotKey === ref.key).reduce((sum, building) => sum + (building.homes || 0), 0);
+        const row = (label, value) => `<div class="sel-row"><span class="sel-label">${label}:</span><span class="sel-value">${value}</span></div>`;
+        const owner = !land ? '—' : !cityPlot ? (land.cityShare > 0 ? ui('City (not for sale)', 'Gradsko (nije za prodaju)') : ui('Others', 'Drugi vlasnici'))
+            : cityPlot.share > 0.99 ? ui('City-owned', 'Gradsko') : ui(`City owns ${Math.round(cityPlot.share * 100)}%`, `Grad ima ${Math.round(cityPlot.share * 100)} %`);
+        titleText = ui('Plot in the plan', 'Parcela u planu');
+        isEditable = false;
+        showDelete = false;
+        detailsHTML = row(ui('Ownership', 'Vlasništvo'), owner)
+            + row(ui('Area', 'Površina'), `${formatNumber(plot?.areaM2 || 0)} m²`)
+            + (homes ? row(ui('Homes in the plan', 'Stanova u planu'), formatNumber(homes)) : '')
+            + row(ui('Worth today', 'Vrijednost danas'), land?.todayEur ? formatCost(land.todayEur) : '—')
+            + row(ui('Worth with the plan', 'Vrijednost uz plan'), land?.planEur != null ? formatCost(land.planEur) : '—')
+            + (landBasisLabel(land?.basis) ? row(ui('Land price', 'Cijena zemljišta'), landBasisLabel(land.basis)) : '')
+            + (land?.nearStation && cityPlot ? row(ui('Near a station', 'Uz stanicu'), `+${gameParam('stationPremium')} %`) : '')
+            + (cityPlot?.sale ? row(ui('Status', 'Status'), ui(`Sold for ${formatCost(cityPlot.sale.priceEur)}`, `Prodano za ${formatCost(cityPlot.sale.priceEur)}`)) : '')
+            + (land && !cityPlot && !land.cityShare ? row(ui('Building', 'Gradnja'), ui('By its owners, without a sale', 'Grade vlasnici, bez prodaje')) : '');
+        if (cityPlot && !cityPlot.sale) {
+            extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell sel-popup-btn-sell-plot" type="button">${ui(`Sell (+${formatCostShort(cityPlot.priceEur)})`, `Prodaj (+${formatCostShort(cityPlot.priceEur)})`)}</button>`;
         }
     } else if (type === 'transferLink') {
         const link = ref;
@@ -12420,33 +12293,45 @@ function attachSelectionHandlers(root) {
             parcelMode = btn.dataset.parcelMode;
             updateStationParcelRows();
             root.querySelector(`[data-parcel-mode="${parcelMode}"]`)?.focus({ preventScroll: true });
-        } else if (btn.classList.contains('sel-popup-btn-sell')) {
+        } else if (btn.classList.contains('sel-popup-btn-sell') && !btn.classList.contains('sel-popup-btn-sell-plot')) {
             if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
                 const parcel = selectedObject.ref;
-                const res = window.cityFinance.sellCityParcel(parcel);
+                if (parcel.geometry && isUgtPlanLand(parcel.geometry)) {
+                    setStatusMessage(ui('This parcel is part of the neighbourhood plan. Sell the plan’s plots instead.', 'Ova je čestica dio plana naselja. Umjesto nje prodajte parcele iz plana.'), true);
+                    return;
+                }
+                const res = window.cityFinance.sellCityParcel(parcel, fundParcelPrices(parcel).saleEur);
                 if (res.ok) {
                     markProjectDirty();
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
                     setStatusMessage(ui(
-                        `Sold city parcel for ${formatCost(res.sale.marketValueEur)}.`,
-                        `Gradsko zemljište prodano za ${formatCost(res.sale.marketValueEur)}.`,
+                        `Sold city parcel for ${formatCost(res.sale.eur)}.`,
+                        `Gradsko zemljište prodano za ${formatCost(res.sale.eur)}.`,
                     ));
                 }
+            }
+        } else if (btn.classList.contains('sel-popup-btn-sell-plot')) {
+            const { plan, cityPlot } = selectedObject?.type === 'ugtPlot' ? ugtPlotNow(selectedObject.ref) : {};
+            if (cityPlot) {
+                sellUgtPlots(plan, [cityPlot]);
+                renderSelectionSheet();
             }
         } else if (btn.classList.contains('sel-popup-btn-exprop')) {
             if (selectedObject?.type === 'parcelValuation' && window.cityFinance) {
                 const parcel = selectedObject.ref;
-                const res = window.cityFinance.startExpropriation(parcel);
+                const res = window.cityFinance.startExpropriation(parcel, fundParcelPrices(parcel).expropriationEur);
                 if (res.ok) {
                     markProjectDirty();
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
+                    const ends = gameDateLabel(budgetDay() + window.__cityFinance.COSTS.expropriationDays);
+                    window.worksProgress.refresh();
                     setStatusMessage(ui(
-                        `Expropriation started (~1 year, −${formatCost(res.expropriation.costEur)}).`,
-                        `Izvlaštenje pokrenuto (~1 god., −${formatCost(res.expropriation.costEur)}).`,
+                        `Expropriation started for ${formatCost(-res.expropriation.eur)}. It ends in ${ends.toLowerCase()}.`,
+                        `Izvlaštenje pokrenuto, cijena ${formatCost(-res.expropriation.eur)}. Završetak: ${ends}.`,
                     ));
                 } else if (res.reason === 'insufficient-cash') {
                     setStatusMessage(ui(
@@ -12541,6 +12426,8 @@ function attachSelectionHandlers(root) {
                     }
                 });
             }
+        } else if (btn.classList.contains('sel-popup-btn-section')) {
+            if (selectedObject?.type === 'station') window.sectionPicker.open(selectedObject.ref);
         } else if (btn.classList.contains('sel-popup-btn-add-line')) {
             if (selectedObject?.type === 'station' && selectedObject.ref.stationType === 'depot') {
                 const station = selectedObject.ref;
@@ -12732,7 +12619,7 @@ function deselectObject({ keepMode = false } = {}) {
         if (catchmentLayer) { map.removeLayer(catchmentLayer); catchmentLayer = null; }
         if (catchmentMarker) { map.removeLayer(catchmentMarker); catchmentMarker = null; }
         closeMapContextMenu();
-    } else if (selectedObject.type === 'parcelValuation') {
+    } else if (selectedObject.type === 'parcelValuation' || selectedObject.type === 'ugtPlot') {
         if (fundSelectedParcelLayer) {
             map.removeLayer(fundSelectedParcelLayer);
             fundSelectedParcelLayer = null;
@@ -12760,6 +12647,7 @@ function deselectObject({ keepMode = false } = {}) {
 }
 
 function selectObject(type, id, ref, clickLatLng) {
+    if (window.gameReplay?.day() != null || window.sectionPicker?.active()) return;
     if (currentMode === 'edit') {
         if (selectedObject?.type === type && selectedObject.id === id) renderSelectionSheet();
         return;
@@ -12808,6 +12696,8 @@ function selectObject(type, id, ref, clickLatLng) {
         }
     } else if (type === 'parcelValuation') {
         // Rendered via buildSelectionHTML() inside renderSelectionSheet() below.
+    } else if (type === 'ugtPlot') {
+        highlightUgtPlot(ref);
     } else if (type === 'transferLink') {
         const link = ref;
         if (link.layer) {
@@ -12822,6 +12712,8 @@ function selectObject(type, id, ref, clickLatLng) {
 function handleObjectClick(e, type, id, ref, pointerLatLng = null) {
     L.DomEvent.stopPropagation(e);
     const clickLatLng = pointerLatLng || e.latlng;
+    if (window.sectionPicker?.click(type === 'line' ? 'track' : type,
+        type === 'line' ? nearestTrackInScreenSpace(clickLatLng) || getTrackForLine(ref) : ref)) return;
     if (currentMode === 'edit') {
         // Track/line clicks pick the route to work on and, close enough in,
         // insert a node there; stations are drag-only here.
@@ -13863,7 +13755,7 @@ function chainageAreaBbox(segments, padDeg = 0.05) {
         .map(value => value.toFixed(5)).join(',');
 }
 
-// A missing side file is a thinner table, never a broken dialog: level crossings
+// A missing side file is a thinner table, never a broken one: level crossings
 // only exist for the areas that have been extracted.
 async function fetchJsonOrNull(url) {
     try {
@@ -13886,16 +13778,12 @@ function chainageTrack() {
     return solved.find(trackHasFreshAslProfile) || solved[0];
 }
 
-async function openChainageDialog() {
+// One track's chainage as a table, or the reason there is none.
+async function chainageTable(track) {
     const api = window.__lineChainage;
-    const dialog = window.__lineChainageDialog;
-    const track = chainageTrack();
-    if (!api || !dialog || !track) return;
     if (!trackHasFreshAslProfile(track)) {
-        setStatusMessage(ui('Wait for the selected track’s profile to update.', 'Pričekajte da se ažurira visinski profil odabrane trase.'), true);
-        return;
+        return { message: I18N.t(track._verticalProfileFailed ? 'profileFailedShort' : 'profileComputingShort') };
     }
-    setPopupButtonBusy(openChainageBtn, ui('Calculating…', 'Računam…'));
     try {
         const reference = projectIsReference() && !!track.reference;
         const lengthM = trackVertexChainages(track).at(-1);
@@ -13914,9 +13802,8 @@ async function openChainageDialog() {
             trackName: ui('Track', 'Trasa') + ' ' + track.id, stationMarks,
         });
         if (!seed) {
-            setStatusMessage(ui('Check the selected track’s geometry and elevation samples.',
-                'Provjerite geometriju i visinske podatke odabrane trase.'), true);
-            return;
+            return { message: ui('Check the selected track’s geometry and elevation samples.',
+                'Provjerite geometriju i visinske podatke odabrane trase.') };
         }
         const input = { segments: [seed] };
         if (reference) {
@@ -13933,20 +13820,57 @@ async function openChainageDialog() {
         }
         const line = api.buildLineChainage(input);
         if (!line?.sections?.length) {
-            setStatusMessage(ui('No station pairs found on this track.', 'Na ovoj trasi nema dovoljno stanica za prikaz dionica.'), true);
-            return;
+            return { message: ui('No station pairs found on this track.', 'Na ovoj trasi nema dovoljno stanica za prikaz dionica.') };
         }
-        dialog.open(line, { title: ui('Chainage', 'Stacionaža'), proposal: !reference });
+        return { line, html: window.__lineChainageTable.tableHtml(line, { proposal: !reference }) };
     } catch (error) {
         console.error('[chainage] failed:', error);
-        setStatusMessage(ui('Chainage calculation failed.', 'Izračun stacionaže nije uspio.'), true);
-    } finally {
-        clearPopupButtonBusy(openChainageBtn);
+        return { message: ui('Chainage calculation failed.', 'Izračun stacionaže nije uspio.') };
     }
 }
 
-function refreshChainageButton() {
-    openChainageBtn?.classList.toggle('hidden', !project.tracks.some(track => track.verticalProfile?.elevAslM?.length >= 2));
+// The chainage on show: { track, line }. The track is set at once, so an answer
+// that comes after another track was chosen is dropped.
+let renderedChainage = null;
+
+async function renderChainage(content) {
+    const track = elevationDockTargetTrack() || structuresProfile?.track || chainageTrack();
+    if (!track) return;
+    const shown = renderedChainage = { track, line: null };
+    const { line, html, message } = await chainageTable(track);
+    if (renderedChainage !== shown) return;
+    shown.line = line;
+    if (html) content.innerHTML = html;
+    else content.textContent = message;
+    window.__civilObjectsView.attach(content, {
+        onLocate: (entry, index) => {
+            const section = shown.line?.sections[index];
+            if (section) showStretchOnMap(track, { dM0: section.fromM, dM1: section.toM });
+        },
+    });
+}
+
+// The structures and the chainage of a track, on its row in the sidebar and on the row of a line that keeps to it.
+// Chainage needs the track's heights, which come later than the row.
+const hasChainage = track => track.verticalProfile?.elevAslM?.length >= 2;
+function trackToolButtons(track) {
+    if (!track || !CAPABILITIES.terrain) return '';
+    const button = (tool, icon, name, hidden = false) => `<button class="row-tool-btn" type="button" data-track-tool="${tool}" data-tool-track-id="${track.id}" title="${name}" aria-label="${name}"${hidden ? ' hidden' : ''}>${icon}</button>`;
+    return button('structures', STRUCTURES_ICON, ui('Structures and heights', 'Objekti i visine'))
+        + button('chainage', CHAINAGE_ICON, ui('Chainage', 'Stacionaža'), !hasChainage(track));
+}
+function refreshChainageButtons() {
+    for (const button of document.querySelectorAll('[data-track-tool="chainage"]')) {
+        button.hidden = !project.tracks.some(track => track.id === Number(button.dataset.toolTrackId) && hasChainage(track));
+    }
+}
+for (const list of [linesListContent, routesListContent]) {
+    list?.addEventListener('click', event => {
+        const button = event.target.closest('[data-track-tool]');
+        const track = button && project.tracks.find(item => item.id === Number(button.dataset.toolTrackId));
+        if (!track || blockSidebarRouteActionDuringEdit()) return;
+        openTrackList(button.dataset.trackTool, track);
+    });
 }
 
 // The 3D viewer for the proposal as it stands: the first of the city's viewers
@@ -14079,31 +14003,6 @@ async function refreshReferenceRailMapLayer() {
     ).addTo(map);
     syncRailSimulationGeometry();
     return collection.features.length;
-}
-
-function fitMapToConnectedReferenceRailContext() {
-    const api = window.__railReferenceProjects;
-    const collection = referenceRailMapRequest?.collection;
-    if (!api?.connectedContext || !collection?.features?.length) return 0;
-    const context = api.connectedContext(collection, project.tracks, { toleranceM: 150 });
-    if (!context?.connectedFeatureCount) return 0;
-    const bounds = L.latLngBounds(
-        [context.south, context.west],
-        [context.north, context.east],
-    );
-    if (!bounds.isValid() || map.getBounds().contains(bounds)) {
-        return context.connectedFeatureCount;
-    }
-    map.fitBounds(bounds, {
-        animate: true,
-        maxZoom: map.getZoom(),
-        paddingTopLeft: [24, 24],
-        paddingBottomRight: [
-            sidebarOpen && !mobileSidebarMedia.matches ? 310 : 24,
-            24,
-        ],
-    });
-    return context.connectedFeatureCount;
 }
 
 // Builds the combined rail-feature list passed to walk mode so the 3D scene
@@ -14554,7 +14453,7 @@ function plannerCabTrackElevationProps(line = null) {
 
 function buildPlannerCabShareUrl(train, line) {
     if (!savedProjectId || projectDirty || !train || !line) return '';
-    const projectUrl = getShareProjectUrl();
+    const projectUrl = getShareProjectUrl({ mapView: false });
     if (!projectUrl) return '';
     const url = new URL(projectUrl);
     url.searchParams.set('st3d', 'planner-cab');
@@ -15327,22 +15226,34 @@ async function loadPointTerrainElevation(latlng, pointRef) {
 }
 
 map.on('click', function (e) {
+    if (window.gameReplay?.day() != null) return;
+    if (window.sectionPicker?.active()) {
+        const track = nearestTrackInScreenSpace(e.latlng);
+        if (track) window.sectionPicker.click('track', track);
+        return;
+    }
     // Edit mode owns the map. Empty-map clicks neither deselect the route
     // nor open catchment UI; only hit layers, nodes, and stations act.
     if (currentMode === 'edit') return;
-
-    // In Fund mode, clicking the map inspects the clicked parcel's valuation
-    // and allows selling City-owned parcels or starting expropriations.
-    if (currentMode === 'explore' && typeof window.isFundModeActive === 'function' && window.isFundModeActive()) {
-        void inspectParcelValuationAt(e.latlng);
-        return;
-    }
 
     // A click inside the same screen-space radius used for highlighting belongs
     // to the track even if Leaflet's overlapping transparent strokes missed it.
     const nearbyTrack = currentMode !== 'drawLine' && currentMode !== 'placeStation'
         ? nearestTrackInScreenSpace(e.latlng)
         : null;
+
+    // Playing with a budget, clicking the map elsewhere inspects the clicked parcel's valuation
+    // and allows selling City-owned parcels or starting expropriations.
+    if (!nearbyTrack && currentMode === 'explore' && window.isPlayingWithBudget?.()) {
+        const plot = ugtPlotAt(e.latlng);
+        if (plot) {
+            selectObject('ugtPlot', plot.id, plot, e.latlng);
+            return;
+        }
+        void inspectParcelValuationAt(e.latlng);
+        return;
+    }
+
     if (nearbyTrack) {
         if (selectedObject?.type === 'track' && selectedObject.id === nearbyTrack.id) {
             renderSelectionSheet();
@@ -16098,17 +16009,12 @@ function finishCurrentTrack() {
     // Extending an existing track: merge new points into it
     if (extendingTrack) {
         const extended = extendingTrack.track;
-        const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
-        if (!canAffordBuild(extCost)) return;
         mergeExtensionIntoTrack(latlngs);
         pushNetworkCommit(networkBefore, I18N.t('stepExtendTrack'));
         endDrawingSession(extended);
         setStatusMessage(`Trasa produžena: ${I18N.formatDecimal(extended.lengthKm, 1)} km`);
         return;
     }
-
-    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!canAffordBuild(newTrackCost)) return;
 
     // Snapping to an existing track: may involve track split
     // Handle start junction: split/snap the start target track
@@ -16155,8 +16061,6 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
 
     if (extendingTrack) {
         const sourceTrack = extendingTrack.track;
-        const extCost = estimateDraftTrackCost(sourceTrack.gauge, latlngs, sourceTrack.levels[sourceTrack.levels.length - 1] ?? 0);
-        if (!canAffordBuild(extCost)) return;
         const sourceEndpoint = extendingTrack.endpoint;
         const pointBeforeJunction = latlngs[latlngs.length - 2];
         mergeExtensionIntoTrack(latlngs);
@@ -16174,9 +16078,6 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
         }
         return;
     }
-
-    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!canAffordBuild(newTrackCost)) return;
 
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
@@ -16223,8 +16124,6 @@ function finishCurrentTrackWithJunction(endTrackId) {
     // Extending an existing track and snapping end to another track
     if (extendingTrack) {
         const extended = extendingTrack.track;
-        const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
-        if (!canAffordBuild(extCost)) return;
         // Handle end junction: split/snap the target track at the endpoint
         const endResult = connectToTrack(endTrackId, latlngs[latlngs.length - 1][0], latlngs[latlngs.length - 1][1]);
         latlngs[latlngs.length - 1] = endResult.latlng;
@@ -16239,9 +16138,6 @@ function finishCurrentTrackWithJunction(endTrackId) {
         }
         return;
     }
-
-    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!canAffordBuild(newTrackCost)) return;
 
     // Handle start junction: split/snap the start target track
     if (drawingStartJunctionTrackId != null) {
@@ -16390,6 +16286,7 @@ function applyStationCatchmentData(station, derivedData, walkMinutes) {
     }
     station.catchmentLayer = createStationCatchmentLayer(derivedData.catchmentPolygon);
     syncSelectedStationCatchmentHighlight();
+    syncUgtPlans();
     // Catchment population/jobs affect gravity model attraction weights
     if (typeof PassengerDemand !== 'undefined') PassengerDemand.invalidateGravityCache();
 }
@@ -16528,7 +16425,6 @@ async function handleStationClick(e, stationType = 'normal') {
     const stationCost = computeStationConstructionCost(
         stationType, track.gauge, PRICING_API.stationKindFromLevel(stationLevel),
     );
-    if (!canAffordBuild(stationCost)) return;
 
     beginCatchmentBusy();
     setStatusMessage('Postavljam stanicu...');
@@ -16794,7 +16690,8 @@ function showTransferLinkPopup(newStation, nearbyStations) {
                     l => (l.stationIdA === newStation.id && l.stationIdB === target.id)
                         || (l.stationIdA === target.id && l.stationIdB === newStation.id)
                 );
-                if (!exists && canAffordBuild(getCurrentTransferLinkPrice(getTransferLinkType(newStation, target)))) {
+                const builtAtOnce = isBuilt(newStation) && isBuilt(target);
+                if (!exists && (!builtAtOnce || canAffordBuild(getCurrentTransferLinkPrice(getTransferLinkType(newStation, target))))) {
                     const link = createTransferLink(newStation, target);
                     setStatusMessage(ui(`Transfer connected: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`, `Presjedanje povezano: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`));
                 }
@@ -16954,7 +16851,6 @@ function flyToLine(line) {
 }
 
 function updateTracksListUI() {
-    refreshChainageButton();
     // Station placement and network editing need a route to work on.
     syncMapActionButtons();
     // Rebuilding the list DOM destroys any hovered row before its mouseleave
@@ -16978,8 +16874,9 @@ function updateTracksListUI() {
         return `<div class="line-item${isActive ? ' active' : ''}" data-track-id="${track.id}">
             <div class="line-item-info">
                 <span class="line-item-type"><span class="line-item-swatch" style="background:#6b7280"></span>${trackLabel} · ${typeName}</span>
-                <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}</span>
+                <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}${isBuilt(track) ? '' : ` &middot; ${window.worksProgress?.listNote(track) || ''}`}</span>
             </div>
+            ${trackToolButtons(track)}
             ${isEditingUnlocked() ? `<button class="delete-btn" data-del-track-id="${track.id}" title="${I18N.t('deleteTrackConfirm')}" aria-label="${I18N.t('deleteTrackConfirm')}">${TRASH_ICON}</button>` : ''}
         </div>`;
     }).join('');
@@ -16998,7 +16895,7 @@ function updateTracksListUI() {
             removeSidebarHighlight();
         });
         item.addEventListener('click', (e) => {
-            if (e.target.closest('.delete-btn')) return;
+            if (e.target.closest('button')) return;
             if (blockSidebarRouteActionDuringEdit()) return;
             removeSidebarHighlight();
             if (mobileSidebarMedia.matches) setSidebarOpen(false);
@@ -17037,12 +16934,14 @@ function updateRoutesListUI() {
         const trainCount = line.trains ? line.trains.length : 0;
         const depot = line.depotStationId ? _stationById.get(line.depotStationId) : null;
         const depotName = depot ? getStationDisplayName(depot) : '';
+        const lineTracks = getTracksUsedByLine(line);
         const isActive = sidebarSelectedId?.type === 'line' && sidebarSelectedId?.id === line.id;
         return `<div class="line-item${isActive ? ' active' : ''}" data-line-id="${line.id}">
             <div class="line-item-info">
                 <span class="line-item-type"><span class="line-item-swatch" style="background:${color}"></span>${ui('Line', 'Linija')} ${line.number}</span>
                 <span class="line-item-meta">${stationCount} ${ui('stations', 'stanica')} &middot; ${trainCount} ${ui('vehicles', 'vlak.')} ${depotName ? '&middot; ' + escapeHtml(depotName) : ''}</span>
             </div>
+            ${lineTracks.length === 1 ? trackToolButtons(lineTracks[0]) : ''}
             ${isEditingUnlocked() ? `<button class="delete-btn" data-del-line-id="${line.id}" title="${I18N.t('deleteLineConfirm')}" aria-label="${I18N.t('deleteLineConfirm')}">${TRASH_ICON}</button>` : ''}
         </div>`;
     }).join('');
@@ -17062,7 +16961,7 @@ function updateRoutesListUI() {
             removeSidebarHighlight();
         });
         item.addEventListener('click', (e) => {
-            if (e.target.closest('.delete-btn')) return;
+            if (e.target.closest('button')) return;
             if (blockSidebarRouteActionDuringEdit()) return;
             removeSidebarHighlight();
             if (mobileSidebarMedia.matches) setSidebarOpen(false);
@@ -17173,7 +17072,7 @@ function updateProjectSummary({ pricesOnly = false, markDirty = !pricesOnly } = 
     clearTimeout(coverageDebounceTimer);
     const requestToken = ++projectSummaryRequestToken;
     coverageDebounceTimer = setTimeout(() => {
-        computeProjectCoverageStats().then(coverageStats => {
+        computeCoverageStats(project.stations).then(coverageStats => {
             if (requestToken !== projectSummaryRequestToken) return;
             if (coverageStats.minutes !== getCurrentWalkMinutes()) return;
             if (coverageStats.complete && !window.__networkReach.matches(coverageStats, project.stations, coverageStats.minutes)) return;
@@ -17191,6 +17090,7 @@ function updateProjectSummary({ pricesOnly = false, markDirty = !pricesOnly } = 
             }
             lastCoverage = coverageStats;
             applyCoverageStats(coverageStats, summaryCost);
+            void refreshBuiltReach();
         });
     }, COVERAGE_DEBOUNCE_MS);
 }
@@ -17510,13 +17410,12 @@ function getDefaultMapLayerState() {
 }
 
 function getCurrentMapLayerState() {
-    const tramInput = document.getElementById('toggleTramTracks');
     return {
         residents: Boolean(heatmaps.residents?.enabled),
         jobs: Boolean(heatmaps.jobs?.enabled),
         developability: Boolean(parcelDevelopabilityVisible),
         public: Boolean(publicLandVisible),
-        tram: Boolean(tramInput?.checked),
+        tram: tramTracksVisible,
         rail: Boolean(referenceRailVisible),
         relief: Boolean(terrainMapVisible),
         distances: Boolean(toggleStationDistancesInput?.checked),
@@ -17548,10 +17447,36 @@ function syncMapLayersToUrl() {
 }
 window.syncMapLayersToUrl = syncMapLayersToUrl;
 
+function currentMapView() {
+    const { lat, lng } = map.getCenter();
+    return { lat, lon: lng, zoom: map.getZoom() };
+}
+
+// The address always holds the view on screen, so copying it brings anyone to the
+// same place. In a 3D link lat and lon are where the walker stands: left alone.
+function syncMapViewToUrl() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('st3d')) return;
+    PLANNER_LOCATION_API.setMapView(url, currentMapView());
+    if (url.href !== window.location.href) history.replaceState(history.state, '', url);
+    if (!sharePopup.classList.contains('hidden')) shareLinkInput.value = getShareProjectUrl();
+}
+
+// Browsers limit how often a page may rewrite its address, so wait for the map to
+// rest. A project still loading has yet to choose its view.
+let mapViewUrlTimer = null;
+map.on('moveend', () => {
+    clearTimeout(mapViewUrlTimer);
+    mapViewUrlTimer = setTimeout(() => initialProjectLoadPromise.finally(syncMapViewToUrl), 250);
+});
+
 function preserveWorldParams(urlString) {
     const live = new URLSearchParams(window.location.search);
     const url = new URL(urlString, window.location.href);
-    for (const param of WORLD_URL_PARAMS) {
+    // A 3D link says where it starts itself; the 2D view is no part of it.
+    const params = url.searchParams.has('st3d') ? WORLD_URL_PARAMS
+        : [...WORLD_URL_PARAMS, ...PLANNER_LOCATION_API.MAP_VIEW_PARAMS];
+    for (const param of params) {
         if (live.has(param) && !url.searchParams.has(param)) {
             url.searchParams.set(param, live.get(param));
         }
@@ -17559,7 +17484,7 @@ function preserveWorldParams(urlString) {
     return url.toString();
 }
 
-function getShareProjectUrl() {
+function getShareProjectUrl({ mapView = true } = {}) {
     if (!savedProjectId) return '';
 
     const pathname = String(window.location.pathname || '');
@@ -17585,6 +17510,7 @@ function getShareProjectUrl() {
     if ((heatmaps.residents?.enabled || heatmaps.jobs?.enabled) && densityDisplayMode && densityDisplayMode !== 'heatmap') {
         url.searchParams.set('density', densityDisplayMode);
     }
+    if (mapView) PLANNER_LOCATION_API.setMapView(url, currentMapView());
     return url.toString();
 }
 
@@ -17601,10 +17527,12 @@ function syncCivilObjectsLink() {
     if (open && available) {
         const number = project.tracks.indexOf(elevationDockTargetTrack()) + 1;
         // The bill stays open when the profile is hidden. Keep its last track.
-        url.searchParams.set('structures', number || url.searchParams.get('structures') || 1);
+        url.searchParams.set(trackList, number || url.searchParams.get(trackList) || 1);
+        url.searchParams.delete(trackList === 'chainage' ? 'structures' : 'chainage');
         if (sharedPrices) url.hash = window.__structureLink.snapshot(sharedPrices, PRICING_API.DEFAULT_PRICING);
     } else {
         url.searchParams.delete('structures');
+        url.searchParams.delete('chainage');
         if (url.hash.startsWith('#prices=')) url.hash = '';
     }
     if (url.href !== window.location.href) history.replaceState(history.state, '', url);
@@ -17739,7 +17667,6 @@ openInfoModalBtn.onclick = () => openInfoModal();
 closeInfoModalBtn.onclick = () => closeInfoModal();
 infoModal.onclick = (e) => { if (e.target === infoModal) closeInfoModal(); };
 openGameLogBtn.onclick = () => openGameLog();
-if (openChainageBtn) openChainageBtn.onclick = () => openChainageDialog();
 closeGameLogBtn.onclick = () => closeGameLog();
 // The shared header's × does what Esc does (transit.css, "Popup chrome").
 document.getElementById('sharePopupClose').onclick = () => closeSharePopup();
@@ -17747,6 +17674,8 @@ document.getElementById('saveModalClose').onclick = () => saveModal.classList.ad
 document.getElementById('discardDraftClose').onclick = () => closeDiscardDraftModal();
 clearGameLogBtn.onclick = () => { gameLog.length = 0; renderGameLog(); };
 gameLogModal.onclick = (e) => { if (e.target === gameLogModal) closeGameLog(); };
+document.querySelector('.elevation-dock-close').onclick = () => closeElevationDock();
+document.getElementById('showStructuresProfile').onclick = showStructuresProfile;
 document.getElementById('closeCivilObjects').onclick = () => closeCivilObjectsPanel();
 // "Nastavi crtati" means it: a drawing paused by Esc picks up again.
 discardDraftCancelBtn.onclick = () => {
@@ -17858,7 +17787,7 @@ document.addEventListener('keydown', (e) => {
         return;
     }
 
-    // Map shortcuts: T toggles tram stops, R toggles reference rail, K rides the
+    // Map shortcuts: T toggles today's trams, R today's railways, K rides the
     // cab. Skip when the user is typing into a field, has a modifier held, or
     // any modal is open.
     const target = e.target;
@@ -17872,14 +17801,10 @@ document.addEventListener('keydown', (e) => {
     if (aModalOpen) return;
 
     const key = e.key.toLowerCase();
-    if (key === 't' && toggleTramStopsBtn && !toggleTramStopsBtn.disabled) {
+    const network = { t: 'tram', r: 'rail' }[key];
+    if (network && CAPABILITIES[network === 'tram' ? 'referenceTransit' : 'referenceRail']) {
         e.preventDefault();
-        toggleTramStopsBtn.checked = !toggleTramStopsBtn.checked;
-        toggleTramStopsBtn.dispatchEvent(new Event('change'));
-    } else if (key === 'r' && toggleReferenceRailProjectsBtn && !toggleReferenceRailProjectsBtn.disabled) {
-        e.preventDefault();
-        toggleReferenceRailProjectsBtn.checked = !toggleReferenceRailProjectsBtn.checked;
-        toggleReferenceRailProjectsBtn.dispatchEvent(new Event('change'));
+        void setExistingNetwork(network, EXISTING_NETWORKS[network].level() ? 0 : network === 'tram' ? 2 : 1);
     } else if (key === 'k') {
         // Same entry point as the "U kabinu" button, so the two can never drift
         // apart — including its profile/terrain pre-step, which re-enters this
@@ -17996,7 +17921,7 @@ modalConfirm.onclick = async () => {
     // The project stays unsaved until the server answers, so leaving still asks.
     // What was edited or opened meanwhile decides what the answer applies to.
     const savedRevision = projectRevision;
-    const budgetDay = window.cityFinance?.getState().simDaysElapsed ?? 0;
+    const budgetDaySaved = budgetDay();
     const savedGeneration = projectGeneration;
     const savedObjectCosts = PRICING_API.getObjectCosts(currentObjectCostScope());
     const wasDraft = !savedProjectId;
@@ -18032,7 +17957,7 @@ modalConfirm.onclick = async () => {
         }
         if (wasDraft) PRICING_API.clearObjectCosts(PRICING_API.objectCostScope(null));
         projectDirty = projectRevision !== savedRevision;
-        savedBudgetDay = budgetDay;
+        savedBudgetDay = budgetDaySaved;
         if (loadedParentId) {
             showAncestorLink(loadedParentId, loadedParentAuthorName);
         }
@@ -18148,6 +18073,17 @@ async function copyProjectLink(url) {
     }
 }
 
+// The link button at the top of the sidebar: this project (or the empty map) as
+// it is on screen now. False when there is something a link could not carry.
+function copyCurrentViewLink() {
+    if (projectDirty) {
+        setStatusMessage('Nespremljene promjene — spremi projekt za dijeljenje.');
+        return false;
+    }
+    syncMapViewToUrl();
+    return copyProjectLink(getShareProjectUrl() || window.location.href);
+}
+
 copyShareLinkBtn.onclick = async () => {
     if (await copyProjectLink(shareLinkInput.value)) closeSharePopup();
 };
@@ -18159,8 +18095,8 @@ document.getElementById('copyCivilObjectsLink').onclick = () => {
     }
     const url = new URL(getShareProjectUrl());
     syncCivilObjectsLink();
-    url.searchParams.set('structures', new URLSearchParams(location.search).get('structures') || '1');
-    url.hash = structurePriceHash();
+    url.searchParams.set(trackList, new URLSearchParams(location.search).get(trackList) || '1');
+    if (trackList === 'structures') url.hash = structurePriceHash();
     return copyProjectLink(url.href);
 };
 
@@ -18183,6 +18119,8 @@ copyScreenshotBtn.onclick = () => runShareImageAction(
 // ─── Load Saved Project ─────────────────────────────────────────────────────
 const demandLabelLayers = new Map(); // stationId -> L.marker
 function clearExistingProject() {
+    window.gameReplay?.close();
+    clearUgtPlans();
     projectGeneration += 1;
     stationCatchmentRefreshToken += 1;
     closeRailConnectionChoice();
@@ -18314,7 +18252,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         invalidateObjectCostOverrides();
         const incoming = new URL(location.href);
-        const position = incoming.searchParams.get('structures');
+        const position = incoming.searchParams.get('structures') || incoming.searchParams.get('chainage');
         sharedPrices = projectId && incoming.searchParams.get('project') === String(projectId)
             && /^[1-9]\d*$/.test(position) && data.tracks[Number(position) - 1]
             ? window.__structureLink.decode(incoming.hash, PRICING_API.DEFAULT_PRICING) : null;
@@ -18335,7 +18273,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // The project may have switched the location (or is the first thing that
         // establishes it), so the existing-rail context is drawn from here on.
         refreshReferenceRailMapLayer();
-        refreshChainageButton();
+        refreshChainageButtons();
         const savedMetricsStatus = saved.metrics_status || saved?.computed_data?.metrics_status || 'ready';
         const savedMetricsPending = savedMetricsStatus === 'pending' || savedMetricsStatus === 'processing';
         const storedWalkTime = loadPersistedWalkTime();
@@ -18689,23 +18627,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // needs exists by now, so price the whole project once, properly.
         migrateLoadedStationPrices();
         recomputeProjectCostsFromPricing();
-        if (window.cityFinance) {
-            const paid = data.finance?.builtPaid;
-            runtimeTrackIds.forEach((id, index) => {
-                buildLedger.setPaid(project.tracks.find(track => track.id === id), paid?.tracks?.[index] ?? 0);
-            });
-            project.stations.forEach((station, index) => buildLedger.setPaid(station, paid?.stations?.[index] ?? 0));
-            project.transferLinks.forEach((link, index) => buildLedger.setPaid(link, paid?.transferLinks?.[index] ?? 0));
-            project.lines.forEach((line, index) => buildLedger.setPaid(lineFleet(line), paid?.trains?.[index] ?? 0));
-            // The saved cash already has the building taken off. Counting it from
-            // the objects keeps a budget saved without their payments from
-            // getting that money back.
-            const buildSpendEur = buildLedger.settle(getBudgetObjects(), { charge: false });
-            window.cityFinance.loadSnapshot(data.finance && { ...data.finance, buildSpendEur }, { keepSimulationActive: true });
-            savedBudgetDay = window.cityFinance.getState().simDaysElapsed;
-            syncFinanceParcelOverlays();
-            window.refreshFundPanel?.();
-        }
+        loadGame(data.game, runtimeTrackIds.map(id => project.tracks.find(track => track.id === id)));
         updateTracksListUI();
         updateProjectSummary();
         projectDirty = false;
@@ -18716,8 +18638,10 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Existing saved projects open in read-only Browse mode until the user
         // clicks ✎; an empty project opens with editing enabled.
         setEditUnlocked(project.tracks.length === 0, { clearHistory: true });
-        // Fit map to project bounds
-        if (project.tracks.length > 0) {
+        // Fit map to project bounds, unless the link asked for its own view
+        const keepView = linkedMapView && (options.automatic || String(projectId) === loadProjectId);
+        linkedMapView = null;
+        if (project.tracks.length > 0 && !keepView) {
             const allPoints = project.tracks.flatMap(t => t.latlngs);
             const bounds = L.latLngBounds(allPoints);
             // Finish this fit synchronously for a structures link. Otherwise
@@ -18774,7 +18698,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Here rather than beside the other post-load refreshes: this runs on every
         // load path, and the button's precondition — a saved project carrying a
         // solved profile — is only settled once the load has finished.
-        refreshChainageButton();
+        refreshChainageButtons();
         // Standing geometry warnings are derived, never stored, so a reopened
         // project has to rediscover its own red stretches.
         scheduleTrackProblemOutlines();
@@ -18789,20 +18713,27 @@ const station3DLinkMode = station3DSessionLink.mode;
 // A redirect can be pending while the old document finishes parsing.
 const explorerRedirectRequested = !!window.__plannerSessionLinks.legacyExplorerRedirect(window.location.href);
 const loadProjectId = urlParams.get('project');
+// Used once, by the project this page opens with; one opened later is shown whole.
+let linkedMapView = station3DDeepLinkBoot ? null : PLANNER_LOCATION_API.mapViewFromUrl(window.location.search);
+const openedWithMapView = Boolean(linkedMapView);
 // ?new=1 forces a blank planner: without it, a project-less load falls back to
 // the top leaderboard project (a landing demo), which would hijack "start a new
 // project here" back into someone else's project.
 const blankProjectRequested = !loadProjectId && urlParams.get('new') === '1';
 if (blankProjectRequested) setEditUnlocked(true, { clearHistory: true });
+if (blankProjectRequested && ugtPlanFromUrl) window.addEventListener('load', () => void window.ugtPlanView.add(ugtPlanFromUrl), { once: true });
 const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === 'live-network';
 // Coordinates are the canonical opening view. `loc` is accepted once for old
 // links, then removed after the page's synchronous boot so legacy lazy-load
-// policy can still see it. A loaded project re-fits to its own tracks after.
+// policy can still see it. Without a zoom, a loaded project re-fits to its own
+// tracks after.
 {
     const initialLat = Number.parseFloat(urlParams.get('lat'));
     const initialLon = Number.parseFloat(urlParams.get('lon'));
     const requestedLoc = (urlParams.get('loc') || '').trim().toLowerCase();
-    if (Number.isFinite(initialLat) && Number.isFinite(initialLon)) {
+    if (linkedMapView) {
+        map.setView([linkedMapView.lat, linkedMapView.lon], linkedMapView.zoom, { animate: false });
+    } else if (Number.isFinite(initialLat) && Number.isFinite(initialLon)) {
         map.setView([initialLat, initialLon], 13);
     } else if (window.__locationRegistry?.isKnown(requestedLoc)) {
         centerMapOnLocation(requestedLoc);
@@ -18831,7 +18762,7 @@ const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === '
             setPublicLandVisible(true, { syncUrl: false });
         }
     }
-    refreshChainageButton();
+    refreshChainageButtons();
     if (urlParams.has('loc')) {
         window.addEventListener('load', () => {
             const canonical = PLANNER_LOCATION_API.withoutLegacyLocation(window.location.href);
@@ -18989,11 +18920,12 @@ const initialProjectLoadPromise = (async () => {
     }
     // A plain ?project= link lands on the 2D map: every 3D deep link returned
     // above, so whoever gets here can be told how to ride what just loaded.
-    const structures = urlParams.get('structures');
-    const track = loaded && CAPABILITIES.terrain && /^[1-9]\d*$/.test(structures)
-        && project.tracks[Number(structures) - 1];
+    const list = urlParams.has('chainage') ? 'chainage' : 'structures';
+    const position = urlParams.get(list);
+    const track = loaded && CAPABILITIES.terrain && /^[1-9]\d*$/.test(position)
+        && project.tracks[Number(position) - 1];
     if (track) {
-        openStructuresWithProfile(track);
+        openListWithProfile(list, track, !openedWithMapView);
     } else if (loadProjectId) {
         showPlannerCabHint();
     }
@@ -19197,7 +19129,7 @@ let _transferAdjKey = -1;
  * nextHop = the transfer station on the origin's line side.
  */
 function buildTransferRoutingTable() {
-    const graph = PassengerDemand.buildStationGraph(project.stations, project.lines, project.transferLinks);
+    const graph = PassengerDemand.buildStationGraph(openStations(), project.lines, project.transferLinks);
     const allPairs = PassengerDemand.computeAllPairsShortestPaths(graph);
 
     // Build a lookup: stationId → lineId (for quick line membership checks)
@@ -19326,7 +19258,7 @@ function accumulatePassengers(deltaSec) {
     if (typeof PassengerDemand === 'undefined' || project.stations.length === 0) return;
     if (project.stations.length < 2) return; // need at least 2 stations for distribution
 
-    const result = PassengerDemand.compute(project.stations, project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
+    const result = PassengerDemand.compute(openStations(), project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
     _lastDemandResult = result;
     const routingTable = project.transferLinks.length > 0 ? getTransferRoutingTable() : null;
 
@@ -19438,7 +19370,7 @@ function updateDemandClock(timestamp) {
         // Don't overwrite the input sim-clock.js creates while the user is
         // editing the time — it would wipe their keystrokes every frame.
         if (demandClockDisplay && demandClockDisplay.dataset.editing !== 'true') {
-            demandClockDisplay.textContent = formatSimTime(simHour);
+            demandClockDisplay.textContent = window.simClock.showsDate() ? gameDateLabel(budgetDay()) : formatSimTime(simHour);
         }
         updateSkyAnimation();
     }
@@ -19447,32 +19379,9 @@ function updateDemandClock(timestamp) {
     if (timestamp - lastAccumulationTimestamp >= DEMAND_ACCUMULATION_INTERVAL_MS) {
         const accDelta = Math.min((timestamp - lastAccumulationTimestamp) / 1000, MAX_ACCUMULATION_STEP_S);
         lastAccumulationTimestamp = timestamp;
-        const speedMult = window.simClock ? window.simClock.getSpeedMultiplier() : 0;
-        if (window.cityFinance && speedMult > 0) {
-            // Strategic fiscal calendar: 0.5 fiscal days per sim-second
-            // (2 fiscal days/sec at default 4x => 1 fiscal year in ~3 real minutes,
-            // so expropriation bars, annual transfers, fares and operating costs progress visibly).
-            const fiscalDaysDelta = accDelta * speedMult * 0.5;
-            const res = window.cityFinance.advanceSimDays(fiscalDaysDelta, {
-                annualFareEur: getNetworkAnnualFareEur(),
-                annualOperatingCostEur: getNetworkAnnualOperatingCostEur(),
-            });
-            if (saveBtn.disabled && Date.now() >= saveDisabledUntil && saveModal.classList.contains('hidden')
-                && !modalConfirm.disabled && hasUnsavedWork()) saveBtn.disabled = false;
-            if (res?.completedExpropriations?.length) {
-                syncFinanceParcelOverlays();
-                if (selectedObject?.type === 'parcelValuation') {
-                    highlightFundParcelGeometry(selectedObject.ref);
-                    renderSelectionSheet();
-                }
-                const count = res.completedExpropriations.length;
-                setStatusMessage(ui(
-                    `${count} expropriation(s) completed — parcel acquired by city.`,
-                    `Dovršeno izvlaštenja: ${count} — čestica je sada gradska.`,
-                ));
-            }
-        }
-        accumulatePassengers(accDelta);
+        const days = window.cityFinance ? window.simClock.days(accDelta) : 0;
+        if (days > 0) advanceGame(days);
+        if (areVehiclesRunning()) accumulatePassengers(accDelta);
         if (!isStation3DMapSuspended()) {
             updateDemandLabels(); // Only update labels when demand data changes (not every rAF)
         }
@@ -19491,19 +19400,19 @@ function updateDemandLabels() {
     }
 
     // Reuse the cached result from accumulatePassengers instead of recomputing every frame
-    const result = _lastDemandResult || PassengerDemand.compute(project.stations, project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
+    const result = _lastDemandResult || PassengerDemand.compute(openStations(), project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
 
-    // Remove labels for stations that no longer exist
+    // Remove labels for stations that no longer exist, or are only planned
     const staleIds = [];
     for (const stationId of demandLabelLayers.keys()) {
-        if (!_stationById.has(stationId)) staleIds.push(stationId);
+        if (!_stationById.has(stationId) || !isBuilt(_stationById.get(stationId))) staleIds.push(stationId);
     }
     for (const id of staleIds) {
         map.removeLayer(demandLabelLayers.get(id));
         demandLabelLayers.delete(id);
     }
 
-    for (const station of project.stations) {
+    for (const station of openStations()) {
         const entry = result.get(station.id);
         if (!entry) continue;
         const supplyText = entry.supply;

@@ -204,12 +204,13 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await expect(page.locator('.density-layer-group #densityModeControl')).toHaveCount(1);
     await expect(page.locator('.density-layer-group #togglePublicLand')).toHaveCount(0);
 
-    // Legacy tram / rail labels inside Simulation
-    await expect(page.locator('#toggleTramStopsText')).toHaveText('Postojeći tramvaj');
-    await expect(page.locator('#toggleRailStationsText')).toHaveText('Postojeća željeznica');
+    // Today's trams and trains: one control each, off, tracks only, or with vehicles
+    await expect(page.locator('#existingNetworks [data-network]')).toHaveCount(2);
+    await expect(page.locator('[data-network="tram"] button')).toHaveText(['Skriveno', 'Pruge', 'S vozilima']);
 
     // Settings tab: orange Report an issue button and theme switch
     await page.locator('#openSettingsPanel').click();
+    await page.locator('#openSettingsPanel').click(); // a tab, so a second click stays
     const reportBg = await page.locator('#plannerFeedback').evaluate(el => getComputedStyle(el).backgroundColor);
     expect(reportBg).toBe('rgb(234, 88, 12)');
     await page.locator('#themeSwitch [data-theme-choice="dark"]').click();
@@ -218,7 +219,7 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await expect(page.locator('html')).toHaveAttribute('data-resolved-theme', 'light');
   });
 
-  test('Simulation unlocks Fund, Infinite money dims cards, parcel sale tints map & saves, expropriation bar fills smoothly, Draft plan links to UGT', async ({ page }) => {
+  test('a city budget starts in the Play tab, parcel sale tints map & saves, expropriation bar fills smoothly, Draft plan links to UGT', async ({ page }) => {
     await openPlanner(page);
 
     // Mock single-parcel valuation endpoint: city parcel on left click, private parcel on right click
@@ -270,21 +271,17 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
       });
     });
 
-    // Starts with Simulation OFF, Fund tab greyed out, and no top revenue HUD
+    // Opens paused, without a budget and without the old revenue HUD
     await expect(page.locator('#revenueHud')).toHaveCount(0);
-    await expect(page.locator('#toggleTimeFlow')).not.toBeChecked();
-    await expect(page.locator('#tabFund')).toBeDisabled();
+    expect(await page.evaluate(() => simClock.isPaused())).toBe(true);
+    await page.locator('#tabPlay').click();
+    await expect(page.locator('[data-fund-body]')).toBeHidden();
 
-    // Start Simulation -> Fund tab unlocks with Infinite money ON by default
-    await page.locator('#toggleSimPlayPause').click();
-    await expect(page.locator('#tabFund')).toBeEnabled();
-    await page.locator('#tabFund').click();
-    await expect(page.locator('#toggleInfiniteMoney')).toBeChecked();
-    await expect(page.locator('[data-fund-body]')).toHaveClass(/is-disabled/);
-
-    // Turn Infinite money OFF -> Fund controls unlock
-    await page.locator('label[for="toggleInfiniteMoney"]').click();
-    await expect(page.locator('[data-fund-body]')).not.toHaveClass(/is-disabled/);
+    // Starting a budget brings its money and land controls; then let the years pass
+    await page.locator('[data-fund-invite] [data-fund-action="start-budget"]').click();
+    await expect(page.locator('[data-fund-body]')).toBeVisible();
+    await expect(page.locator('[data-fund-invite]')).toBeHidden();
+    await page.locator('[data-fund-action="play-pause"]').click();
 
     // Inspect city parcel -> verify Draft plan (UGT) link, then sell parcel
     await page.evaluate(() => inspectParcelValuationAt(L.latLng(45.80, 15.96)));
@@ -296,28 +293,27 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await page.locator('#selectionSheet .sel-popup-btn-sell').click();
     await expect(page.locator('#selectionSheet .sel-parcel-badge')).toHaveText('Privatno (prodano)');
     const soldCheck = await page.evaluate(() => ({
-      overlayFill: financeParcelOverlaysLayer?.getLayers?.()[0]?.getLayers?.()[0]?.options?.fillColor,
-      savedSoldIds: buildCanonicalProjectData().finance?.soldParcels?.map(p => p.parcelId),
+      overlay: document.querySelectorAll('path.fund-parcel.is-sold').length,
+      savedSoldIds: buildCanonicalProjectData().game?.entries.filter(entry => entry.type === 'parcel').map(entry => entry.parcelId),
     }));
-    expect(soldCheck.overlayFill).toBe('#fb7185');
+    expect(soldCheck.overlay).toBe(1);
     expect(soldCheck.savedSoldIds).toContain(501);
 
     // Inspect private parcel -> start expropriation -> verify bar fills live without replacing button DOM
     await page.evaluate(() => {
-      window.__stableAdvBtn = document.querySelector('#sidebarFundPanel [data-fund-action="advance-year"]');
+      window.__stableAdvBtn = document.querySelector('#sidebarPlayPanel [data-fund-action="advance-year"]');
       return inspectParcelValuationAt(L.latLng(45.80, 15.99));
     });
     await page.locator('#selectionSheet .sel-popup-btn-exprop').click();
-    const bar = page.locator('.b-fund-exprop-bar').first();
+    const bar = page.locator('.b-works-list progress');
     await expect(bar).toBeVisible();
 
     await page.waitForTimeout(1600);
     const liveProgress = await page.evaluate(() => ({
-      sameBtnNode: document.querySelector('#sidebarFundPanel [data-fund-action="advance-year"]') === window.__stableAdvBtn,
-      pct: parseFloat(document.querySelector('.b-fund-exprop-bar')?.style?.getPropertyValue('--exprop-progress') || '0'),
+      sameBtnNode: document.querySelector('#sidebarPlayPanel [data-fund-action="advance-year"]') === window.__stableAdvBtn,
     }));
     expect(liveProgress.sameBtnNode).toBe(true);
-    expect(liveProgress.pct).toBeGreaterThan(0.2);
+    await expect(page.locator('#selectionSheet [data-works-status]')).toContainText('završava');
 
     // What was spent on land is listed, and loans show as owed
     await expect(page.locator('[data-fund-field="expropSpend"]')).toHaveText(/^−900.000 EUR$/);
@@ -325,9 +321,14 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await page.locator('[data-fund-loan="10000000"]').click();
     await expect(page.locator('[data-fund-row="borrowed"]')).toBeVisible();
 
-    // Advance 1 fiscal year -> expropriation completes to 100% green
-    await page.locator('#sidebarFundPanel [data-fund-action="advance-year"]').click();
-    await expect(bar).toHaveClass(/is-done/);
-    await expect(bar).toHaveAttribute('aria-valuenow', '100');
+    // It takes a year and a half: well under way after one year, the city's after two
+    const skipYear = page.locator('#sidebarPlayPanel [data-fund-action="advance-year"]');
+    await skipYear.click();
+    expect(await bar.evaluate(element => element.value)).toBeGreaterThan(65);
+    await skipYear.click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('.toast', { hasText: '200/2 sada je gradska' })).toBeVisible();
+    await expect(page.locator('[data-fund-list="exprop"]')).toContainText('200/2');
+    expect(await page.evaluate(() => document.querySelectorAll('path.fund-parcel.is-acquired').length)).toBe(1);
   });
 });

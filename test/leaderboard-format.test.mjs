@@ -85,3 +85,9 @@ test('parcelMetricValue and formatParcelArea handle count, area, coverage and mi
     assert.equal(fmt.parcelMetricValue(uncovered, 'parcels_sole', 'count'), null);
     assert.equal(fmt.formatParcelArea(185400, 'en'), '18.5 ha');
 });
+
+test('each tab keeps its own address and an unknown one opens the ranking', () => {
+    for (const tab of ['ranked', 'funded', 'unranked', 'existing']) assert.equal(fmt.leaderboardTabQueryValue(tab), tab);
+    assert.equal(fmt.normalizeLeaderboardTab('Funded'), 'funded');
+    assert.equal(fmt.normalizeLeaderboardTab('nope'), 'ranked');
+});

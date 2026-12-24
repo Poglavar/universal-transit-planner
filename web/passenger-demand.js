@@ -42,10 +42,15 @@ const PassengerDemand = (() => {
         return { resident: day(commuteProfile) + base, job: day(reverseCommuteProfile) + base };
     })();
 
-    // The departures compute() spreads over a day at one station.
+    // Today's residents and jobs in the walking area, plus what a neighbourhood plan has added by now.
+    const residentsOf = station => Math.max(0, (station.catchmentPopulation || 0) + (station.plannedPopulation || 0));
+    const jobsOf = station => Math.max(0, (station.catchmentJobs || 0) + (station.plannedJobs || 0));
+
+    // The departures from one station in a day if everyone in its walking area rode. How many do is the ridership model's
+    // answer (demand-models.js), kept on the station as `rideShare`.
     function dailyDepartures(station) {
-        return ((station.catchmentPopulation || 0) * DAILY_PEAK_HOURS.resident
-            + (station.catchmentJobs || 0) * DAILY_PEAK_HOURS.job) * TRIP_RATE_PER_HOUR;
+        return (residentsOf(station) * DAILY_PEAK_HOURS.resident
+            + jobsOf(station) * DAILY_PEAK_HOURS.job) * TRIP_RATE_PER_HOUR;
     }
 
     // Walking penalty for transferring between lines at a transfer station (minutes).
@@ -255,12 +260,12 @@ const PassengerDemand = (() => {
         const baseFactor = baselineProfile(hour);
 
         for (const station of stations) {
-            const pop = station.catchmentPopulation || 0;
-            const jobs = station.catchmentJobs || 0;
+            const pop = residentsOf(station);
+            const jobs = jobsOf(station);
 
             // Residents depart during morning commute, arrive during evening
             // Workers depart during evening, arrive during morning
-            const demand = (pop * morningFactor + jobs * eveningFactor + (pop + jobs) * baseFactor) * TRIP_RATE_PER_HOUR;
+            const demand = (pop * morningFactor + jobs * eveningFactor + (pop + jobs) * baseFactor) * TRIP_RATE_PER_HOUR * (station.rideShare ?? 1);
 
             result.set(station.id, { supply: 0, demand: Math.round(demand) });
         }
@@ -272,8 +277,8 @@ const PassengerDemand = (() => {
 
         // Blended attraction: during morning rush, jobs attract; during evening, residents attract
         const attractionFn = (dest) => {
-            const jobs = dest.catchmentJobs || 0;
-            const pop = dest.catchmentPopulation || 0;
+            const jobs = jobsOf(dest);
+            const pop = residentsOf(dest);
             return jobs * morningWeight + pop * eveningWeight + (pop + jobs) * (1 - morningWeight - eveningWeight) * 0.5;
         };
 
@@ -316,5 +321,5 @@ const PassengerDemand = (() => {
         return result;
     }
 
-    return { compute, dailyDepartures, buildStationGraph, computeAllPairsShortestPaths, invalidateTopologyCache, invalidateGravityCache, TRANSFER_WALK_MINUTES };
+    return { compute, residentsOf, jobsOf, dailyDepartures, buildStationGraph, computeAllPairsShortestPaths, invalidateTopologyCache, invalidateGravityCache, TRANSFER_WALK_MINUTES };
 })();

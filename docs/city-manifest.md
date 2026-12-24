@@ -58,6 +58,29 @@ The Zagreb manifest is the compatibility reference, not the universal default.
 See [provider-contracts.md](provider-contracts.md) for operation and result
 requirements.
 
+## Ridership
+
+`demand.model` names the ridership model: `four-step` or `reach` ([ridership-model.md](ridership-model.md)).
+`four-step` also needs `demand.today`, how the city travels now: `shares` of trips by `car`, `transit`, `bike` and
+`walk`, which add up to 1, `boardingsPerYear` on its transit and `boardingsPerTrip`; what a ride brings is `budget.fareEur`. The residents and
+jobs of the whole city come from the planner's own API, `GET /buildings/estimate-cells`
+([provider-contracts.md](provider-contracts.md)). Without `demand` riders come from the walking areas of the
+stations alone.
+
+## Costs
+
+`budget` says what things cost in the city, for the budget game ([city-budget.md](city-budget.md)). Every city gives
+its own; those of the example city are invented.
+
+| Field | Meaning |
+| --- | --- |
+| `fareEur` | what one ride brings, after discounts and passes; the slider starts here |
+| `trainHourEur`, `placeKmEur` | running a train for an hour, and one of its places for a kilometre |
+| `trackKmYearEur`, `stationYearEur`, `depotYearEur` | upkeep a year, for `g1000`, `g1435` and `monorail` |
+| `trainEur` | a new train, for the same three |
+| `developmentChargeEurM3` | what builders pay the city per m³; the slider starts here |
+| `expropriationDays` | from the request to a final decision |
+
 ## Optional city pack
 
 `cityPack.prePlanner` and `cityPack.simulation` list safe relative JavaScript
@@ -90,13 +113,21 @@ can receive the current project. For a local pair of servers, set
 `TRANSIT_UGT_URL` at build time to the local UGT address and serve the
 planner at the origin UGT configures for it.
 
+`providers.ugtApiUrl` names UGT's API and enables **Neighbourhood plans** in
+the Fund tab: the buildings, residents and jobs of published UGT plans join
+the stations as the budget calendar passes. `TRANSIT_UGT_API_URL` replaces it
+at build time.
+
+`providers.landPricesUrl` names another land price service than the planner's
+own API, over HTTPS ([contract](provider-contracts.md#land-prices)).
+
 Deployment builds can set `TRANSIT_ASSET_BASE_PATH`, `TRANSIT_PUBLIC_URL`,
 `TRANSIT_API_BASE_URL`, `TRANSIT_VALHALLA_ISOCHRONE_URL` and
 `TRANSIT_EXTERNAL_EXPLORER_URL`. The generated deployment config keeps an
 artifact's asset namespace separate from sibling products and lets legacy
 explorer links hand off without embedding campaign code in the planner.
 
-Local static-data URLs in the manifest point at `city-pack/data/...`. Network
+Network
 defaults such as electrification, API compatibility field names and provider
 labels are manifest data rather than branches on `city.id`.
 

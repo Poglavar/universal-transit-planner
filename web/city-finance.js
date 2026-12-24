@@ -1,49 +1,28 @@
-// Municipal tracked-transport build budget and Fund-mode state engine.
-// Pure UMD module (runs in Node tests and classic browser scripts).
-// Tracks (for newly built infrastructure & vehicles only; existing transit operator budget is separate):
-//   - Tracked transport build budget cash balance
-//   - Fare earnings, operating costs, annual city budget transfers (20M EUR/yr),
-//     municipal loans, and market-value sales of city-owned parcels
-//   - Tentative 1-year (365 sim-day) expropriations on non-city parcels
-//   - Unified Simulation mode (OFF by default): when active, simulation runs,
-//     Fund tab unlocks, and construction is constrained by available cash.
-//   - Cash may go below zero: running costs, loan payments and dearer routes are
+// The budget of the transit project: its calendar, its money and every sale, purchase and loan. Pure UMD module.
+// A game is a list. `entries` holds each movement of money with its day, `months` what each whole month brought
+// (fares, the city's transfer, running costs, loan payments) and how many residents and jobs the lines reached.
+// Balance and totals are sums of the two, so a saved game can be checked and replayed.
+//   - Money that flows by itself moves once a month, on the month's last day, however fast the calendar runs.
+//   - Amounts are whole euros. The balance may go below zero: running costs, loan payments and a plan's streets are
 //     still owed. Nothing new can be built until it is positive again.
-//   - With infinite money the calendar runs but no money moves.
+//   - With infinite money the calendar runs but no money moves. A game is started with start(), always from the first day.
+// Prices and rules come from game-params.js, what things cost in the city from `budget` in its manifest (docs/city-budget.md).
 (function initCityFinance(root, factory) {
-    const api = factory();
+    const api = factory(typeof require === 'function' ? require('./game-params.js') : root.__gameParams, root.__TRANSIT_CITY_CONFIG__?.budget);
     if (typeof module === 'object' && module.exports) module.exports = api;
     if (root) root.__cityFinance = api;
-})(typeof window !== 'undefined' ? window : globalThis, function cityFinanceFactory() {
+})(typeof window !== 'undefined' ? window : globalThis, function cityFinanceFactory(PARAMS, COSTS) {
     'use strict';
 
-    const ANNUAL_CITY_TRANSFER_EUR = 20_000_000;
-    const INITIAL_BUDGET_EUR = 20_000_000;
-    const LOAN_ANNUAL_INTEREST_RATE = 0.04;
-    const LOAN_TERM_YEARS = 15;
-    const MAX_TOTAL_DEBT_EUR = 200_000_000;
     const DAYS_PER_YEAR = 365;
-    const EXPROPRIATION_DAYS = 365;
-
-    // Annual operating & maintenance costs for newly built infrastructure/vehicles only.
-    const ANNUAL_OPERATING_COSTS = Object.freeze({
-        vehiclePerYear: Object.freeze({ g1000: 280_000, g1435: 480_000, monorail: 320_000 }),
-        trackKmPerYear: Object.freeze({ g1000: 120_000, g1435: 200_000, monorail: 150_000 }),
-        stationPerYear: Object.freeze({ g1000: 60_000, g1435: 120_000, monorail: 60_000 }),
-        depotPerYear: Object.freeze({ g1000: 250_000, g1435: 400_000, monorail: 250_000 }),
-    });
-
-    // What one new train costs, by the capacity the planner gives it (200, 400 and
-    // 250 places). Trams: ZET's December 2026 order, 20 for EUR 69.8M. Railway: a
-    // round figure above the EUR 5.3M paid per electric unit in 2020. Monorail: an
-    // assumption between the two.
-    const VEHICLE_PRICE_EUR = Object.freeze({ g1000: 3_500_000, g1435: 6_000_000, monorail: 4_500_000 });
+    const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
 
     function normalizeGaugeKey(gauge) {
         if (gauge === 'g1435' || gauge === 'monorail' || gauge === 'g1000') return gauge;
         return 'g1000';
     }
 
+    // `lines` are what their trains do in a day: { trainHours, placeKm }.
     function computeAnnualOperatingCostEur({ tracks = [], stations = [], lines = [] } = {}) {
         let annualEur = 0;
         const trackGaugeById = new Map();
@@ -51,143 +30,48 @@
             const gauge = normalizeGaugeKey(track?.gauge);
             if (track?.id != null) trackGaugeById.set(track.id, gauge);
             const km = Math.max(0, Number(track?.lengthKm) || 0);
-            annualEur += km * ANNUAL_OPERATING_COSTS.trackKmPerYear[gauge];
+            annualEur += km * COSTS.trackKmYearEur[gauge];
         }
         for (const st of stations || []) {
             const gauge = normalizeGaugeKey(st?.gauge || trackGaugeById.get(st?.trackId));
             const isDepot = st?.stationType === 'depot';
             annualEur += isDepot
-                ? ANNUAL_OPERATING_COSTS.depotPerYear[gauge]
-                : ANNUAL_OPERATING_COSTS.stationPerYear[gauge];
+                ? COSTS.depotYearEur[gauge]
+                : COSTS.stationYearEur[gauge];
         }
-        for (const line of lines || []) {
-            const gauge = normalizeGaugeKey(line?.gauge);
-            const vehicles = Number.isFinite(Number(line?.vehicleCount))
-                ? Math.max(0, Number(line.vehicleCount))
-                : Array.isArray(line?.trains)
-                    ? line.trains.length
-                    : 0;
-            annualEur += vehicles * ANNUAL_OPERATING_COSTS.vehiclePerYear[gauge];
-        }
+        for (const { trainHours, placeKm } of lines) annualEur += DAYS_PER_YEAR * (trainHours * COSTS.trainHourEur + placeKm * COSTS.placeKmEur);
         return Math.round(annualEur);
     }
 
-    function annualAnnuityPayment(principalEur, annualRate, years) {
-        const p = Math.max(0, Number(principalEur) || 0);
-        if (p <= 0 || years <= 0) return 0;
-        if (!(annualRate > 0)) return p / years;
-        const factor = Math.pow(1 + annualRate, years);
-        return (p * annualRate * factor) / (factor - 1);
+    // Days are kept to a thousandth, rounded down so nothing happens later than now; a month's own last day counts
+    // as the month after it.
+    const monthOf = day => Math.floor(day / DAYS_PER_MONTH + 1e-4);
+    const keptDay = day => Math.floor(day * 1000 + 1e-6) / 1000;
+
+    // The monthly payment that clears a loan in `months`, interest included.
+    function monthlyPayment(principalEur, annualRate, months) {
+        const rate = annualRate / 12;
+        return Math.ceil(rate > 0 ? principalEur * rate / (1 - (1 + rate) ** -months) : principalEur / months);
     }
 
-    function createInitialState({ simulationActive = false, gameMode = false, infiniteMoney = true } = {}) {
-        return {
-            version: 2,
-            simulationActive: Boolean(simulationActive || gameMode),
-            infiniteMoney: infiniteMoney !== false,
-            cashEur: INITIAL_BUDGET_EUR,
-            simDaysElapsed: 0,
-            simEarningsEur: 0,
-            operatingCostsEur: 0,
-            cityTransfersEur: INITIAL_BUDGET_EUR,
-            landSalesEur: 0,
-            borrowedEur: 0,
-            debtServicePaidEur: 0,
-            buildSpendEur: 0,
-            expropriationSpendEur: 0,
-            nextLoanId: 1,
-            nextExpropriationId: 1,
-            loans: [],
-            soldParcels: [],
-            expropriations: [],
-        };
-    }
+    // The total each kind of entry counts towards, and its sign there.
+    const ENTRY_TOTALS = Object.freeze({
+        parcel: ['landSalesEur', 1], plot: ['landSalesEur', 1], charge: ['planChargesEur', 1], loan: ['borrowedEur', 1],
+        works: ['planWorksEur', -1], purchase: ['planPurchasesEur', -1], expropriation: ['expropriationSpendEur', -1],
+        repay: ['debtServicePaidEur', -1], build: ['buildSpendEur', -1],
+        // Whole sums out of budgets saved before the list was kept.
+        fares: ['simEarningsEur', 1], transfer: ['cityTransfersEur', 1], running: ['operatingCostsEur', -1],
+    });
+    const MONTH_TOTALS = Object.freeze([['simEarningsEur', 1], ['cityTransfersEur', 1], ['operatingCostsEur', -1], ['debtServicePaidEur', -1]]);
+    const MONTH_FIELDS = 7; // four sums of money, then residents, jobs and riders a day
+    const MAX_ENTRIES = 5000;
+    const MAX_MONTHS = 2400;
 
-    function normalizeSnapshot(initialSnapshot, fallbackActive = false) {
-        if (!initialSnapshot || typeof initialSnapshot !== 'object') {
-            return createInitialState({ simulationActive: fallbackActive, infiniteMoney: true });
-        }
-        const raw = cloneState(initialSnapshot);
-        const active = raw.simulationActive !== undefined
-            ? Boolean(raw.simulationActive)
-            : raw.gameMode !== undefined
-                ? Boolean(raw.gameMode)
-                : Boolean(fallbackActive);
-        const infinite = raw.infiniteMoney !== undefined ? Boolean(raw.infiniteMoney) : true;
-        const state = createInitialState({ simulationActive: active, infiniteMoney: infinite });
-        // A saved budget is public content anyone can submit: take only the known
-        // fields, each as the type it should be.
-        for (const [key, initial] of Object.entries(state)) {
-            if (typeof initial !== 'number' || key === 'version') continue;
-            const value = finite(raw[key], initial);
-            state[key] = key === 'cashEur' ? value : Math.max(0, value);
-        }
-        // Budgets saved before loans were totalled: what the other sums leave unexplained.
-        if (raw.borrowedEur === undefined && (records(raw.loans).length || state.debtServicePaidEur > 0)) {
-            state.borrowedEur = Math.max(0, state.cashEur - explainedCashEur(state));
-        }
-        state.loans = records(raw.loans).map((loan, index) => ({
-            id: index + 1,
-            principalEur: positive(loan.principalEur),
-            remainingEur: positive(loan.remainingEur),
-            interestRate: Math.min(1, positive(loan.interestRate, LOAN_ANNUAL_INTEREST_RATE)),
-            termYears: positive(loan.termYears, LOAN_TERM_YEARS),
-            yearsRemaining: positive(loan.yearsRemaining, LOAN_TERM_YEARS),
-            annualPaymentEur: positive(loan.annualPaymentEur),
-            issuedDay: positive(loan.issuedDay),
-        }));
-        state.soldParcels = parcels(raw.soldParcels).map(({ source, ...parcel }) => ({
-            ...parcel,
-            marketValueEur: positive(source.marketValueEur),
-            soldAtDay: positive(source.soldAtDay),
-        }));
-        state.expropriations = parcels(raw.expropriations).map(({ source, ...parcel }, index) => ({
-            id: index + 1,
-            ...parcel,
-            costEur: positive(source.costEur),
-            startedDay: positive(source.startedDay),
-            durationDays: positive(source.durationDays) || EXPROPRIATION_DAYS,
-            status: source.status === 'completed' ? 'completed' : 'pending',
-            completedDay: source.completedDay == null ? null : positive(source.completedDay),
-        }));
-        state.nextLoanId = state.loans.length + 1;
-        state.nextExpropriationId = state.expropriations.length + 1;
-        return state;
-    }
-
-    // The balance is these sums together; the Fund panel lists each of them.
-    function explainedCashEur(state) {
-        return state.cityTransfersEur + state.simEarningsEur + state.landSalesEur + state.borrowedEur
-            - state.operatingCostsEur - state.debtServicePaidEur - state.expropriationSpendEur - state.buildSpendEur;
-    }
-
-    const MAX_SAVED_RECORDS = 2000;
-
-    function finite(value, fallback = 0) {
-        return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-    }
-
-    function positive(value, fallback = 0) {
-        return Math.max(0, finite(value, fallback));
-    }
-
-    function records(list) {
-        return Array.isArray(list)
-            ? list.filter(item => item && typeof item === 'object').slice(0, MAX_SAVED_RECORDS)
-            : [];
-    }
-
-    function parcels(list) {
-        const label = value => (typeof value === 'string' ? value.slice(0, 80) : null);
-        return records(list).filter(item => Number.isFinite(item.parcelId)).map(source => ({
-            source,
-            parcelId: source.parcelId,
-            parcelNumber: label(source.parcelNumber),
-            district: label(source.district),
-            areaM2: positive(source.areaM2),
-            geometry: isAreaGeometry(source.geometry) ? source.geometry : null,
-        }));
-    }
+    const finite = (value, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+    const positive = (value, fallback = 0) => Math.max(0, finite(value, fallback));
+    const whole = value => Math.round(finite(value));
+    const list = (value, max) => (Array.isArray(value) ? value.filter(item => item && typeof item === 'object').slice(0, max) : []);
+    const label = value => (typeof value === 'string' ? value.slice(0, 80) : null);
 
     function isAreaGeometry(geometry) {
         const polygons = geometry?.type === 'Polygon' ? [geometry.coordinates]
@@ -200,23 +84,100 @@
         ));
     }
 
+    // A saved game is public content anyone can submit: known fields only, each as the type it should be.
+    function readEntry(raw, lastDay) {
+        const entry = { day: Math.min(lastDay, positive(raw.day)), type: raw.type, eur: whole(raw.eur) };
+        if (raw.type === 'param') {
+            return PARAMS.has(raw.key) && Number.isFinite(raw.value) && Number.isFinite(raw.from)
+                ? { ...entry, eur: 0, key: raw.key, from: PARAMS.clamp(raw.key, raw.from), value: PARAMS.clamp(raw.key, raw.value) } : null;
+        }
+        if (!Object.hasOwn(ENTRY_TOTALS, raw.type)) return null;
+        // Undone building returns money; everything else moves it one way.
+        if (raw.type !== 'build' && entry.eur * ENTRY_TOTALS[raw.type][1] < 0) return null;
+        if (raw.type === 'parcel' || raw.type === 'expropriation') {
+            if (!Number.isFinite(raw.parcelId)) return null;
+            Object.assign(entry, { parcelId: raw.parcelId, parcelNumber: label(raw.parcelNumber), district: label(raw.district),
+                areaM2: positive(raw.areaM2), geometry: isAreaGeometry(raw.geometry) ? raw.geometry : null });
+        }
+        if (['plot', 'charge', 'works', 'purchase'].includes(raw.type)) {
+            if (typeof raw.plan !== 'string' || raw.plan.length > 80) return null;
+            entry.plan = raw.plan;
+            if (raw.type !== 'plot') entry.keys = (Array.isArray(raw.keys) ? raw.keys : []).filter(key => typeof key === 'string').slice(0, MAX_ENTRIES).map(key => key.slice(0, 100));
+        }
+        if (raw.type === 'plot') {
+            if (typeof raw.key !== 'string') return null;
+            Object.assign(entry, { key: raw.key.slice(0, 100), areaM2: positive(raw.areaM2) });
+        }
+        return entry;
+    }
+
+    function emptyState({ infiniteMoney = true, params = {} } = {}) {
+        return { version: 3, infiniteMoney: infiniteMoney !== false, day: 0,
+            openingEur: PARAMS.valueOf(params, 'openingEur'), params, entries: [], months: [], loans: [] };
+    }
+
+    // Budgets saved by planner 1.9.0 and before kept totals: each becomes one entry, on the day it is known for.
+    function fromTotals(raw) {
+        const day = positive(raw.simDaysElapsed);
+        const parcel = (type, sign, dayField, priceField) => item => ({ ...item, type, day: item[dayField], eur: sign * positive(item[priceField]) });
+        const sold = list(raw.soldParcels, MAX_ENTRIES).map(parcel('parcel', 1, 'soldAtDay', 'marketValueEur'));
+        const taken = list(raw.expropriations, MAX_ENTRIES).map(parcel('expropriation', -1, 'startedDay', 'costEur'));
+        const loans = list(raw.loans, MAX_ENTRIES);
+        const opening = 20_000_000;
+        const sums = { fares: positive(raw.simEarningsEur), transfer: positive(raw.cityTransfersEur, opening) - opening, running: -positive(raw.operatingCostsEur),
+            repay: -positive(raw.debtServicePaidEur), build: -positive(raw.buildSpendEur) };
+        const sumOf = items => items.reduce((total, item) => total + whole(item.eur), 0);
+        const known = opening + sumOf(sold) + sumOf(taken) + sumOf(Object.values(sums).map(eur => ({ eur })));
+        sums.loan = positive(raw.borrowedEur, loans.length || raw.debtServicePaidEur > 0 ? positive(finite(raw.cashEur, known) - known) : 0);
+        return { infiniteMoney: raw.infiniteMoney, day, openingEur: opening,
+            entries: [...sold, ...taken, ...Object.entries(sums).filter(([, eur]) => whole(eur)).map(([type, eur]) => ({ type, day, eur }))].sort((a, b) => a.day - b.day),
+            months: Array.from({ length: Math.min(MAX_MONTHS, monthOf(day)) }, () => Array(MONTH_FIELDS).fill(0)),
+            loans: loans.map(loan => ({ remainingEur: loan.remainingEur, rate: loan.interestRate, monthlyEur: positive(loan.annualPaymentEur) / 12 })) };
+    }
+
+    function readState(saved) {
+        if (!saved || typeof saved !== 'object') return emptyState();
+        const raw = saved.version === 3 ? saved : fromTotals(saved);
+        const state = emptyState({ infiniteMoney: raw.infiniteMoney, params: PARAMS.changed(raw.params) });
+        state.openingEur = PARAMS.clamp('openingEur', finite(raw.openingEur, state.openingEur));
+        state.months = (Array.isArray(raw.months) ? raw.months : []).slice(0, MAX_MONTHS)
+            .map(month => Array.from({ length: MONTH_FIELDS }, (_, index) => positive(whole(Array.isArray(month) ? month[index] : 0))));
+        // The months say how much of the calendar has been counted; the day lies in the one after them.
+        const start = state.months.length * DAYS_PER_MONTH;
+        state.day = Math.min(start + DAYS_PER_MONTH - 0.01, Math.max(start, positive(raw.day)));
+        state.entries = list(raw.entries, MAX_ENTRIES).map(entry => readEntry(entry, state.day)).filter(Boolean).sort((a, b) => a.day - b.day);
+        state.loans = list(raw.loans, 100).map(loan => ({ remainingEur: positive(whole(loan.remainingEur)),
+            rate: Math.min(1, positive(loan.rate)), monthlyEur: Math.max(1, positive(whole(loan.monthlyEur))) })).filter(loan => loan.remainingEur > 0);
+        return state;
+    }
+
     // What the budget has paid for each object on the map (route, station, transfer,
     // the trains of a line). An object
     // keeps the part of its price that was free (built with infinite money, or
     // already there when the project was opened), so whatever changes its price
     // later (a tunnel, an undo, a removal) moves only money the budget really paid.
-    function createBuildLedger() {
+    // Work on it starts, and is paid for, on day `from`, and it opens on `day`: both Infinity while it is only planned,
+    // and then it costs nothing yet. `today` gives the budget's day, `priceOf` an object's price in the game, and `bornPlanned` whether a new object is only a plan.
+    function createBuildLedger({ today = () => 0, priceOf: price = object => object.cost, bornPlanned = () => false } = {}) {
         const entries = new WeakMap();
-        const priceOf = object => Math.max(0, Number(object.cost) || 0);
+        const priceOf = object => Math.max(0, Math.round(Number(price(object)) || 0));
         const entryOf = object => {
-            if (!entries.has(object)) entries.set(object, { freeEur: 0, paidEur: 0 });
+            if (!entries.has(object)) {
+                const day = bornPlanned(object) ? Infinity : today();
+                entries.set(object, { freeEur: 0, paidEur: 0, from: day, day });
+            }
             return entries.get(object);
         };
+
+        const isBuilt = object => entryOf(object).day <= today();
+        const isOrdered = object => entryOf(object).from < Infinity;
+        const plan = object => { entries.set(object, { freeEur: 0, paidEur: 0, from: Infinity, day: Infinity }); };
 
         // The total paid for these objects; objects no longer listed drop out of it.
         function settle(objects, { charge }) {
             let totalEur = 0;
             for (const object of objects) {
+                if (!isOrdered(object)) continue;
                 const entry = entryOf(object);
                 const price = priceOf(object);
                 if (charge) {
@@ -232,6 +193,7 @@
 
         // Another price for the same object changes nothing that was already paid.
         function setPaid(object, paidEur = entryOf(object).paidEur) {
+            if (!isOrdered(object)) return;
             const entry = entryOf(object);
             entry.paidEur = Math.max(0, Number(paidEur) || 0);
             entry.freeEur = priceOf(object) - entry.paidEur;
@@ -239,9 +201,10 @@
 
         // A route split in two passes its free part on by length.
         function split(object, parts) {
-            const { freeEur } = entryOf(object);
+            const { freeEur, from, day } = entryOf(object);
             const total = parts.reduce((sum, part) => sum + (Number(part.lengthKm) || 0), 0);
             for (const part of parts) {
+                Object.assign(entryOf(part), { from, day });
                 entryOf(part).freeEur = total > 0 ? freeEur * (Number(part.lengthKm) || 0) / total : freeEur / parts.length;
             }
         }
@@ -251,368 +214,286 @@
             entries.set(to, { ...entryOf(from) });
         }
 
-        return { settle, setPaid, split, carry, paidFor: object => entryOf(object).paidEur };
+        return { isBuilt, isOrdered, plan, settle, setPaid, split, carry, paidFor: object => entryOf(object).paidEur,
+            startOf: object => entryOf(object).from, dayOf: object => entryOf(object).day,
+            setDay(object, day, from = day) { Object.assign(entryOf(object), { from: Math.min(positive(from), positive(day)), day: positive(day) }); } };
     }
 
-    function cloneState(state) {
-        return JSON.parse(JSON.stringify(state));
-    }
+    function createController(saved = null, { onChange = null } = {}) {
+        let state, totals, view;
 
-    function totalDebtEur(state) {
-        return (state?.loans || []).reduce((sum, loan) => sum + Math.max(0, Number(loan.remainingEur) || 0), 0);
-    }
+        function use(next) {
+            state = next;
+            totals = { simEarningsEur: 0, cityTransfersEur: state.openingEur, operatingCostsEur: 0, debtServicePaidEur: 0, landSalesEur: 0, planChargesEur: 0,
+                planWorksEur: 0, planPurchasesEur: 0, borrowedEur: 0, expropriationSpendEur: 0, buildSpendEur: 0, cashEur: state.openingEur };
+            for (const entry of state.entries) count(ENTRY_TOTALS[entry.type], entry.eur);
+            for (const month of state.months) MONTH_TOTALS.forEach((total, index) => count(total, total[1] * month[index]));
+            view = null;
+        }
+        use(readState(saved));
 
-    function totalAnnualDebtServiceEur(state) {
-        return (state?.loans || []).reduce(
-            (sum, loan) => sum + (loan.remainingEur > 1 ? Math.max(0, Number(loan.annualPaymentEur) || 0) : 0),
-            0,
-        );
-    }
+        // Money moves here and nowhere else.
+        function count(total, eur) {
+            if (!total) return;
+            totals[total[0]] += total[1] * eur;
+            totals.cashEur += eur;
+        }
 
-    function createController(initialSnapshot = null, { onChange = null } = {}) {
-        let state = normalizeSnapshot(initialSnapshot, false);
+        function add(entry) {
+            const added = { day: Math.min(state.day, keptDay(state.day)), eur: 0, ...entry };
+            state.entries.push(added);
+            count(ENTRY_TOTALS[added.type], added.eur);
+            view = null;
+            return added;
+        }
+
+        // Many small movements of one kind in a month are one entry.
+        function merge(type, eur, rest = {}, keys = null) {
+            const month = monthOf(state.day);
+            const same = state.entries.findLast(entry => entry.type === type && entry.plan === rest.plan);
+            if (!same || monthOf(same.day) !== month) return add({ type, eur, ...rest, ...(keys && { keys }) });
+            same.eur += eur;
+            count(ENTRY_TOTALS[type], eur);
+            if (keys) same.keys.push(...keys);
+            else if (!same.eur) state.entries.splice(state.entries.indexOf(same), 1);
+            view = null;
+            return same;
+        }
 
         function emit(reason = 'mutation') {
             if (typeof onChange === 'function') onChange(getState(), reason);
         }
 
-        function isBudgetConstrained() {
-            return Boolean(state.simulationActive && !state.infiniteMoney);
+        const param = key => PARAMS.valueOf(state.params, key);
+        const isBudgetConstrained = () => !state.infiniteMoney;
+        const totalDebtEur = () => state.loans.reduce((sum, loan) => sum + loan.remainingEur, 0);
+        const started = () => state.entries.length > 0 || state.months.length > 0;
+
+        // The entries by kind, as the map and the panel list them; made again only when the list changed.
+        function lists() {
+            if (view) return view;
+            const of = type => state.entries.filter(entry => entry.type === type);
+            const plans = new Map();
+            for (const entry of state.entries) {
+                const field = { charge: 'paidEur', works: 'worksEur', purchase: 'purchaseEur' }[entry.type];
+                if (!field) continue;
+                if (!plans.has(entry.plan)) plans.set(entry.plan, { planCid: entry.plan, paidEur: 0, worksEur: 0, purchaseEur: 0, settled: { charge: new Set(), works: new Set(), purchase: new Set() } });
+                const plan = plans.get(entry.plan);
+                plan[field] += Math.abs(entry.eur);
+                for (const key of entry.keys) plan.settled[entry.type].add(key);
+            }
+            view = {
+                soldParcels: of('parcel').map(entry => ({ ...entry, marketValueEur: entry.eur, soldAtDay: entry.day })),
+                soldPlots: of('plot').map(entry => ({ planCid: entry.plan, key: entry.key, areaM2: entry.areaM2, priceEur: entry.eur, soldAtDay: entry.day })),
+                expropriations: of('expropriation').map(entry => ({ ...entry, costEur: -entry.eur, startedDay: entry.day, durationDays: COSTS.expropriationDays })),
+                planCharges: [...plans.values()],
+            };
+            return view;
         }
 
+        const isAcquired = (item, day = state.day) => day >= item.startedDay + item.durationDays;
+
         function getState() {
+            const { expropriations, ...rest } = lists();
             return {
-                ...state,
-                gameMode: isBudgetConstrained(),
+                ...totals, ...rest,
+                expropriations: expropriations.map(item => ({ ...item, status: isAcquired(item) ? 'completed' : 'pending' })),
+                version: state.version, openingEur: state.openingEur, infiniteMoney: state.infiniteMoney,
+                simDaysElapsed: state.day, params: state.params, standard: isStandard(), started: started(),
+                entries: state.entries, months: state.months, loans: state.loans,
                 budgetConstrained: isBudgetConstrained(),
-                totalDebtEur: totalDebtEur(state),
-                annualDebtServiceEur: totalAnnualDebtServiceEur(state),
-                remainingBorrowCapacityEur: Math.max(0, MAX_TOTAL_DEBT_EUR - totalDebtEur(state)),
-                currentYear: 1 + Math.floor(state.simDaysElapsed / DAYS_PER_YEAR),
-                dayOfYear: 1 + Math.floor(state.simDaysElapsed % DAYS_PER_YEAR),
+                totalDebtEur: totalDebtEur(),
+                annualDebtServiceEur: state.loans.reduce((sum, loan) => sum + loan.monthlyEur * 12, 0),
+                remainingBorrowCapacityEur: Math.max(0, param('debtLimitEur') - totalDebtEur()),
+                currentYear: 1 + Math.floor(state.day / DAYS_PER_YEAR),
+                dayOfYear: 1 + Math.floor(state.day % DAYS_PER_YEAR),
             };
         }
 
-        function serialize() {
-            return cloneState(state);
-        }
+        // Played at the standard settings and with a budget from its first day to now.
+        const isStandard = () => !Object.keys(state.params).length && !state.entries.some(entry => entry.type === 'param')
+            && state.months.every(month => month[1] > 0);
 
-        function hasSavedActivity() {
-            return (
-                state.soldParcels.length > 0 ||
-                state.expropriations.length > 0 ||
-                state.loans.length > 0 ||
-                state.buildSpendEur > 0 ||
-                state.simEarningsEur > 0 ||
-                state.operatingCostsEur > 0 ||
-                state.infiniteMoney === false ||
-                Math.abs(state.cashEur - INITIAL_BUDGET_EUR) > 1
-            );
-        }
+        const serialize = () => JSON.parse(JSON.stringify({ ...state, day: keptDay(state.day) }));
 
-        function serializeForProject() {
-            if (!hasSavedActivity()) return null;
-            const snap = cloneState(state);
-            delete snap.gameMode;
-            return snap;
-        }
+        const hasSavedActivity = () => state.entries.some(entry => entry.eur) || state.infiniteMoney === false || Object.keys(state.params).length > 0;
 
-        function loadSnapshot(snapshot, { keepSimulationActive = false, emitChange = true } = {}) {
-            const fallbackActive = keepSimulationActive ? state.simulationActive : false;
-            state = normalizeSnapshot(snapshot, fallbackActive);
-            if (keepSimulationActive) state.simulationActive = fallbackActive;
-            if (emitChange) emit('load');
+        function loadSnapshot(snapshot) {
+            use(readState(snapshot));
+            emit('load');
             return getState();
         }
 
-        function setSimulationActive(enabled) {
-            const next = Boolean(enabled);
-            if (state.simulationActive === next) return getState();
-            state.simulationActive = next;
-            emit('mode');
+        // A new game: its first day, its opening budget and the settings as they are now.
+        function start() {
+            use(emptyState({ ...state, infiniteMoney: false }));
+            emit('start');
             return getState();
         }
 
-        function setInfiniteMoney(enabled) {
-            const next = Boolean(enabled);
-            if (state.infiniteMoney === next) return getState();
-            state.infiniteMoney = next;
-            emit('mode');
+        // Money is without limit again. What was sold and borrowed stays in the list.
+        function stop() {
+            state.infiniteMoney = true;
+            emit('stop');
             return getState();
+        }
+
+        // A change made once the game runs is part of its story; one before that is how it starts.
+        function setParam(key, value) {
+            const next = PARAMS.clamp(key, Number(value));
+            const from = param(key);
+            if (next === from) return false;
+            if (started()) {
+                const same = state.entries.findLast(entry => entry.type === 'param' && entry.key === key);
+                if (same && monthOf(same.day) === monthOf(state.day)) {
+                    same.value = next;
+                    if (same.from === next) state.entries.splice(state.entries.indexOf(same), 1);
+                } else add({ type: 'param', key, from, value: next });
+            }
+            state.params = PARAMS.changed({ ...state.params, [key]: next });
+            if (key === 'openingEur' && !started()) use({ ...state, openingEur: next });
+            view = null;
+            emit('param');
+            return true;
         }
 
         function canAfford(costEur) {
-            const cost = Math.max(0, Number(costEur) || 0);
-            if (!isBudgetConstrained() || cost <= 0) {
-                return { ok: true, requiredEur: cost, availableEur: state.cashEur, shortfallEur: 0 };
-            }
-            if (state.cashEur + 1 >= cost) {
-                return { ok: true, requiredEur: cost, availableEur: state.cashEur, shortfallEur: 0 };
-            }
-            return {
-                ok: false,
-                requiredEur: cost,
-                availableEur: state.cashEur,
-                shortfallEur: Math.max(0, cost - state.cashEur),
-            };
+            const requiredEur = positive(Number(costEur));
+            const ok = !isBudgetConstrained() || requiredEur <= 0 || totals.cashEur + 1 >= requiredEur;
+            return { ok, requiredEur, availableEur: totals.cashEur, shortfallEur: ok ? 0 : requiredEur - totals.cashEur };
         }
 
         // The build budget has paid this much for what stands on the map now; the
         // difference from before is spent or comes back.
         function setBuildSpend(totalEur) {
-            const total = Math.max(0, Number(totalEur) || 0);
-            const change = total - state.buildSpendEur;
-            if (Math.abs(change) < 0.5) return 0;
-            state.cashEur -= change;
-            state.buildSpendEur = total;
+            const change = Math.max(0, whole(totalEur)) - totals.buildSpendEur;
+            if (!change) return 0;
+            merge('build', -change);
             emit('build');
             return change;
         }
 
-        function settleDays(deltaDays, { annualFareEur = 0, annualOperatingCostEur = 0, reason = 'tick' } = {}) {
-            if (!Number.isFinite(deltaDays) || deltaDays <= 0) return { completedExpropriations: [] };
-            const yearFrac = deltaDays / DAYS_PER_YEAR;
-            state.simDaysElapsed += deltaDays;
-            const money = state.infiniteMoney
-                ? { fareEur: 0, transferEur: 0, operatingCostEur: 0, debtPaidEur: 0 }
-                : settleMoney(yearFrac, { annualFareEur, annualOperatingCostEur });
-
-            // Advance active expropriations (~1 year each)
-            const completedExpropriations = [];
-            for (const item of state.expropriations) {
-                if (item.status === 'pending' && state.simDaysElapsed >= item.startedDay + item.durationDays) {
-                    item.status = 'completed';
-                    item.completedDay = state.simDaysElapsed;
-                    completedExpropriations.push(item);
-                }
-            }
-
-            emit(completedExpropriations.length > 0 ? 'expropriation-complete' : reason);
-            return { ...money, completedExpropriations };
-        }
-
-        function settleMoney(yearFrac, { annualFareEur, annualOperatingCostEur }) {
-            // Fares follow the same calendar as the costs they pay for.
-            const fare = Math.max(0, Number(annualFareEur) || 0) * yearFrac;
-            state.cashEur += fare;
-            state.simEarningsEur += fare;
-
-            // Annual tracked-transport transfer from city budget (20M EUR/yr)
-            const transfer = ANNUAL_CITY_TRANSFER_EUR * yearFrac;
-            state.cashEur += transfer;
-            state.cityTransfersEur += transfer;
-
-            // Operating & maintenance costs for newly built infrastructure & vehicles
-            const opCost = Math.max(0, Number(annualOperatingCostEur) || 0) * yearFrac;
-            if (opCost > 0) {
-                state.cashEur -= opCost;
-                state.operatingCostsEur += opCost;
-            }
-
-            // Loan amortization (interest + principal)
-            let debtPaid = 0;
-            const survivingLoans = [];
+        // Pays one month's loan instalments, interest first.
+        function payLoans() {
+            let paidEur = 0;
             for (const loan of state.loans) {
-                if (loan.remainingEur <= 1) continue;
-                const interest = loan.remainingEur * loan.interestRate * yearFrac;
-                const scheduled = loan.annualPaymentEur * yearFrac;
-                const maxTotal = loan.remainingEur + interest;
-                const payment = Math.min(scheduled, maxTotal);
-                const principalPaid = Math.max(0, payment - interest);
-                loan.remainingEur = Math.max(0, loan.remainingEur - principalPaid);
-                loan.yearsRemaining = Math.max(0, loan.yearsRemaining - yearFrac);
-                debtPaid += payment;
-                if (loan.remainingEur > 1) survivingLoans.push(loan);
+                const owedEur = loan.remainingEur + Math.round(loan.remainingEur * loan.rate / 12);
+                const payment = Math.min(loan.monthlyEur, owedEur);
+                loan.remainingEur = owedEur - payment;
+                paidEur += payment;
             }
-            state.loans = survivingLoans;
-            if (debtPaid > 0) {
-                state.cashEur -= debtPaid;
-                state.debtServicePaidEur += debtPaid;
-            }
-            return { fareEur: fare, transferEur: transfer, operatingCostEur: opCost, debtPaidEur: debtPaid };
+            state.loans = state.loans.filter(loan => loan.remainingEur > 0);
+            return paidEur;
         }
 
-        function advanceSimDays(deltaDays, { annualFareEur = 0, annualOperatingCostEur = 0 } = {}) {
-            const days = Number(deltaDays);
-            if (!Number.isFinite(days) || days <= 0) return null;
-            return settleDays(days, { annualFareEur, annualOperatingCostEur });
+        // This month's part of a year's sum in whole euros; twelve of them make exactly the year.
+        function monthShare(annualEur) {
+            const month = state.months.length % 12, eur = positive(annualEur);
+            return Math.round(eur * (month + 1) / 12) - Math.round(eur * month / 12);
         }
 
-        function advanceOneYear({ annualFareEur = 0, annualOperatingCostEur = 0 } = {}) {
-            return settleDays(DAYS_PER_YEAR, { annualFareEur, annualOperatingCostEur, reason: 'advance-year' });
+        // Moves the calendar. Every month that ends on the way is counted by itself: `monthly(day)` says what the
+        // network then earns and costs in a year, whom it reaches, and what each plan owes by that day.
+        function advance(days, monthly = () => ({})) {
+            if (!(Number.isFinite(days) && days > 0)) return { months: 0, completedExpropriations: [] };
+            const before = state.day, target = state.day + days;
+            let closed = 0;
+            while (state.months.length < MAX_MONTHS && monthOf(target) > state.months.length) {
+                state.day = (state.months.length + 1) * DAYS_PER_MONTH;
+                const { annualFareEur = 0, annualOperatingCostEur = 0, residents = 0, jobs = 0, ridersPerDay = 0, bills = [] } = monthly(state.day) || {};
+                const moves = state.infiniteMoney ? [0, 0, 0, 0]
+                    : [monthShare(annualFareEur), monthShare(param('transferEur')), monthShare(annualOperatingCostEur), payLoans()];
+                MONTH_TOTALS.forEach((total, index) => count(total, total[1] * moves[index]));
+                state.months.push([...moves, ...[residents, jobs, ridersPerDay].map(value => positive(whole(value)))]);
+                for (const bill of bills) settlePlan(bill);
+                closed += 1;
+            }
+            state.day = target;
+            const completedExpropriations = lists().expropriations.filter(item => isAcquired(item) && !isAcquired(item, before));
+            emit(completedExpropriations.length ? 'expropriation-complete' : 'tick');
+            return { months: closed, completedExpropriations };
+        }
+
+        // What has fallen due between a plan and the city: charges for its plots, or its streets, parks and squares and the
+        // property bought for them. Each is settled once, at the price of that month, also when the plan is taken off
+        // the project and added again. With infinite money it is free for good. The balance may go below zero.
+        function settlePlan({ type, plan, items }) {
+            const settled = lists().planCharges.find(item => item.planCid === plan)?.settled[type];
+            const due = items.filter(({ key }) => !settled?.has(key));
+            if (!due.length) return;
+            const eur = state.infiniteMoney ? 0 : ENTRY_TOTALS[type][1] * due.reduce((sum, item) => sum + whole(item.eur), 0);
+            merge(type, eur, { plan }, due.map(({ key }) => key));
         }
 
         function takeLoan(amountEur) {
-            const amount = Math.round(Number(amountEur) || 0);
+            const amount = whole(Number(amountEur));
             if (amount <= 0) return { ok: false, reason: 'invalid-amount' };
-            const currentDebt = totalDebtEur(state);
-            if (currentDebt + amount > MAX_TOTAL_DEBT_EUR) {
-                return {
-                    ok: false,
-                    reason: 'debt-limit',
-                    remainingCapacityEur: Math.max(0, MAX_TOTAL_DEBT_EUR - currentDebt),
-                };
-            }
-            const loan = {
-                id: state.nextLoanId++,
-                principalEur: amount,
-                remainingEur: amount,
-                interestRate: LOAN_ANNUAL_INTEREST_RATE,
-                termYears: LOAN_TERM_YEARS,
-                yearsRemaining: LOAN_TERM_YEARS,
-                annualPaymentEur: Math.round(annualAnnuityPayment(amount, LOAN_ANNUAL_INTEREST_RATE, LOAN_TERM_YEARS)),
-                issuedDay: state.simDaysElapsed,
-            };
-            state.loans.push(loan);
-            state.cashEur += amount;
-            state.borrowedEur += amount;
+            const roomEur = Math.max(0, param('debtLimitEur') - totalDebtEur());
+            if (amount > roomEur) return { ok: false, reason: 'debt-limit', remainingCapacityEur: roomEur };
+            const rate = param('loanRate') / 100;
+            state.loans.push({ remainingEur: amount, rate, monthlyEur: monthlyPayment(amount, rate, param('loanYears') * 12) });
+            add({ type: 'loan', eur: amount });
             emit();
-            return { ok: true, loan };
+            return { ok: true };
         }
 
         function repayLoan(amountEur) {
-            const requested = Math.round(Number(amountEur) || 0);
-            const debt = totalDebtEur(state);
+            const requested = whole(Number(amountEur)), debt = totalDebtEur();
             if (requested <= 0 || debt <= 0) return { ok: false, reason: 'nothing-to-repay' };
-            const payable = Math.min(requested, debt, Math.floor(state.cashEur));
-            if (payable <= 0) return { ok: false, reason: 'insufficient-cash' };
-            let remainingToApply = payable;
-            const surviving = [];
+            const repaidEur = Math.min(requested, debt, Math.floor(totals.cashEur));
+            if (repaidEur <= 0) return { ok: false, reason: 'insufficient-cash' };
+            let left = repaidEur;
             for (const loan of state.loans) {
-                if (remainingToApply > 0 && loan.remainingEur > 0) {
-                    const cut = Math.min(loan.remainingEur, remainingToApply);
-                    loan.remainingEur -= cut;
-                    remainingToApply -= cut;
-                }
-                if (loan.remainingEur > 1) surviving.push(loan);
+                const cut = Math.min(loan.remainingEur, left);
+                loan.remainingEur -= cut;
+                left -= cut;
             }
-            state.loans = surviving;
-            state.cashEur -= payable;
-            state.debtServicePaidEur += payable;
+            state.loans = state.loans.filter(loan => loan.remainingEur > 0);
+            merge('repay', -repaidEur);
             emit();
-            return { ok: true, repaidEur: payable };
+            return { ok: true, repaidEur };
         }
 
-        function isParcelSold(parcelId) {
-            return state.soldParcels.some(p => Number(p.parcelId) === Number(parcelId));
-        }
+        const isParcelSold = parcelId => lists().soldParcels.some(parcel => parcel.parcelId === Number(parcelId));
+        const getParcelExpropriation = parcelId => getState().expropriations.find(parcel => parcel.parcelId === Number(parcelId)) || null;
+        const aboutParcel = parcel => ({ parcelId: Number(parcel.parcel_id), parcelNumber: parcel.parcel_number || null, district: parcel.district || null,
+            areaM2: Number(parcel.area_m2) || 0, geometry: parcel.geometry || null });
 
-        function getParcelExpropriation(parcelId) {
-            return state.expropriations.find(p => Number(p.parcelId) === Number(parcelId)) || null;
-        }
-
-        function sellCityParcel(parcel) {
-            if (!parcel || !Number.isFinite(Number(parcel.parcel_id))) {
-                return { ok: false, reason: 'invalid-parcel' };
-            }
-            if (!parcel.is_sellable) {
-                return { ok: false, reason: 'not-sellable' };
-            }
-            if (isParcelSold(parcel.parcel_id)) {
-                return { ok: false, reason: 'already-sold' };
-            }
-            const value = Math.round(Number(parcel.market_value_eur) || 0);
-            if (value <= 0) return { ok: false, reason: 'no-valuation' };
-            const sale = {
-                parcelId: Number(parcel.parcel_id),
-                parcelNumber: parcel.parcel_number || null,
-                district: parcel.district || null,
-                areaM2: Number(parcel.area_m2) || 0,
-                marketValueEur: value,
-                soldAtDay: state.simDaysElapsed,
-                geometry: parcel.geometry || null,
-            };
-            state.soldParcels.push(sale);
-            state.cashEur += value;
-            state.landSalesEur += value;
+        function sellCityParcel(parcel, priceEur) {
+            if (!Number.isFinite(Number(parcel?.parcel_id))) return { ok: false, reason: 'invalid-parcel' };
+            if (!parcel.is_sellable) return { ok: false, reason: 'not-sellable' };
+            if (isParcelSold(parcel.parcel_id)) return { ok: false, reason: 'already-sold' };
+            if (!(whole(priceEur) > 0)) return { ok: false, reason: 'no-valuation' };
+            const sale = add({ type: 'parcel', eur: whole(priceEur), ...aboutParcel(parcel) });
             emit();
             return { ok: true, sale };
         }
 
-        function startExpropriation(parcel) {
-            if (!parcel || !Number.isFinite(Number(parcel.parcel_id))) {
-                return { ok: false, reason: 'invalid-parcel' };
-            }
-            if (parcel.is_city_owned || parcel.is_public) {
-                return { ok: false, reason: 'already-public' };
-            }
-            if (getParcelExpropriation(parcel.parcel_id)) {
-                return { ok: false, reason: 'already-in-progress' };
-            }
-            const cost = Math.round(Number(parcel.market_value_eur) || 0);
+        // The city's part of plots in a UGT plan, at their price with the plan's building rights.
+        function sellPlanPlots(plan, plots) {
+            const sold = new Set(lists().soldPlots.filter(plot => plot.planCid === plan).map(plot => plot.key));
+            const sales = plots.filter(plot => !sold.has(plot.key) && plot.priceEur > 0)
+                .map(plot => add({ type: 'plot', eur: whole(plot.priceEur), plan, key: plot.key, areaM2: plot.areaM2 }));
+            if (sales.length) emit();
+            return { ok: sales.length > 0, count: sales.length, totalEur: sales.reduce((sum, sale) => sum + sale.eur, 0) };
+        }
+
+        function startExpropriation(parcel, costEur) {
+            if (!Number.isFinite(Number(parcel?.parcel_id))) return { ok: false, reason: 'invalid-parcel' };
+            if (parcel.is_city_owned || parcel.is_public) return { ok: false, reason: 'already-public' };
+            if (getParcelExpropriation(parcel.parcel_id)) return { ok: false, reason: 'already-in-progress' };
+            const cost = whole(costEur);
             if (cost <= 0) return { ok: false, reason: 'no-valuation' };
-            if (isBudgetConstrained() && state.cashEur < cost) {
-                return {
-                    ok: false,
-                    reason: 'insufficient-cash',
-                    shortfallEur: cost - state.cashEur,
-                };
-            }
-            const entry = {
-                id: state.nextExpropriationId++,
-                parcelId: Number(parcel.parcel_id),
-                parcelNumber: parcel.parcel_number || null,
-                district: parcel.district || null,
-                areaM2: Number(parcel.area_m2) || 0,
-                costEur: cost,
-                startedDay: state.simDaysElapsed,
-                durationDays: EXPROPRIATION_DAYS,
-                status: 'pending',
-                completedDay: null,
-                geometry: parcel.geometry || null,
-            };
-            state.expropriations.push(entry);
-            state.cashEur -= cost;
-            state.expropriationSpendEur += cost;
+            if (isBudgetConstrained() && totals.cashEur < cost) return { ok: false, reason: 'insufficient-cash', shortfallEur: cost - totals.cashEur };
+            const expropriation = add({ type: 'expropriation', eur: -cost, ...aboutParcel(parcel) });
             emit('expropriation');
-            return { ok: true, expropriation: entry };
+            return { ok: true, expropriation };
         }
 
-        function reset() {
-            const keepActive = state.simulationActive;
-            const keepInfinite = state.infiniteMoney;
-            state = createInitialState({ simulationActive: keepActive, infiniteMoney: keepInfinite });
-            emit('reset');
-            return getState();
-        }
-
-        return {
-            getState,
-            serialize,
-            serializeForProject,
-            hasSavedActivity,
-            loadSnapshot,
-            setSimulationActive,
-            setInfiniteMoney,
-            setGameMode: setSimulationActive,
-            canAfford,
-            setBuildSpend,
-            advanceSimDays,
-            advanceOneYear,
-            takeLoan,
-            repayLoan,
-            isParcelSold,
-            getParcelExpropriation,
-            sellCityParcel,
-            startExpropriation,
-            reset,
-        };
+        return { getState, serialize, hasSavedActivity, loadSnapshot, start, stop, param, setParam, canAfford, setBuildSpend, advance,
+            takeLoan, repayLoan, isParcelSold, getParcelExpropriation, sellCityParcel, sellPlanPlots, startExpropriation };
     }
 
-    return Object.freeze({
-        ANNUAL_CITY_TRANSFER_EUR,
-        INITIAL_BUDGET_EUR,
-        LOAN_ANNUAL_INTEREST_RATE,
-        LOAN_TERM_YEARS,
-        MAX_TOTAL_DEBT_EUR,
-        DAYS_PER_YEAR,
-        EXPROPRIATION_DAYS,
-        ANNUAL_OPERATING_COSTS,
-        VEHICLE_PRICE_EUR,
-        annualAnnuityPayment,
-        computeAnnualOperatingCostEur,
-        createInitialState,
-        createBuildLedger,
-        createController,
-    });
+    return Object.freeze({ DAYS_PER_YEAR, DAYS_PER_MONTH, COSTS, ENTRY_TOTALS,
+        monthOf, keptDay, monthlyPayment, computeAnnualOperatingCostEur, createBuildLedger, createController });
 });
