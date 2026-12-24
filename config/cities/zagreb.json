@@ -160,6 +160,12 @@
         "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/SLJEME.mp3",
         "name": "Radio Sljeme"
       },
+      "bakedTiles": {
+        "manifestUrl": "station3d/baked-city/manifest.json",
+        "zoom": 16,
+        "radius": 2,
+        "keepRadius": 3
+      },
       "styleFrom": "nearest-city",
       "terrain": {
         "surfaceStyle": "grass",
