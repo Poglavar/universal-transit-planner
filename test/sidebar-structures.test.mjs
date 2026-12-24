@@ -39,7 +39,7 @@ function fixture() {
 
 test('the sidebar and shared links open the same structures and elevation view', () => {
     const sidebar = source('planner-sidebar.js');
-    assert.match(sidebar, /files\.prepend\(viewer,\s*ugt\)/);
+    assert.match(sidebar, /files\.prepend\(ugt\)/);
 assert.match(transit, /openTrackList\(button\.dataset\.trackTool, track\);/);
     const deepLink=transit.slice(transit.indexOf("const list = urlParams.has('chainage')"));
     assert.match(deepLink,/openListWithProfile\(list, track, !openedWithMapView\)/);

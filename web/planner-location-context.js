@@ -5,7 +5,7 @@
     if (typeof module === 'object' && module.exports) module.exports = api;
     if (root) root.__plannerLocationContext = api;
 }(typeof window !== 'undefined' ? window : globalThis, function buildPlannerLocationContext() {
-    const MAP_VIEW_PARAMS = Object.freeze(['lat', 'lon', 'zoom']);
+    const MAP_VIEW_PARAMS = Object.freeze(['lat', 'lon', 'zoom', 'view', 'bearing', 'tilt']);
 
     function knownLocationId(value, registry) {
         const id = String(value || '').trim().toLowerCase();
@@ -25,17 +25,25 @@
     }
 
     // The exact map view a link asks for (lat, lon and zoom), or null. lat and lon
-    // without zoom only say where to start: a loaded project is then shown whole.
+    // without zoom only say where to start: a loaded project is then shown whole. A link
+    // to the 3D view (view=3d) also holds its look: which way it faces and how far from
+    // straight down, in degrees.
     function mapViewFromUrl(search) {
         const params = new URLSearchParams(search || '');
-        const [lat, lon, zoom] = MAP_VIEW_PARAMS.map(name => Number.parseFloat(params.get(name)));
-        return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && zoom >= 0 ? { lat, lon, zoom } : null;
+        const [lat, lon, zoom, , bearing, tilt] = MAP_VIEW_PARAMS.map(name => Number.parseFloat(params.get(name)));
+        if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && zoom >= 0)) return null;
+        return { lat, lon, zoom, ...(params.get('view') === '3d' ? { look: { bearing, tilt } } : {}) };
     }
 
-    function setMapView(url, { lat, lon, zoom }) {
+    function setMapView(url, { lat, lon, zoom, look = null }) {
         url.searchParams.set('lat', lat.toFixed(6));
         url.searchParams.set('lon', lon.toFixed(6));
         url.searchParams.set('zoom', String(Number(zoom.toFixed(2))));
+        const inLook = { view: look && '3d', bearing: look?.bearing.toFixed(0), tilt: look?.tilt.toFixed(0) };
+        for (const [name, value] of Object.entries(inLook)) {
+            if (value) url.searchParams.set(name, value);
+            else url.searchParams.delete(name);
+        }
     }
 
     function initialLocationId(search, registry, fallback = null) {

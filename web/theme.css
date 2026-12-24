@@ -500,6 +500,15 @@
 }
 
 /* Floating map controls, legends, clock, revenue HUD, toasts */
+:root[data-resolved-theme="dark"] .map-view-switch {
+    border-color: var(--border-default);
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow-md);
+}
+:root[data-resolved-theme="dark"] .map-view-switch button { color: var(--text-secondary); }
+:root[data-resolved-theme="dark"] .map-view-switch button:hover:not(:disabled) { background: var(--surface-control-hover); color: var(--text-primary); }
+:root[data-resolved-theme="dark"] .map-view-switch button[aria-pressed="true"],
+:root[data-resolved-theme="dark"] .map-view-switch button[aria-pressed="true"]:hover:not(:disabled) { background: #2563eb; color: #fff; }
 :root[data-resolved-theme="dark"] .map-action-toggle {
     background: var(--surface-elevated);
     color: var(--text-primary);

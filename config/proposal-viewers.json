@@ -4,7 +4,7 @@
     {
       "id": "zagreb-city-map",
       "label": { "hr": "Grad u 3D", "en": "3D city" },
-      "adapter": "planner-embed-v1",
+      "adapter": "planner-embed-v2",
       "path": "/zgrade/3d",
       "localUrl": "http://localhost:8099/3d",
       "bounds": { "west": 15.72, "south": 45.62, "east": 16.28, "north": 46.02 }

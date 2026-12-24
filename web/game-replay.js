@@ -72,6 +72,7 @@
 
     function open() {
         if (shown !== null || !(budgetDay() > 0)) return;
+        root.view3d?.showMap(); // the network of the past is drawn on the flat map only
         wasUnlocked = isEditingUnlocked();
         root.sectionPicker.close();
         if (selectedObject) deselectObject();

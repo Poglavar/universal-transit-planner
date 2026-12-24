@@ -98,6 +98,7 @@
             return;
         }
         root.gameReplay?.close();
+        root.view3d?.showMap();
         setMode('explore');
         if (selectedObject) deselectObject();
         closeSidebarOnMobile();

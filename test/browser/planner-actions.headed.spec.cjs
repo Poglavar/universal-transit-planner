@@ -534,20 +534,20 @@ test.describe('height profile', () => {
   test('3D pregled stays closed until its button is pressed', async ({ page }) => {
     await editHeights(page);
     await expect(page.locator('#openReliefPreview')).toBeEnabled();
-    await expect(page.locator('.relief-preview-panel')).toHaveCount(0);
+    await expect(page.locator('.view-3d')).toHaveCount(0);
   });
 
   // Zagreb's 3D viewers are its city map (45.62–46.02° N), then the relief viewer for the rest of
   // Croatia. A route in Split is past the city map and opens in the relief viewer.
-  test('a route in Split, past the city map, keeps 3D pregled and opens in "Reljef u 3D"', async ({ page }) => {
+  test('a route in Split, past the city map, keeps 3D and takes it from "Reljef u 3D"', async ({ page }) => {
     await page.evaluate(() => map.setView([43.51, 16.44], map.getZoom(), { animate: false }));
     await editHeights(page);
     const lats = await page.evaluate(() => project.tracks.at(-1).latlngs.map(point => point[0]));
     expect(Math.max(...lats)).toBeLessThan(45.62);
     await expect(page.locator('#openReliefPreview')).toBeEnabled();
-    expect(await page.evaluate(() => ReliefViewerLink.pickViewer(CITY_CONFIG.proposalViewers,
-      ReliefViewerLink.projectPoints(project))?.id)).toBe('hr-reljef');
-    await expect(page.locator('#openReliefViewer')).toHaveText('Reljef u 3D');
+    expect(await page.evaluate(() => ViewerLink.pickViewer(CITY_CONFIG.proposalViewers,
+      ViewerLink.projectPoints(project))?.id)).toBe('hr-reljef');
+    await expect(page.locator('[data-map-view="3d"]')).toHaveAttribute('title', 'Reljef u 3D (3)');
   });
 
   // A city with no 3D viewer set up (here Zagreb's config served with an empty list): both 3D
@@ -566,12 +566,11 @@ test.describe('height profile', () => {
     const preview = page.locator('#openReliefPreview');
     await expect(preview).toBeDisabled();
     await expect(preview).toHaveAttribute('title', /nije postavljen 3D preglednik.*„Vidi” na stanici ili „U kabinu” na vlaku/);
-    const viewerButton = page.locator('#openReliefViewer');
-    await expect(viewerButton).toHaveText('3D preglednik');
+    const viewerButton = page.locator('[data-map-view="3d"]');
     await expect(viewerButton).toBeDisabled();
     await expect(viewerButton).toHaveAttribute('title', /nije postavljen 3D preglednik/);
     await expect(viewerButton).not.toHaveClass(/capability-unavailable/);
-    await expect(page.locator('.relief-preview-panel')).toHaveCount(0);
+    await expect(page.locator('.view-3d')).toHaveCount(0);
   });
 
   // A city far from any viewer, without the planner's own 3D (Station3D) either, as a new
@@ -588,7 +587,7 @@ test.describe('height profile', () => {
     await waitForPlanner(page);
     expect(await page.evaluate(() => [CITY_CONFIG.proposalViewers, CAPABILITIES.station3d])).toEqual([[], false]);
     await editHeights(page);
-    for (const id of ['#openReliefPreview', '#openReliefViewer']) {
+    for (const id of ['#openReliefPreview', '[data-map-view="3d"]']) {
       const button = page.locator(id);
       await expect(button).toBeVisible();
       await expect(button).toBeDisabled();

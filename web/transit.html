@@ -18,7 +18,7 @@
         document.documentElement.classList.add('i18n-pending');
         window.setTimeout(() => document.documentElement.classList.remove('i18n-pending'), 2000);
     </script>
-    <script src="i18n.js?v=20261224-9"></script>
+    <script src="i18n.js?v=20261225-1"></script>
     <script src="corridor-format.js?v=20261219-1"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Universal Transit Planner</title>
@@ -39,7 +39,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261224-11">
+    <link rel="stylesheet" href="transit.css?v=20261225-1">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261224-9">
     <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
@@ -48,7 +48,7 @@
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
     <link href="planner-sidebar.css?v=20261224-12" rel="stylesheet">
-    <link rel="stylesheet" href="theme.css?v=20261224-15">
+    <link rel="stylesheet" href="theme.css?v=20261225-1">
 </head>
 
 <body data-page="planner">
@@ -143,11 +143,6 @@
         </div>
 
         <div class="control-group reference-toggle-group">
-            <!-- The toggle and the button share a row: one shades the map by
-                 height here, the other opens the same proposal in a 3D viewer
-                 (the city's 3D map, the relief viewer); transit.js gives the
-                 button that viewer's name. They belong together even though only
-                 one is a layer. -->
             <div class="compact-toggle-row">
                 <label class="compact-toggle" for="toggleTerrainMap" data-requires-capability="terrainTiles">
                     <span class="compact-toggle-switch">
@@ -156,9 +151,6 @@
                     </span>
                     <span id="toggleTerrainMapText" class="compact-toggle-label">Reljef</span>
                 </label>
-                <button id="openReliefViewer" class="relief-viewer-btn" type="button" disabled
-                    data-requires-capability="persistence"
-                    title="Spremite projekt da biste ga otvorili u 3D pregledniku">3D preglednik</button>
             </div>
         </div>
 
@@ -546,7 +538,7 @@
                     aria-label="Popis objekata na mreži">📋 <span>Objekti</span></button>
                 <!-- The live 3D preview follows the stripe: opens with the
                      dock, closes with its ×, reopens from here. Wired in
-                     relief-preview.js. -->
+                     view-3d.js. -->
                 <button id="openReliefPreview" class="elevation-dock-3d" type="button"
                     title="Živi 3D pregled trase — prati čvor koji uređujete">⛰ <span>3D pregled</span></button>
                 <button class="elevation-dock-settings-btn" type="button"
@@ -607,6 +599,11 @@
     </div>
 
     <div id="mapActionToolbar" class="map-action-toolbar" role="toolbar" aria-label="Alati za uređivanje mreže">
+        <!-- The flat map or the city in 3D (view-3d.js) -->
+        <div id="mapViewSwitch" class="map-view-switch" role="group" aria-label="Prikaz karte">
+            <button type="button" data-map-view="2d" aria-pressed="true" title="Karta za crtanje i uređivanje (3)">2D</button>
+            <button type="button" data-map-view="3d" aria-pressed="false">3D</button>
+        </div>
         <button id="undoMapAction" class="map-action-toggle map-action-undo hidden" type="button"
             aria-label="Poništi" title="Poništi (Ctrl/Cmd+Z)">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -670,7 +667,7 @@
          manifest registry then fills the boundary only when no pack did. -->
     <script>window.__transitCityPack.load('prePlanner');</script>
     <script src="location-registry.js"></script>
-    <script src="planner-location-context.js?v=20261224-12"></script>
+    <script src="planner-location-context.js?v=20261225-1"></script>
     <!-- Pure OSM/authored electrification resolver shared with the map and 3D world. -->
     <script src="track-electrification.js?v=20261222-1"></script>
     <script src="track-topology.js?v=20260919-1"></script>
@@ -680,7 +677,7 @@
     <script src="planner-project-lifecycle.js?v=20261219-1"></script>
     <script src="rail-project-connections.js?v=20261224-12"></script>
     <script src="daylight.js?v=20260730-1"></script>
-    <script src="sim-clock.js?v=20261224-11"></script>
+    <script src="sim-clock.js?v=20261225-1"></script>
     <script src="tram-switch-utils.js"></script>
     <script src="route-edit-history.js?v=20261217-2"></script>
     <script src="route-edit-midpoints.js?v=20261217-1"></script>
@@ -735,7 +732,7 @@
     <script src="planner-grade/line-chainage.js?v=20261221-3"></script>
     <script src="line-chainage-table.js?v=20261224-9"></script>
     <script src="terrain-map-layer.js?v=20260802-1"></script>
-    <script src="relief-viewer-link.js?v=20261218-1"></script>
+    <script src="viewer-link.js?v=20261225-1"></script>
     <!-- window.TrackCurve: how a drawn corner becomes a curve. Before transit.js,
          which reads its figures while it loads. -->
     <script src="track-curve.js?v=20261217-1"></script>
@@ -760,20 +757,21 @@
     <script src="demand-models.js?v=20261224-15"></script>
     <script src="planned-network.js?v=20261224-16"></script>
     <script src="budget-game.js?v=20261224-16"></script>
-    <script src="transit.js?v=20261224-16"></script>
-    <script src="section-picker.js?v=20261224-15"></script>
+    <script src="transit.js?v=20261225-1"></script>
+    <script src="section-picker.js?v=20261225-1"></script>
     <script src="works-progress.js?v=20261224-15"></script>
-    <script src="game-replay.js?v=20261224-15"></script>
-    <!-- window.__reliefPreview: the embedded live 3D preview dialog. After
+    <script src="game-replay.js?v=20261225-1"></script>
+    <!-- window.view3d: the 3D view, over the whole map or beside the height profile. After
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
-    <script src="relief-preview.js?v=20261218-3"></script>
+    <script src="map-camera.js?v=20261225-1"></script>
+    <script src="view-3d.js?v=20261225-1"></script>
     <script>window.__transitCityPack.load('simulation');</script>
     <!-- Configure the independently packaged engine before any 3D preload.
          The dependency-free facade still defers the renderer graph until use. -->
     <script src="station3d-planner.js"></script>
     <script src="vendor/station3d/loader.js"></script>
-    <script src="planner-sidebar.js?v=20261224-16"></script>
+    <script src="planner-sidebar.js?v=20261225-1"></script>
 </body>
 
 </html>

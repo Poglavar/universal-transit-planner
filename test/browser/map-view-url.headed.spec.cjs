@@ -70,6 +70,7 @@ for (const width of [1280, 320]) {
     }));
     await openSaved(page, '&lat=45.81&lon=15.97&zoom=16.25');
     await page.evaluate(() => setSidebarOpen(true));
+    await page.locator('#controls').evaluate(menu => Promise.all(menu.getAnimations().map(slide => slide.finished)));
     const boxes = [];
     for (const id of ['#copyViewLink', '#togglePlannerSound', '#toggleControls']) boxes.push(await page.locator(id).boundingBox());
     expect(new Set(boxes.map(box => `${box.y} ${box.width} ${box.height}`)).size).toBe(1);

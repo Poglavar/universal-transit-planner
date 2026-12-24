@@ -93,6 +93,7 @@
         if (anchorWallSec === null) initAnchor();
         anchorSimSec = h * 3600;
         anchorWallSec = getWallElapsedSec();
+        for (const listener of listeners) listener();
     }
 
     function formatHourMinute(hour) {

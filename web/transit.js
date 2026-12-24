@@ -695,7 +695,6 @@ const toastContainer = document.getElementById('toastContainer');
 const gameLogModal = document.getElementById('gameLogModal');
 const gameLogContent = document.getElementById('gameLogContent');
 const openGameLogBtn = document.getElementById('openGameLog');
-const openReliefViewerBtn = document.getElementById('openReliefViewer');
 const closeGameLogBtn = document.getElementById('closeGameLog');
 const clearGameLogBtn = document.getElementById('clearGameLog');
 const gameLog = [];
@@ -2767,7 +2766,7 @@ function closeElevationDock() {
 function startHeightEditing(track) {
     if (!track || !project.tracks.includes(track)) return;
     setElevationDockExpanded(true);
-    enterEditMode({ focusTrack: track });
+    window.view3d.stayDuring(() => enterEditMode({ focusTrack: track }));
 }
 
 // ⤢ in the strip's header: the strip grows to about half the screen, for
@@ -5275,6 +5274,7 @@ function setMode(mode) {
         syncMapActionButtons();
         return;
     }
+    if (mode !== 'explore') window.view3d?.leaveToEdit();
     const previousMode = currentMode;
     if (previousMode === 'edit' && mode !== 'edit') {
         clearFreshVertex({ rerender: false });
@@ -5371,6 +5371,7 @@ function setEditUnlocked(next, { clearHistory = false } = {}) {
     const allowed = Boolean(next) && projectLifecyclePolicy().canEdit;
     const changed = allowed !== editUnlocked;
     editUnlocked = allowed;
+    if (allowed && changed) window.view3d?.leaveToEdit();
     if (allowed && (changed || clearHistory) && typeof clearRouteEditUndoHistory === 'function') {
         clearRouteEditUndoHistory();
     }
@@ -9251,8 +9252,9 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
     train.distanceMeters = nextDistance;
 }
 
-// Off the map while the calendar runs faster than trains can be watched; the 3D view always has them.
-const areVehiclesRunning = () => isStation3DMapSuspended() || window.simClock.vehiclesShown();
+// Off the map while the calendar runs faster than trains can be watched, and while the city's 3D viewer moves
+// its own over it; Station3D always has them.
+const areVehiclesRunning = () => isStation3DMapSuspended() || (window.simClock.vehiclesShown() && !window.view3d?.isFull());
 window.simClock.onChange(() => {
     document.body.classList.toggle('are-vehicles-hidden', !window.simClock.vehiclesShown());
     ensureTrainAnimationLoop();
@@ -13873,55 +13875,6 @@ for (const list of [linesListContent, routesListContent]) {
     });
 }
 
-// The 3D viewer for the proposal as it stands: the first of the city's viewers
-// (`proposalViewers`, resolved by the build from config/proposal-viewers.json)
-// whose area holds all of it. Null when the city has none, or when the proposal
-// reaches beyond every one.
-function proposalViewerForProject() {
-    const viewers = Array.isArray(CITY_CONFIG.proposalViewers) ? CITY_CONFIG.proposalViewers : [];
-    return ReliefViewerLink.pickViewer(viewers, ReliefViewerLink.projectPoints(project));
-}
-
-// A 3D viewer reads the SAVED project from the API, so the button is only
-// live for a project that is saved and has nothing pending, and lies where a
-// viewer has ground. Disabled rather than hidden, with the reason in the
-// tooltip: a control that vanishes leaves the user guessing, and "why can I not
-// open this?" has an answer worth giving. Where no viewer is set up saving
-// would not help, so that reason comes first, followed by the planner's own 3D
-// where the city has it. The button carries the name of the viewer it opens
-// ("Grad u 3D", "Reljef u 3D"). It needs saved projects, so a city without
-// them hides it (data-requires-capability="persistence"); a city without a
-// viewer only greys it, until one is configured.
-function refreshReliefViewerButton() {
-    if (!openReliefViewerBtn) return;
-    const viewer = proposalViewerForProject();
-    const name = viewer ? ReliefViewerLink.viewerLabel(viewer, I18N.currentLanguage) : I18N.t('proposalViewerGeneric');
-    const ready = Boolean(viewer) && Boolean(savedProjectId) && !projectDirty;
-    openReliefViewerBtn.textContent = name;
-    openReliefViewerBtn.disabled = !ready;
-    openReliefViewerBtn.title = !viewer
-        ? [I18N.t('noProposalViewerHint'), CAPABILITIES.station3d ? I18N.t('plannerOwn3dHint') : ''].filter(Boolean).join(' ')
-        : ready
-            ? I18N.t('openReliefHint', { viewer: name })
-            : (savedProjectId
-                ? I18N.t('saveReliefChangesHint', { viewer: name })
-                : I18N.t('saveReliefProjectHint', { viewer: name }));
-}
-
-if (openReliefViewerBtn) {
-    openReliefViewerBtn.onclick = () => {
-        // The viewer follows the place: the city's own 3D map while the whole
-        // proposal lies inside it, then the next viewer that covers it; none
-        // past every one (the button is disabled then).
-        const url = ReliefViewerLink.viewerSavedUrl(proposalViewerForProject(), window.location, savedProjectId);
-        if (!url) return;
-        // A new tab, always: the planner holds editing state that leaving would
-        // throw away, and this is a look at the same thing rather than a step
-        // in the same task.
-        window.open(url, '_blank', 'noopener');
-    };
-}
-
 // The 2D reference line, drawn for the whole prepared location (the map can be
 // panned anywhere in it, and a polyline is cheap where 3D geometry is not).
 async function refreshReferenceRailMapLayer() {
@@ -17257,7 +17210,6 @@ function updateShareActionAvailability() {
     // saved row exactly as a share link does. Hanging it here rather than on
     // each of the five places projectDirty moves is what stops the two drifting
     // apart.
-    refreshReliefViewerButton();
 }
 
 function ensureHtml2CanvasAvailable() {
@@ -17448,6 +17400,8 @@ function syncMapLayersToUrl() {
 window.syncMapLayersToUrl = syncMapLayersToUrl;
 
 function currentMapView() {
+    const in3D = window.view3d?.view();
+    if (in3D) return in3D;
     const { lat, lng } = map.getCenter();
     return { lat, lon: lng, zoom: map.getZoom() };
 }
@@ -17787,13 +17741,13 @@ document.addEventListener('keydown', (e) => {
         return;
     }
 
-    // Map shortcuts: T toggles today's trams, R today's railways, K rides the
+    // Map shortcuts: 3 switches between 2D and 3D, T toggles today's trams, R today's railways, K rides the
     // cab. Skip when the user is typing into a field, has a modifier held, or
     // any modal is open.
     const target = e.target;
     const isTyping = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
     if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
-    const aModalOpen =
+    const aModalOpen = document.querySelector('dialog[open]') ||
         (discardDraftModal && !discardDraftModal.classList.contains('hidden')) ||
         (saveModal && !saveModal.classList.contains('hidden')) ||
         (sharePopup && !sharePopup.classList.contains('hidden')) ||
@@ -17805,6 +17759,9 @@ document.addEventListener('keydown', (e) => {
     if (network && CAPABILITIES[network === 'tram' ? 'referenceTransit' : 'referenceRail']) {
         e.preventDefault();
         void setExistingNetwork(network, EXISTING_NETWORKS[network].level() ? 0 : network === 'tram' ? 2 : 1);
+    } else if (key === '3') {
+        e.preventDefault();
+        window.view3d?.toggle();
     } else if (key === 'k') {
         // Same entry point as the "U kabinu" button, so the two can never drift
         // apart — including its profile/terrain pre-step, which re-enters this
@@ -18715,6 +18672,7 @@ const explorerRedirectRequested = !!window.__plannerSessionLinks.legacyExplorerR
 const loadProjectId = urlParams.get('project');
 // Used once, by the project this page opens with; one opened later is shown whole.
 let linkedMapView = station3DDeepLinkBoot ? null : PLANNER_LOCATION_API.mapViewFromUrl(window.location.search);
+const linkedLook = linkedMapView?.look; // the 3D view a link asks for (view-3d.js)
 const openedWithMapView = Boolean(linkedMapView);
 // ?new=1 forces a blank planner: without it, a project-less load falls back to
 // the top leaderboard project (a landing demo), which would hijack "start a new

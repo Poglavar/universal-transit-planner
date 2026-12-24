@@ -170,7 +170,6 @@
   const heat = q('.heatmap-buttons');
   id('b-heat-mix').textContent=ui('Overlap','Preklapanje slojeva');
   const terrain= q('.compact-toggle-row');
-  const viewer=id('openReliefViewer');
   layers.append(networks,make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
 
   // "Map symbols" (Oznake na karti): track legend (moved from lower-left map corner),
@@ -269,7 +268,7 @@
   new ResizeObserver(()=>{
     if (mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) syncViewportChrome();
   }).observe(id('elevationDock'));
-  files.prepend(viewer, ugt);
+  files.prepend(ugt);
   list.append(sectionBtn);
   actionGrid.append(files);
   settingsHead.append(actionGrid);

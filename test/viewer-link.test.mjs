@@ -1,5 +1,5 @@
 // Which 3D viewer a proposal opens in, and at what address: the planner picks from the
-// city's list by where the proposal lies (web/relief-viewer-link.js).
+// city's list by where the proposal lies (web/viewer-link.js).
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { PROPOSAL_VIEWER_ADAPTERS, resolveProposalViewers } from '../scripts/lib/proposal-viewers.mjs';
 
 // The page loads it as a classic script; here it runs the same way, with a `module` to fill.
-const source = await readFile(new URL('../web/relief-viewer-link.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../web/viewer-link.js', import.meta.url), 'utf8');
 const loaded = { exports: {} };
 vm.runInNewContext(source, { module: loaded });
 const link = loaded.exports;
@@ -16,7 +16,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 const readJson = async path => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
 const [zagreb, catalog] = await Promise.all([readJson('config/cities/zagreb.json'), readJson('config/proposal-viewers.json')]);
 
-const CITY_MAP = { id: 'city-map', adapter: 'planner-embed-v1', path: '/zgrade/3d', localUrl: 'http://localhost:8099/3d', bounds: { west: 15.72, south: 45.62, east: 16.28, north: 46.02 } };
+const CITY_MAP = { id: 'city-map', adapter: 'planner-embed-v2', path: '/zgrade/3d', localUrl: 'http://localhost:8099/3d', bounds: { west: 15.72, south: 45.62, east: 16.28, north: 46.02 } };
 const RELIEF = { id: 'relief', adapter: 'planner-embed-v1', path: '/reljef', localUrl: 'http://localhost:8093', embedQuery: 'basemap=osm' };
 const VIEWERS = [CITY_MAP, RELIEF];
 const DEPLOYED = { hostname: 'zagreb.lol', origin: 'https://zagreb.lol' };
@@ -67,33 +67,28 @@ test('a viewer is a path from the site root when deployed and its own server in 
     assert.equal(link.viewerBaseUrl({ id: 'x', path: '/pregled' }, LOCAL), '');
 });
 
-test('the link names the saved proposal and carries no camera', () => {
-    const base = link.viewerBaseUrl(CITY_MAP, DEPLOYED);
-    assert.equal(link.reliefViewerUrl(base, 77), 'https://zagreb.lol/zgrade/3d/?projekt=77');
-    assert.equal(link.reliefViewerUrl(base, [140, 133, 140]), 'https://zagreb.lol/zgrade/3d/?projekti=140,133');
-    assert.equal(link.reliefViewerUrl(base, null), '');
-    assert.equal(link.reliefViewerUrl(base, 0), '');
-    assert.equal(link.reliefViewerUrl('', 77), '');
-    assert.deepEqual(plain(link.normalizeProjectIds([7, '8', 7, 0, -1, 1.5, null, 'x'])), [7, 8]);
-});
-
 test('the embedded address asks for the viewer alone, with what the city adds', () => {
     assert.equal(link.viewerEmbedUrl('https://zagreb.lol/zgrade/3d', CITY_MAP), 'https://zagreb.lol/zgrade/3d/?embed=1');
     assert.equal(link.viewerEmbedUrl('http://localhost:8093/', RELIEF), 'http://localhost:8093/?embed=1&basemap=osm');
+    assert.equal(link.viewerEmbedUrl('http://localhost:8093', RELIEF, 'en'), 'http://localhost:8093/?embed=1&lang=en&basemap=osm');
     assert.equal(link.viewerEmbedUrl('', RELIEF), '');
 });
 
 test('a viewer whose contract the page has no adapter for is passed over', () => {
     const unknown = { ...CITY_MAP, id: 'other', adapter: 'some-other-contract' };
     assert.equal(link.pickViewer([unknown, RELIEF], [[45.81, 15.98]]), RELIEF);
-    assert.equal(link.viewerSavedUrl(unknown, DEPLOYED, 77), '');
     assert.equal(link.viewerEmbedAddress(unknown, DEPLOYED), '');
-    assert.equal(link.viewerSavedUrl(RELIEF, DEPLOYED, 77), 'https://zagreb.lol/reljef/?projekt=77');
     assert.equal(link.viewerEmbedAddress(RELIEF, LOCAL), 'http://localhost:8093/?embed=1&basemap=osm');
 });
 
 test('the page has an adapter for exactly the contracts the catalog may name', () => {
     assert.deepEqual(plain(link.ADAPTER_IDS), [...PROPOSAL_VIEWER_ADAPTERS]);
+});
+
+test('only the second contract takes the planner\'s camera, clock and vehicles', () => {
+    assert.equal(link.takesState(CITY_MAP), true);
+    assert.equal(link.takesState(RELIEF), false);
+    assert.equal(link.takesState(null), false);
 });
 
 test('a viewer is named in the page language, else in English', () => {

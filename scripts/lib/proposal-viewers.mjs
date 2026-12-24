@@ -1,13 +1,13 @@
 // The catalog of 3D viewers a planner proposal can be opened in (config/proposal-viewers.json),
 // and which of them a city uses: its own list in priority order, else its country's defaults.
 // The build resolves the list into the generated city config; the page picks among it by where
-// the proposal lies (web/relief-viewer-link.js). Fields and the viewer contract:
+// the proposal lies (web/viewer-link.js). Fields and the viewer contract:
 // docs/proposal-viewers.md.
 import { isLocalDevelopmentUrl, isPlainQuery, isSiteRootPath } from './city-manifest.mjs';
 
-// The contracts a viewer may speak. The page has an adapter for each (relief-viewer-link.js);
+// The contracts a viewer may speak. The page has an adapter for each (viewer-link.js);
 // a test keeps the two lists equal.
-export const PROPOSAL_VIEWER_ADAPTERS = Object.freeze(['planner-embed-v1']);
+export const PROPOSAL_VIEWER_ADAPTERS = Object.freeze(['planner-embed-v1', 'planner-embed-v2']);
 
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const COUNTRY = /^[A-Z]{2}$/;

@@ -192,9 +192,9 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await page.locator('#group-symbols [data-mode="structure"]').click();
     await expect(page.locator('#group-symbols [data-mode="structure"]')).toHaveAttribute('aria-pressed', 'true');
 
-    // Action button order: 3D viewer and UGT (no arrow) first, no "null" text
+    // Action button order: UGT (no arrow) first, no "null" text
     const actionIds = await page.locator('#projectActions button').evaluateAll(btns => btns.map(b => b.id));
-    expect(actionIds.slice(0, 2)).toEqual(['openReliefViewer', 'openUgt']);
+    expect(actionIds[0]).toBe('openUgt');
     await expect(page.locator('#openUgt')).not.toContainText('↗');
     await expect(page.locator('#projectActions')).not.toContainText('null');
 

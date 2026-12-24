@@ -1,10 +1,17 @@
 # 3D viewers of a proposal
 
-A proposal can be looked at in 3D in two ways from the planner. The side menu's
-button opens the saved proposal in a new tab, under the viewer's name ("Grad u
-3D", "Reljef u 3D"). **⛰ 3D pregled**, beside the height profile, embeds the
-viewer and keeps it in step with the unsaved edits. Both use the same viewers,
-which are providers like terrain: described once, chosen per city.
+The planner shows the city in 3D inside its own page, in a 3D viewer embedded in
+a frame (`web/view-3d.js`). It is one view at two sizes:
+
+- **2D | 3D** above the map, or the `3` key, lays it over the whole map: the same
+  place at the same scale, to look at. Drawing and editing go back to the flat
+  map; only heights can be edited beside it, in the height profile. The address
+  holds the mode and the camera (`view=3d`, `bearing`, `tilt`), so a link opens it.
+- **⛰ 3D pregled**, beside the height profile, opens it as a small window that
+  follows the spot being edited. Its ⤢ makes it the 3D mode.
+
+Both show the unsaved work. The viewers are providers like terrain: described
+once, chosen per city.
 
 ## The catalog: `config/proposal-viewers.json`
 
@@ -13,8 +20,8 @@ Each viewer is described once:
 | Field | Meaning |
 | --- | --- |
 | `id` | Stable kebab-case id that cities refer to. |
-| `label` | The viewer's name per language (`hr`, `en`; `en` is required). The button shows it. |
-| `adapter` | The contract the viewer speaks. Only `planner-embed-v1` exists (below). |
+| `label` | The viewer's name per language (`hr`, `en`; `en` is required). Shown when pointing at **3D**. |
+| `adapter` | The contract the viewer speaks. `planner-embed-v1` or `planner-embed-v2` (below). |
 | `path` | The viewer's address from the site root on the deployed host (`/reljef`). A viewer is a sibling of the planner, not something under its base path. |
 | `localUrl` | Its own development server, used only when the planner runs on localhost. |
 | `embedQuery` | Extra `name=value` pairs the embedded view opens with (`basemap=osm`). |
@@ -27,16 +34,14 @@ Each viewer is described once:
    catalog ids in priority order. An empty list means none.
 2. Without a list, the viewers whose `defaultForCountries` holds the city's
    `country`, in catalog order.
-3. Otherwise none. Both 3D buttons stay greyed until a viewer is configured, and
+3. Otherwise none. **3D** and ⛰ 3D pregled stay greyed until a viewer is configured, and
    where the city has the planner's own 3D (Station3D) the tooltip points to it
    ("Vidi" on a station, "U kabinu" on a train).
 
-The side-menu button opens saved proposals, so a city without saving
-(`features.persistence`) does not show it; ⛰ 3D pregled needs no saving.
-
 For each proposal the planner takes the first of the city's viewers whose
-`bounds` hold it. When an edit takes the line out of the embedded viewer's area,
-⛰ 3D pregled moves on to the next viewer that covers it.
+`bounds` hold it, and in the 3D mode also the place looked at. When an edit takes
+the line out of the viewer's area, the view moves on to the next viewer that
+covers it.
 
 Today Zagreb lists the city map (`zagreb-city-map`), then the relief viewer
 (`hr-reljef`). The relief viewer is also the default for every other city in
@@ -47,32 +52,52 @@ of the neighbouring countries, where it has no terrain of its own.
 
 A viewer that speaks it:
 
-- **Opens saved proposals** at `<viewer>/?projekt=<id>`, or
-  `?projekti=<id>,<id>` for several. It reads each one from the planner API,
-  `GET <api>/transit/projects/<id>`, which answers
-  `{ id, author_name, project_data: { tracks: [{ latlngs, verticalProfile, … }], stations, … } }`.
-  It frames what it loads itself; the link carries no camera.
-- **Can be embedded** at `<viewer>/?embed=1` (plus `embedQuery`) in an iframe on
+- **Can be embedded** at `<viewer>/?embed=1&lang=<hr|en>` (plus `embedQuery`) in an iframe on
   the planner's origin, so it must not forbid framing by that origin.
 - **Exchanges these messages** with its parent by `postMessage`:
 
   | Direction | Message |
   | --- | --- |
   | viewer → planner | `{ type: 'reljef:ready' }`, once it can take the others |
-  | planner → viewer | `{ type: 'reljef:project', payload }`: the working proposal, the same shape as the API's answer, with `id: 'draft'` |
+  | planner → viewer | `{ type: 'reljef:project', payload }`: the working proposal, as `GET <api>/transit/projects/<id>` answers: `{ id, author_name, project_data: { tracks: [{ latlngs, verticalProfile, … }], stations, … } }`, with `id: 'draft'`. Its `tracks` are empty when nothing is drawn |
   | planner → viewer | `{ type: 'reljef:focus', lon, lat, distanceM }`: look here, the spot just pointed at or edited |
 
   The viewer accepts messages only from origins it trusts (the planner's host
   and localhost) and ignores anything it does not recognise. It sends nothing
   else back: the embedded view is read-only.
 
-The message names carry the relief viewer's prefix because it defined them. The
-city map speaks the same contract.
+The message names carry the relief viewer's prefix because it defined them. In the
+3D mode such a viewer gets only the part of the map that no panel covers, is
+told a place and a distance, and the flat map stays where it was left.
+
+## Contract `planner-embed-v2`
+
+All of the first contract, and:
+
+| Direction | Message |
+| --- | --- |
+| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles }`, each part optional |
+| viewer → planner | `{ type: 'viewer:view', view }`: the camera is no longer where the planner sent it |
+| viewer → planner | `{ type: 'viewer:leave' }`: `3` was pressed inside the viewer, back to the flat map |
+
+- `view`: `{ lat, lon, metresPerPixel, bearing, tilt }`, any of them from the
+  planner, all of them from the viewer. The scale is metres of ground per pixel at
+  the place looked at, which stands in the middle of the part nothing covers
+  (`web/map-camera.js` converts it to the flat map's centre and zoom). Tilt is
+  degrees from straight down. `cut: true` goes there at once, else the viewer flies.
+- `insets`: `{ left, top, right, bottom }`, pixels that the planner's panels cover.
+- `clock`: `{ seconds, speed }`, the second of the day and how many times as fast
+  as real time it runs; 0 stands still.
+- `vehicles`: `{ designs, existing }`, whether the proposal's trains run, and which of
+  `tram`, `bus` and `train` of today's do.
+
+The spot being pointed at comes as a `view` too, so a viewer of this contract gets no
+`reljef:focus`. The Zagreb city map speaks it; the relief viewer speaks the first.
 
 ## Adding a viewer
 
-1. Make the viewer speak a contract the planner knows (`planner-embed-v1`). A
-   new contract also needs an adapter in `web/relief-viewer-link.js`
+1. Make the viewer speak a contract the planner knows (`planner-embed-v2`, or
+   the simpler first one). A new contract also needs an adapter in `web/viewer-link.js`
    (`ADAPTERS`), plus its id in `PROPOSAL_VIEWER_ADAPTERS` in
    `scripts/lib/proposal-viewers.mjs`; a test keeps the two lists equal.
 2. Add it to `config/proposal-viewers.json` with its area.

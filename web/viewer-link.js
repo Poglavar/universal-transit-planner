@@ -1,5 +1,5 @@
-// The link from the planner to a 3D viewer of a proposal, such as a city's 3D
-// map or the relief viewer (hr-reljef).
+// The 3D viewers of a city, such as its own 3D map or the relief viewer (hr-reljef), as the
+// planner's 3D view embeds them (view-3d.js).
 //
 // Which viewers a city uses is configuration: the catalog in
 // config/proposal-viewers.json, the city's priority list or its country's
@@ -9,26 +9,15 @@
 // opens in the city's own 3D map and one that leaves it in the next viewer that
 // covers it, or in none.
 //
-// Each viewer speaks a contract, its `adapter`; the adapters below turn a
-// viewer into its addresses. A viewer whose contract this page does not know is
-// passed over.
-//
-// A viewer takes `?projekt=140`, or `?projekti=140,133` for several, and
-// frames what it loads when the link carries no camera — which is exactly what
-// is wanted here, so this deliberately passes NO lon/lat/h. Handing it the
-// planner's map centre would open the viewer looking at wherever the user had
-// scrolled to rather than at the proposal.
-//
-// It reads the SAVED project from the API, so a link is only meaningful for a
-// project that has been saved and has no pending edits; the caller enforces
-// that, and this returns an empty string when there is no id to point at.
+// Each viewer speaks a contract, its `adapter`. A viewer whose contract this
+// page does not know is passed over.
 //
 // UMD so it stays a classic script in the page and can still be required by the
 // node tests. Pure — no DOM, no fetch.
 (function (root, factory) {
     const api = factory();
     if (typeof module === 'object' && module.exports) module.exports = api;
-    if (root) root.ReliefViewerLink = api;
+    if (root) root.ViewerLink = api;
 }(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
@@ -99,71 +88,37 @@
     }
 
     // The address a viewer is embedded at: alone in a frame, driven by
-    // messages, with whatever else the city asks it to open with.
-    function viewerEmbedUrl(baseUrl, viewer) {
+    // messages, in the page's language, with whatever else the city asks it to
+    // open with.
+    function viewerEmbedUrl(baseUrl, viewer, language) {
         if (!baseUrl) return '';
         const extra = viewer && viewer.embedQuery ? `&${viewer.embedQuery}` : '';
-        return `${stripTrailingSlash(baseUrl)}/?embed=1${extra}`;
+        return `${stripTrailingSlash(baseUrl)}/?embed=1${language ? `&lang=${language}` : ''}${extra}`;
     }
 
-    // Positive integers only, in order, without duplicates. A project id comes
-    // from app state rather than from a user, but Number(null) is 0 and a "0"
-    // in the query would send the viewer looking for a project that cannot
-    // exist — silently, since it would simply find nothing to draw.
-    function normalizeProjectIds(value) {
-        const list = Array.isArray(value) ? value : [value];
-        const seen = [];
-        for (const entry of list) {
-            const id = Number(entry);
-            if (!Number.isInteger(id) || id <= 0) continue;
-            if (seen.indexOf(id) === -1) seen.push(id);
-        }
-        return seen;
-    }
-
-    function reliefViewerUrl(baseUrl, projectIds) {
-        const ids = normalizeProjectIds(projectIds);
-        if (ids.length === 0 || !baseUrl) return '';
-        const base = stripTrailingSlash(baseUrl);
-        // The singular reads better for the usual case of one project, and the
-        // viewer accepts either.
-        const query = ids.length === 1
-            ? `projekt=${ids[0]}`
-            : `projekti=${ids.join(',')}`;
-        return `${base}/?${query}`;
-    }
-
-    // One adapter per viewer contract (docs/proposal-viewers.md): the address
-    // of saved projects in the viewer, and the address it is embedded at for the
-    // live panel. planner-embed-v1 is also the message set relief-preview.js
-    // speaks. Kept equal to PROPOSAL_VIEWER_ADAPTERS in
+    // What each viewer contract (docs/proposal-viewers.md) can do. Both take a proposal and a place
+    // to look at; the second also takes the planner's camera, clock, vehicles and covered edges,
+    // and says where it was moved to. Kept equal to PROPOSAL_VIEWER_ADAPTERS in
     // scripts/lib/proposal-viewers.mjs by a test.
     const ADAPTERS = {
-        'planner-embed-v1': { savedUrl: reliefViewerUrl, embedUrl: viewerEmbedUrl },
+        'planner-embed-v1': { takesState: false },
+        'planner-embed-v2': { takesState: true },
     };
+    const takesState = viewer => Boolean(viewer && ADAPTERS[viewer.adapter]?.takesState);
 
-    // The address of saved projects in a viewer, or '' when there is nothing to open.
-    function viewerSavedUrl(viewer, location, projectIds) {
-        const adapter = viewer && ADAPTERS[viewer.adapter];
-        return adapter ? adapter.savedUrl(viewerBaseUrl(viewer, location), projectIds) : '';
-    }
-
-    // The address a viewer is embedded at in the live panel, or ''.
-    function viewerEmbedAddress(viewer, location) {
-        const adapter = viewer && ADAPTERS[viewer.adapter];
-        return adapter ? adapter.embedUrl(viewerBaseUrl(viewer, location), viewer) : '';
+    // The address a viewer is embedded at, or ''.
+    function viewerEmbedAddress(viewer, location, language) {
+        return viewer && ADAPTERS[viewer.adapter] ? viewerEmbedUrl(viewerBaseUrl(viewer, location), viewer, language) : '';
     }
 
     return {
         ADAPTER_IDS: Object.keys(ADAPTERS),
-        normalizeProjectIds,
         pickViewer,
         projectPoints,
-        reliefViewerUrl,
+        takesState,
         viewerBaseUrl,
         viewerEmbedAddress,
         viewerEmbedUrl,
         viewerLabel,
-        viewerSavedUrl,
     };
 }));

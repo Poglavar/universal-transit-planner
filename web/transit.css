@@ -634,32 +634,6 @@ body.sidebar-open .map-action-toolbar {
     min-width: 0;
 }
 
-/* Green, because it leaves for another tool rather than changing this one —
-   every other control in this group acts on the map in front of you. */
-.relief-viewer-btn {
-    flex: 0 0 auto;
-    width: auto;
-    margin-top: 0;
-    padding: 5px 10px;
-    border: 1px solid #16a34a;
-    border-radius: 4px;
-    background: #16a34a;
-    color: #fff;
-    font-size: 0.74rem;
-    font-weight: 700;
-    line-height: 1.2;
-    white-space: nowrap;
-}
-.relief-viewer-btn:hover:not(:disabled) {
-    background: #15803d;
-    border-color: #15803d;
-}
-.relief-viewer-btn:disabled {
-    background: #cbd5e1;
-    border-color: #cbd5e1;
-    color: #64748b;
-}
-
 .compact-toggle {
     display: flex;
     align-items: center;
@@ -3472,40 +3446,77 @@ body.objects-panel-open .elevation-dock {
 .leaflet-bottom.leaflet-left .leaflet-control-attribution { background: none; }
 .leaflet-bottom.leaflet-left .leaflet-control-attribution a { color: inherit; }
 
-/* --- embedded 3D relief preview (relief-preview.js) ----------------------- */
-/* A docked companion window, NOT a modal: no backdrop, map and stripe stay
-   interactive around it. Draggable by its header, resizable by its corner.
-   Default berth: top-right, clear of the sidebar. Its header's enlarge button
-   spreads it over the map (data-size="large"), clear of the sidebar and of
-   the elevation stripe; the script says how much room the stripe needs
-   (--relief-preview-clear-bottom). */
-.relief-preview-panel {
-    position: fixed;
+/* --- 2D | 3D, and the 3D view (view-3d.js) -------------------------------- */
+.map-view-switch {
+    display: flex;
+    flex: none;
+    height: 40px;
+    padding: 3px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+.map-view-switch button {
+    width: 38px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 700;
+}
+.map-view-switch button:hover:not(:disabled) { background: #e2e8f0; color: #1e293b; }
+.map-view-switch button[aria-pressed="true"],
+.map-view-switch button[aria-pressed="true"]:hover:not(:disabled) { background: #2563eb; color: #fff; }
+.map-view-switch button:disabled { opacity: 0.45; }
+/* A phone has no room for undo between the clock and the menu button too: it goes under the
+   switch. On the narrowest the whole toolbar goes under the clock. */
+@media (max-width: 450px) {
+    .map-action-toolbar { flex-direction: column; align-items: flex-end; }
+}
+@media (max-width: 387px) {
+    .map-action-toolbar { top: 112px; right: auto; left: 12px; flex-direction: row; }
+    .planner-cab-hint { top: 172px; }
+}
+/* Trains are boarded on the flat map. */
+body.is-3d .planner-cab-hint { display: none; }
+
+/* One frame, one of the map's own layers, at two sizes. Over the whole map it is
+   the page's 3D mode, over the tiles and lines and under the scale and credit
+   (Leaflet's corners, 1000). The small window beside the height profile is
+   draggable by its header and resizable by its corner; no backdrop, so map and
+   stripe stay interactive around it. */
+.view-3d {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #0e1418;
+    cursor: auto;
+}
+.view-3d[hidden], body.station3d-suspend-map .view-3d { display: none; }
+.view-3d[data-size="full"] { inset: 0; z-index: 900; }
+.view-3d[data-size="full"] .view-3d-header { display: none; }
+/* A viewer that cannot be told what the panels cover gets only the rest of the map. */
+.view-3d[data-size="full"][data-places="beside"] {
+    inset: 0 var(--view-3d-covered-right, 0px) var(--view-3d-covered-bottom, 0px) 0;
+}
+.view-3d[data-size="window"] {
     top: 64px;
-    right: 340px;
+    right: 12px;
+    z-index: 1001;
     width: 420px;
     height: 300px;
     min-width: 260px;
     min-height: 180px;
-    background: #0e1418;
     border-radius: 10px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    resize: both;
-    z-index: 4000; /* under the sidebar hamburger (4001), above the map */
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    resize: both;
 }
-.relief-preview-panel[data-size="large"] {
-    top: 12px;
-    left: 10px;
-    right: 340px;
-    bottom: var(--relief-preview-clear-bottom, 12px);
-    width: auto;
-    height: auto;
-    resize: none;
-}
-.relief-preview-header {
+.view-3d-header {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 4px 5px 4px 10px;
     color: #e8eef1;
@@ -3513,35 +3524,32 @@ body.objects-panel-open .elevation-dock {
     user-select: none;
     touch-action: none;
 }
-.relief-preview-header:active { cursor: grabbing; }
-.relief-preview-panel[data-size="large"] .relief-preview-header { cursor: default; }
-.relief-preview-header h3 { margin: 0; font-size: 12px; line-height: 24px; white-space: nowrap; }
+.view-3d-header:active { cursor: grabbing; }
+.view-3d-header h3 { margin: 0; font-size: 12px; line-height: 24px; white-space: nowrap; }
 /* The header's buttons: one square each, its drawn icon in the middle. The
    page gives every button a top margin, full width and a blue hover (the
    sidebar's form buttons); these take none of it. */
-.relief-preview-tools { display: flex; align-items: center; gap: 2px; }
-.relief-preview-tool {
+.view-3d-tools { display: flex; align-items: center; gap: 2px; }
+.view-3d-tool {
     display: grid; place-items: center;
     width: 24px; height: 24px; margin: 0;
     background: none; border: none; color: #e8eef1;
     cursor: pointer; padding: 0; border-radius: 6px;
 }
-.relief-preview-panel .relief-preview-tool:hover { background: rgba(255, 255, 255, 0.12); }
-.relief-preview-tool svg {
+.view-3d .view-3d-tool:hover { background: rgba(255, 255, 255, 0.12); }
+.view-3d-tool svg {
     display: block; width: 14px; height: 14px;
     fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
 }
-.relief-preview-panel[data-size="large"] .relief-preview-enlarge,
-.relief-preview-panel:not([data-size="large"]) .relief-preview-shrink { display: none; }
-.relief-preview-iframe { flex: 1; border: 0; width: 100%; }
-@media (max-width: 900px) {
-    .relief-preview-panel,
-    .relief-preview-panel[data-size="large"] { right: 12px; }
+.view-3d-frame { flex: 1; width: 100%; border: 0; }
+/* The scale is true of the flat map only. */
+body.is-3d .leaflet-control-scale { display: none; }
+@media (min-width: 769px) {
+    body.sidebar-open .view-3d[data-size="window"] { right: calc(var(--drawer) + 22px); }
+    body.objects-panel-open .view-3d[data-size="window"] { right: calc(var(--objects-panel-width) + 12px); }
 }
 @media (max-width: 640px) {
-    .relief-preview-panel { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; height: 40vh; }
-    /* On a phone the large size is the whole screen, the stripe under it. */
-    .relief-preview-panel[data-size="large"] { top: 12px; left: 12px; right: 12px; bottom: 12px; height: auto; }
+    .view-3d[data-size="window"] { top: auto; bottom: 12px; left: 12px; width: auto; height: 40vh; }
 }
 
 /* --- Unified editing bar actions -------------------------------------------
