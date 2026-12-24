@@ -1,10 +1,11 @@
 // The money side of a UGT plan: prices from the service, the game's settings, and what is kept with a saved game.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as turf from '@turf/turf';
-import '../web/game-params.js';
-import '../web/ugt-plan.js';
-import '../web/land-values.js';
+
+globalThis.__TRANSIT_CITY_CONFIG__ = JSON.parse(await readFile(new URL('../config/cities/zagreb.json', import.meta.url), 'utf8'));
+for (const name of ['game-params', 'ugt-plan', 'land-values']) await import(`../web/${name}.js`);
 
 const { load, read, value, residualPerFloorM2, parcelPrices } = globalThis.LandValues;
 const { valueOf } = globalThis.__gameParams;

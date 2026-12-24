@@ -4,14 +4,13 @@
 (function () {
     'use strict';
 
-    // Existing tram tracks come from the PostgreSQL-backed API
-    // (cadastre-data GET /api/transit/tram-tracks, sourced from public.osm_topology_way).
-    const SEGMENTS_URL = 'city-pack/data/zagreb_tram_segments_osm.json';
-    const STOPS_URL = 'city-pack/data/zagreb_tram_stops.json';
-    const SWITCH_RULES_URL = 'city-pack/data/zagreb_tram_switch_rules.json';
-    const tramTracksUrl = () => {
+    // Tracks, stops, the ways between stops and the switch rules all come from the planner's API
+    // (docs/provider-contracts.md, "Today's trams and trains").
+    const fetchNetwork = async name => {
         const base = (window.__TRANSIT_RUNTIME_CONFIG__ || {}).apiBaseUrl || '/api';
-        return `${base}/transit/tram-tracks`;
+        const response = await fetch(`${base}/transit/${name}`);
+        if (!response.ok) throw new Error(`${name} HTTP ${response.status}`);
+        return response.json();
     };
     // The full-day replay comes from the API, generated live from observed
     // arrivals (cadastre-data api/src/domains/zet/tram-replay.js). The baked
@@ -1513,31 +1512,13 @@
 
     // ─── Init ──────────────────────────────────────────────────────────────
 
-    // Pull the deploy version off any script tag the deploy script rewrote.
-    // We append the same `?v=…` to data fetches so a redeploy invalidates
-    // both the JS and the JSON it consumes in one shot.
-    function deployCacheBust() {
-        if (typeof document === 'undefined') return '';
-        for (const s of document.getElementsByTagName('script')) {
-            const m = (s.src || '').match(/\?v=([^&]+)/);
-            if (m) return `?v=${m[1]}`;
-        }
-        return '';
-    }
-
     async function loadSimulationData() {
-        const cb = deployCacheBust();
         try {
             const [tracksResp, segmentsResp, switchRulesResp, stopsResp] = await Promise.all([
-                fetch(tramTracksUrl()).then(r => {
-                    if (!r.ok) throw new Error(`tram-tracks HTTP ${r.status}`);
-                    return r.json();
-                }),
-                fetch(SEGMENTS_URL + cb).then(r => r.json()),
-                fetch(SWITCH_RULES_URL + cb)
-                    .then(async r => (r.ok ? r.json() : { version: 1, switches: {} }))
-                    .catch(() => ({ version: 1, switches: {} })),
-                fetch(STOPS_URL + cb).then(r => r.json()).catch(() => []),
+                fetchNetwork('tram-tracks'),
+                fetchNetwork('tram-paths'),
+                fetchNetwork('tram-switch-rules'),
+                fetchNetwork('tram-stops'),
             ]);
 
             trackFeatures = tracksResp.features || [];

@@ -229,3 +229,10 @@ test('local terrain configuration declares source identity', () => {
     assert.equal(zagreb.station3d.loadingScreen.logoUrl, 'city-pack/zagreb-prijevoz-logo.svg');
     assert.ok(zagreb.attributions.some(attribution => attribution.name === 'Državna geodetska uprava'));
 });
+
+test('every city says what things cost there', () => {
+    assert.deepEqual(validateCityManifest(example), []);
+    const { budget, ...without } = example;
+    assert.match(validateCityManifest(without).join('\n'), /budget\.trainHourEur/);
+    assert.match(validateCityManifest({ ...example, budget: { ...budget, trainEur: { g1000: 1 } } }).join('\n'), /budget\.trainEur must be 0 or more for g1000, g1435 and monorail/);
+});

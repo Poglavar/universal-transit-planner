@@ -6,6 +6,7 @@ import vm from 'node:vm';
 
 const page = vm.createContext({});
 page.window = page;
+page.__TRANSIT_CITY_CONFIG__ = JSON.parse(await readFile(new URL('../config/cities/zagreb.json', import.meta.url), 'utf8'));
 for (const name of ['game-params.js', 'city-finance.js', 'game-save.js']) vm.runInContext(await readFile(new URL(`../web/${name}`, import.meta.url), 'utf8'), page);
 const { __gameSave: saves, __cityFinance: finance } = page;
 const plain = value => JSON.parse(JSON.stringify(value));

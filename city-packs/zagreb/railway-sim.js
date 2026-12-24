@@ -4,8 +4,13 @@
 (function () {
     'use strict';
 
-    const TRACKS_URL = 'city-pack/data/zagreb_rail_tracks.geojson';
-    const SCHEDULE_URL = 'city-pack/data/zagreb_rail_schedule.json';
+    // Tracks and trains come from the planner's API (docs/provider-contracts.md, "Today's trams and trains").
+    const fetchNetwork = async name => {
+        const base = (window.__TRANSIT_RUNTIME_CONFIG__ || {}).apiBaseUrl || '/api';
+        const response = await fetch(`${base}/transit/${name}`);
+        if (!response.ok) throw new Error(`${name} HTTP ${response.status}`);
+        return response.json();
+    };
     const UPDATE_INTERVAL_MS = 50;
     // Keep heavy-rail cab mode aligned with Station3D's elevated viaduct:
     // deck top 7.5 m + half the 0.12 m rail height.
@@ -997,9 +1002,10 @@
 
     async function loadSimulationData() {
         try {
+            const { west, south, east, north } = window.__TRANSIT_RUNTIME_CONFIG__.city.bounds;
             const [tracksResp, scheduleResp] = await Promise.all([
-                fetch(TRACKS_URL).then(r => r.json()),
-                fetch(SCHEDULE_URL).then(r => r.json()),
+                fetchNetwork(`rail-tracks?bbox=${[west, south, east, north]}`),
+                fetchNetwork('rail-trips'),
             ]);
 
             osmTrackFeatures = tracksResp.features || [];

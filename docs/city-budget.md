@@ -9,6 +9,7 @@ number is and where it comes from. The model is meant to compare projects, not t
 | File | Holds |
 |---|---|
 | `web/game-params.js` | every price and rule a player may change, with its standard value and slider range |
+| `budget` in `config/cities/<city>.json` | what things cost in that city: the figures below are Zagreb's |
 | `web/city-finance.js` | the calendar, the list of money movements, loans, and what was paid for each object |
 | `web/ugt-plan.js` | a UGT plan by month: what is built, what is cleared, what falls due |
 | `web/land-values.js` | what a plan's land is worth, from the land price service and the settings |
@@ -92,6 +93,10 @@ ride, since the fare is part of the ridership model.
 | An hour a train is out | 39 EUR | ZET's staff, 102.2 million EUR, over 2.62 million vehicle hours (41.95 million km at 15.99 km/h) |
 | A km travelled by one place | 0.011 EUR | the rest of ZET's 183.5 million EUR without depreciation, less upkeep below, over 5,226 million place-km |
 | Upkeep a year | 120,000 EUR a km of tram track, 60,000 a stop, 250,000 a depot; more for railways | this planner's estimate |
+
+**A new train** costs 3.5 million EUR on a tram line (ZET's order of December 2026: 20 for 69.8 million), 6 million on
+a railway (a round figure above the 5.3 million paid per electric unit in 2020) and 4.5 million on a monorail, an
+assumption between the two.
 
 Trains run 18 hours a day at the line's top speed, less the time lost at stops, and a round trip takes 10 %
 longer than the ride. A tram on its own track comes to about 3.40 EUR a km before upkeep; ZET's vehicles come to 3.80 at half the

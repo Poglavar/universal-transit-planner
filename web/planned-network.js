@@ -202,12 +202,18 @@ function openFinishedWorks() {
     openedThrough = today;
 }
 
+// The day a line could first run: its second station opened. A fast calendar notices it later.
+const lineOpeningDay = line => Math.min(budgetDay(), lineStops(line).map(station => buildLedger.dayOf(station)).sort((a, b) => a - b)[1] ?? budgetDay());
+
 function startOrderedTrains() {
     const ready = project.lines.filter(line => lineFleet(line).ordered && line.run !== false);
+    syncTrainDays();
     for (const line of ready) {
         const fleet = lineFleet(line), count = fleet.ordered;
         fleet.ordered = 0;
-        for (let train = 0; train < count; train += 1) addTrainToLine(line, line.stationStops[0]?.offsetMeters || 0);
+        for (let train = 0; train < count; train += 1) {
+            if (addTrainToLine(line, line.stationStops[0]?.offsetMeters || 0)) fleet.trainDays.push(lineOpeningDay(line));
+        }
     }
     if (ready.length) updateProjectSummary();
 }

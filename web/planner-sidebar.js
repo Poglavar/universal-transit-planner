@@ -860,7 +860,7 @@
     fundEls.repayBtn.hidden = !(st.totalDebtEur > 0);
     text(fundPanel.querySelector('[data-fund-field="loanTitle"]'), ui(`Municipal loans (${paramText('loanRate', gameParam('loanRate'))} · ${paramText('loanYears', gameParam('loanYears'))})`,
       `Gradski krediti (${paramText('loanRate', gameParam('loanRate'))} · ${paramText('loanYears', gameParam('loanYears'))})`));
-    const trainPrice = gauge => formatCost(window.__cityFinance.VEHICLE_PRICE_EUR[gauge] * gameFactor('trainCost'));
+    const trainPrice = gauge => formatCost(window.__cityFinance.COSTS.trainEur[gauge] * gameFactor('trainCost'));
     text(fundPanel.querySelector('[data-fund-field="scope"]'), ui(`Applies to newly built lines and trains only; a train costs ${trainPrice('g1000')} (tram), ${trainPrice('g1435')} (railway) or ${trainPrice('monorail')} (monorail). The existing public transit operator’s budget is separate.`,
       `Odnosi se samo na novoizgrađene pruge i vozila; vozilo stoji ${trainPrice('g1000')} (tramvaj), ${trainPrice('g1435')} (željeznica) ili ${trainPrice('monorail')} (monorail). Proračun postojećeg javnog prijevoznika je odvojen.`));
     text(fundPanel.querySelector('[data-fund-field="ranked"]'), st.standard ? ''

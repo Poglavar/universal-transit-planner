@@ -39,6 +39,12 @@ async function mockPlannerApi(page) {
   await page.route('**/api/transit/tram-tracks*', route => route.fulfill({
     json: { type: 'FeatureCollection', features: [] },
   }));
+  await page.route('**/api/transit/rail-tracks*', route => route.fulfill({
+    json: { type: 'FeatureCollection', features: [] },
+  }));
+  for (const [name, json] of [['tram-stops', []], ['tram-paths', {}], ['tram-switch-rules', { version: 1, switches: {} }], ['rail-trips', []]]) {
+    await page.route(`**/api/transit/${name}`, route => route.fulfill({ json }));
+  }
   await page.route('**/api/transit/station-catchment', route => route.fulfill({
     json: { catchmentPolygon: null, catchmentPopulation: 1200, catchmentJobs: 600 },
   }));

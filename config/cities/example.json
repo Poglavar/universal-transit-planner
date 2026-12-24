@@ -45,6 +45,17 @@
     "terrain": "Copernicus DEM GLO-30 · preliminary DSM",
     "terrainDatum": "Copernicus DEM · EGM2008 · preliminary"
   },
+  "budget": {
+    "fareEur": 0.5,
+    "trainHourEur": 60,
+    "placeKmEur": 0.015,
+    "trackKmYearEur": { "g1000": 120000, "g1435": 200000, "monorail": 150000 },
+    "stationYearEur": { "g1000": 60000, "g1435": 120000, "monorail": 60000 },
+    "depotYearEur": { "g1000": 250000, "g1435": 400000, "monorail": 250000 },
+    "trainEur": { "g1000": 3500000, "g1435": 6000000, "monorail": 4500000 },
+    "developmentChargeEurM3": 10,
+    "expropriationDays": 365
+  },
   "features": {
     "routing": false,
     "terrain": true,

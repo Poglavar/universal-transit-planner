@@ -106,6 +106,23 @@ Each cell is `[latitude, longitude, residents, jobs]`, placed where its people a
 `least` of them may be left out. When there is no answer the planner says so and counts riders from the
 walking areas of the stations alone.
 
+## Today's trams and trains
+
+With `referenceTransit` and `referenceRail` the planner reads the existing network from its own API. The first two
+give a GeoJSON `FeatureCollection` of `LineString`s that share a vertex where tracks join:
+
+| `GET <planner API base>/transit/…` | Answer |
+| --- | --- |
+| `tram-tracks`, with or without `?bbox=` | today's tram tracks |
+| `rail-tracks?bbox=west,south,east,north` | today's railways |
+| `tram-stops` | `[{ "stopId", "name", "lat", "lng", "snapped" }]`, one for each platform |
+| `tram-paths` | `{ "id:<stopId>__id:<stopId>": { "c": [[lng, lat]], "d": metres } }`, the way from each platform to the next |
+| `tram-switch-rules` | `{ "version": 1, "switches": { "<point>": { "<point come from>": ["<point that may follow>"] } } }`, a point being `"lat,lng"` to seven decimals |
+| `rail-trips` | `[{ "tripId", "routeId", "routeName", "stops": [{ "stopId", "name", "lat", "lng", "arrivalSec", "departureSec" }] }]` on an ordinary day |
+
+The first is all the map needs to draw trams; the last four are read by the simulators of the Zagreb pack. A table that was
+never filled answers 503, and the planner then shows no vehicles rather than an empty timetable.
+
 ## Adapter boundary
 
 City manifests select adapters by stable IDs. Credentials, hostnames and

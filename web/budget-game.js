@@ -55,7 +55,7 @@ function loadCityDemand() {
     cityDemandRequest = fetch(`${API_BASE_URL}/buildings/estimate-cells`).then(response => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.json();
-    }).then(({ cells }) => { cityDemand = window.DemandModels.fitCity(cells, today); }).catch(error => {
+    }).then(({ cells }) => { cityDemand = window.DemandModels.fitCity(cells, { ...today, fareEur: CITY_CONFIG.budget.fareEur }); }).catch(error => {
         console.warn('[demand] city data:', error.message);
         cityDemand = null;
         setStatusMessage(ui('City data for ridership did not load, so riders are a rougher estimate. Reload the page to try again.',
@@ -218,7 +218,7 @@ const landBasisLabel = basis => (basis === 'nearby' ? ui('from nearby land', 'pr
 // The trains of a line, bought and sold as one priced object. Each remembers the day it was bought. Those `ordered` with
 // a section are paid for and start when it opens.
 const lineFleets = new WeakMap();
-const trainPriceEur = line => Math.round((window.__cityFinance?.VEHICLE_PRICE_EUR[normalizeGauge(line.gauge)] ?? 0) * gameFactor('trainCost'));
+const trainPriceEur = line => Math.round((window.__cityFinance?.COSTS.trainEur[normalizeGauge(line.gauge)] ?? 0) * gameFactor('trainCost'));
 function lineFleet(line) {
     if (!lineFleets.has(line)) {
         lineFleets.set(line, { isFleet: true, trainDays: [], ordered: 0, get cost() { return ((line.trains || []).length + this.ordered) * trainPriceEur(line); } });

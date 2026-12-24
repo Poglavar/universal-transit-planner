@@ -4,12 +4,9 @@ import test from 'node:test';
 
 const rootUrl = new URL('../', import.meta.url);
 
-test('every checked-in Zagreb data extract has a provenance record', async () => {
+test('Zagreb data is not checked in, and its sources and logos have a provenance record', async () => {
     const notice = await readFile(new URL('THIRD_PARTY_NOTICES.md', rootUrl), 'utf8');
-    const entries = await readdir(new URL('city-packs/zagreb/data/', rootUrl), { withFileTypes: true });
-    for (const entry of entries.filter(value => value.isFile())) {
-        assert.match(notice, new RegExp(`city-packs/zagreb/data/${entry.name.replaceAll('.', '\\.')}`));
-    }
+    assert.deepEqual((await readdir(new URL('city-packs/zagreb/', rootUrl), { recursive: true })).filter(name => /json$/.test(name)), []);
     assert.match(notice, /HŽPP publishes the feed[\s\S]*free reuse permission was confirmed directly with HŽPP/);
     assert.match(notice, /zagreb-logo\.svg[\s\S]*project-authored media[\s\S]*MIT licence/);
     assert.match(notice, /zagreb-prijevoz-logo\.svg[\s\S]*project-authored media[\s\S]*MIT licence/);

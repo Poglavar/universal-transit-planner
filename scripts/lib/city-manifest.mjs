@@ -5,14 +5,20 @@ const CAPABILITY_PROVIDER_PATHS = Object.freeze({
     population: ['providers.population'],
     jobs: ['providers.jobs'],
     stationParcels: ['providers.stationParcels'],
-    referenceTransit: ['providers.referenceTransit', 'staticData.tramStops'],
-    referenceRail: ['providers.referenceRail', 'staticData.railTracks'],
+    referenceTransit: ['providers.referenceTransit'],
+    referenceRail: ['providers.referenceRail'],
     station3d: ['station3d.worldProfile'],
     persistence: ['providers.persistence'],
 });
 
 // The ridership models of web/demand-models.js.
 const DEMAND_MODELS = Object.freeze(['four-step', 'reach']);
+
+// What things cost in this city, for the budget game (docs/city-budget.md); true: one figure for each gauge.
+const BUDGET_FIGURES = Object.freeze({
+    fareEur: false, trainHourEur: false, placeKmEur: false, trackKmYearEur: true, stationYearEur: true, depotYearEur: true,
+    trainEur: true, developmentChargeEurM3: false, expropriationDays: false,
+});
 
 export const CAPABILITY_KEYS = Object.freeze([
     ...Object.keys(CAPABILITY_PROVIDER_PATHS),
@@ -102,8 +108,11 @@ export function validateCityManifest(city, expectedId = null) {
             if (!shares.every(share => share > 0) || Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) > 0.001) add('demand.today.shares must be above 0 for car, transit, bike and walk, and add up to 1');
             if (!(today.boardingsPerYear > 0)) add('demand.today.boardingsPerYear must be above 0');
             if (!(today.boardingsPerTrip >= 1)) add('demand.today.boardingsPerTrip must be at least 1');
-            if (!(today.fareEur >= 0)) add('demand.today.fareEur must be 0 or more');
         }
+    }
+    for (const [key, perGauge] of Object.entries(BUDGET_FIGURES)) {
+        const figures = perGauge ? ['g1000', 'g1435', 'monorail'].map(gauge => city.budget?.[key]?.[gauge]) : [city.budget?.[key]];
+        if (!figures.every(figure => Number.isFinite(figure) && figure >= 0)) add(`budget.${key} must be 0 or more${perGauge ? ' for g1000, g1435 and monorail' : ''}`);
     }
     if (!Array.isArray(city.attributions)) {
         add('attributions must be an array');

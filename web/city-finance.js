@@ -6,34 +6,16 @@
 //   - Amounts are whole euros. The balance may go below zero: running costs, loan payments and a plan's streets are
 //     still owed. Nothing new can be built until it is positive again.
 //   - With infinite money the calendar runs but no money moves. A game is started with start(), always from the first day.
-// Prices and rules come from game-params.js.
+// Prices and rules come from game-params.js, what things cost in the city from `budget` in its manifest (docs/city-budget.md).
 (function initCityFinance(root, factory) {
-    const api = factory(typeof require === 'function' ? require('./game-params.js') : root.__gameParams);
+    const api = factory(typeof require === 'function' ? require('./game-params.js') : root.__gameParams, root.__TRANSIT_CITY_CONFIG__?.budget);
     if (typeof module === 'object' && module.exports) module.exports = api;
     if (root) root.__cityFinance = api;
-})(typeof window !== 'undefined' ? window : globalThis, function cityFinanceFactory(PARAMS) {
+})(typeof window !== 'undefined' ? window : globalThis, function cityFinanceFactory(PARAMS, COSTS) {
     'use strict';
 
     const DAYS_PER_YEAR = 365;
     const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
-    // From the request to a final decision, the middle case of the city's own register (docs/city-budget.md).
-    const EXPROPRIATION_DAYS = 530;
-
-    // What new lines cost to run: by the hour a train is out, by the kilometre each of its places travels, and for
-    // upkeep. The first two are ZET's own costs of 2024 (docs/city-budget.md).
-    const TRAIN_HOUR_EUR = 39;
-    const PLACE_KM_EUR = 0.011;
-    const ANNUAL_UPKEEP_EUR = Object.freeze({
-        trackKmPerYear: Object.freeze({ g1000: 120_000, g1435: 200_000, monorail: 150_000 }),
-        stationPerYear: Object.freeze({ g1000: 60_000, g1435: 120_000, monorail: 60_000 }),
-        depotPerYear: Object.freeze({ g1000: 250_000, g1435: 400_000, monorail: 250_000 }),
-    });
-
-    // What one new train costs, by the capacity the planner gives it (200, 400 and
-    // 250 places). Trams: ZET's December 2026 order, 20 for EUR 69.8M. Railway: a
-    // round figure above the EUR 5.3M paid per electric unit in 2020. Monorail: an
-    // assumption between the two.
-    const VEHICLE_PRICE_EUR = Object.freeze({ g1000: 3_500_000, g1435: 6_000_000, monorail: 4_500_000 });
 
     function normalizeGaugeKey(gauge) {
         if (gauge === 'g1435' || gauge === 'monorail' || gauge === 'g1000') return gauge;
@@ -48,16 +30,16 @@
             const gauge = normalizeGaugeKey(track?.gauge);
             if (track?.id != null) trackGaugeById.set(track.id, gauge);
             const km = Math.max(0, Number(track?.lengthKm) || 0);
-            annualEur += km * ANNUAL_UPKEEP_EUR.trackKmPerYear[gauge];
+            annualEur += km * COSTS.trackKmYearEur[gauge];
         }
         for (const st of stations || []) {
             const gauge = normalizeGaugeKey(st?.gauge || trackGaugeById.get(st?.trackId));
             const isDepot = st?.stationType === 'depot';
             annualEur += isDepot
-                ? ANNUAL_UPKEEP_EUR.depotPerYear[gauge]
-                : ANNUAL_UPKEEP_EUR.stationPerYear[gauge];
+                ? COSTS.depotYearEur[gauge]
+                : COSTS.stationYearEur[gauge];
         }
-        for (const { trainHours, placeKm } of lines) annualEur += DAYS_PER_YEAR * (trainHours * TRAIN_HOUR_EUR + placeKm * PLACE_KM_EUR);
+        for (const { trainHours, placeKm } of lines) annualEur += DAYS_PER_YEAR * (trainHours * COSTS.trainHourEur + placeKm * COSTS.placeKmEur);
         return Math.round(annualEur);
     }
 
@@ -303,7 +285,7 @@
             view = {
                 soldParcels: of('parcel').map(entry => ({ ...entry, marketValueEur: entry.eur, soldAtDay: entry.day })),
                 soldPlots: of('plot').map(entry => ({ planCid: entry.plan, key: entry.key, areaM2: entry.areaM2, priceEur: entry.eur, soldAtDay: entry.day })),
-                expropriations: of('expropriation').map(entry => ({ ...entry, costEur: -entry.eur, startedDay: entry.day, durationDays: EXPROPRIATION_DAYS })),
+                expropriations: of('expropriation').map(entry => ({ ...entry, costEur: -entry.eur, startedDay: entry.day, durationDays: COSTS.expropriationDays })),
                 planCharges: [...plans.values()],
             };
             return view;
@@ -512,6 +494,6 @@
             takeLoan, repayLoan, isParcelSold, getParcelExpropriation, sellCityParcel, sellPlanPlots, startExpropriation };
     }
 
-    return Object.freeze({ DAYS_PER_YEAR, DAYS_PER_MONTH, EXPROPRIATION_DAYS, ENTRY_TOTALS, ANNUAL_UPKEEP_EUR, TRAIN_HOUR_EUR, PLACE_KM_EUR, VEHICLE_PRICE_EUR,
+    return Object.freeze({ DAYS_PER_YEAR, DAYS_PER_MONTH, COSTS, ENTRY_TOTALS,
         monthOf, keptDay, monthlyPayment, computeAnnualOperatingCostEur, createBuildLedger, createController });
 });

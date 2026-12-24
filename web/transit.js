@@ -145,7 +145,9 @@ const TERRAIN_MAP_API = window.TerrainMapLayer;
 // ({name, stopType, osmType, osmId, lat, lng}) from public.rail_station, so
 // both the station-name lookup and the chainage dialog read one source.
 const RAIL_STATIONS_URL = apiEndpoint('/transit/rail-stations');
-const TRAM_STOPS_URL = CITY_CONFIG.staticData?.tramStops || null;
+const TRAM_STOPS_URL = apiEndpoint('/transit/tram-stops');
+// Today's railways across the city.
+const RAIL_TRACKS_URL = apiEndpoint(`/transit/rail-tracks?bbox=${['west', 'south', 'east', 'north'].map(side => CITY_CONFIG.bounds?.[side])}`);
 const TEST_CONFIG = window.__TRANSIT_TEST_CONFIG ?? window.__TRANSIT_TEST_CONFIG__ ?? {};
 // transit-pricing.js is loaded unconditionally before this file (see
 // transit.html) and is the single source of the cost model — the duplicate
@@ -3236,19 +3238,16 @@ function roadCrossingRadius(highway) {
 
 let referenceRailCrossingFeaturesPromise = null;
 
-// The bbox `/roads` endpoint is genuinely road-only. A city pack may declare
-// static reference tracks; reuse those same sources for profile crossings.
+// The bbox `/roads` endpoint is genuinely road-only: tracks come from the same places as today's trams and trains.
 function loadReferenceRailCrossingFeatures() {
     if (referenceRailCrossingFeaturesPromise) return referenceRailCrossingFeaturesPromise;
-    const tramUrl = CITY_CONFIG.staticData?.tramTracks
-        || (CAPABILITIES.referenceTransit ? `${API_BASE_URL}/transit/tram-tracks` : null);
     const sources = [
-        { url: CITY_CONFIG.staticData?.railTracks, railway: 'rail' },
-        { url: tramUrl, railway: 'tram' },
+        { url: CAPABILITIES.referenceRail && RAIL_TRACKS_URL, railway: 'rail' },
+        { url: CAPABILITIES.referenceTransit && REFERENCE_TRAM_GEOMETRY_URL, railway: 'tram' },
     ].filter(source => source.url);
     referenceRailCrossingFeaturesPromise = Promise.all(sources.map(async (source) => {
         try {
-            const response = await fetch(source.url, { cache: 'no-store' });
+            const response = await fetch(source.url);
             if (!response.ok) throw new Error(`${source.url} ${response.status}`);
             const collection = await response.json();
             return (collection.features || []).map((feature) => ({
@@ -12116,7 +12115,7 @@ function buildSelectionHTML(type, ref) {
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${priceText})`, `Prodaj gradsko zemljište (+${priceText})`)}</button>`;
             } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
                 const costText = formatCost(prices.expropriationEur);
-                const expropriationMonths = Math.round(window.__cityFinance.EXPROPRIATION_DAYS / window.__cityFinance.DAYS_PER_MONTH);
+                const expropriationMonths = Math.round(window.__cityFinance.COSTS.expropriationDays / window.__cityFinance.DAYS_PER_MONTH);
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~${expropriationMonths} months, −${costText})`, `Pokreni izvlaštenje (~${expropriationMonths} mj., −${costText})`)}</button>`;
             }
             if (CITY_CONFIG.providers?.ugtUrl && window.UgtLink?.parcelUrl) {
@@ -12328,7 +12327,7 @@ function attachSelectionHandlers(root) {
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
-                    const ends = gameDateLabel(budgetDay() + window.__cityFinance.EXPROPRIATION_DAYS);
+                    const ends = gameDateLabel(budgetDay() + window.__cityFinance.COSTS.expropriationDays);
                     window.worksProgress.refresh();
                     setStatusMessage(ui(
                         `Expropriation started for ${formatCost(-res.expropriation.eur)}. It ends in ${ends.toLowerCase()}.`,

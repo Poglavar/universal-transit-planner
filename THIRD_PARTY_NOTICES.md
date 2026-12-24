@@ -27,37 +27,17 @@ versions are pinned in `package-lock.json` and retain their own licences.
 
 ## Zagreb compatibility data
 
-The following datasets are compatibility-pack inputs, not MIT-licensed project
-code. The repository itself is the machine-readable offer for the checked-in
-derived extracts.
+The Zagreb pack ships no datasets. Today's trams and trains come from the
+planner API ([provider-contracts.md](docs/provider-contracts.md#todays-trams-and-trains)),
+whose operator must keep these terms:
 
-| Files | Source | Terms | Release status |
-| --- | --- | --- | --- |
-| `city-packs/zagreb/data/zagreb_rail_tracks.geojson` | OpenStreetMap rail ways | ODbL 1.0; © OpenStreetMap contributors | Cleared with attribution |
-| `city-packs/zagreb/data/zagreb_tram_segments_osm.json` | Derived from OSM track geometry and ZET stop/schedule inputs | ODbL 1.0 plus the ZET Open Licence notice below | Cleared with attribution |
-| `city-packs/zagreb/data/zagreb_tram_switch_rules.json` | Project-authored routing decisions keyed to OSM track geometry | Distributed as part of the ODbL-derived Zagreb track database | Cleared with attribution |
-| `city-packs/zagreb/data/zagreb_tram_stops.json` | ZET GTFS static feed | [Open Licence – The Republic of Croatia](https://data.gov.hr/otvorena-dozvola); source notice at [ZET](https://www.zet.hr/preuzimanja/odredbe/datoteke-u-gtfs-formatu/669) | Cleared with attribution |
-| `city-packs/zagreb/data/zagreb_rail_schedule.json` | HŽPP GTFS timetable | [HŽPP publishes the feed](https://hzpp.hr/hr/vozni-red); free reuse permission was confirmed directly with HŽPP and the correspondence is retained privately by the project maintainer | Cleared by direct permission |
-
-Five of these files are the ones the pack's simulators request: the rail tracks,
-the tram stops, the OSM tram segments, the switch rules and the rail schedule
-(OSM tram tracks are served from the PostgreSQL-backed `/api/transit/tram-tracks`
-endpoint). They are byte copies of the files the
-zagreb-isochrone repository builds and publishes (its `website/` and
-`website/json/` folders); `city-packs/zagreb/refresh-data.mjs` holds the
-mapping. To refresh them from a checkout such as `../zagreb-isochrone`, run
-`node city-packs/zagreb/refresh-data.mjs --from ../zagreb-isochrone --check`
-to see which differ, then the same with `--write` to copy them and record the
-source commit and each file's sha256 and size in
-`city-packs/zagreb/data-source.json`. `--write` refuses when the source has
-uncommitted changes in those files. `test/city-pack-data-receipt.test.mjs`
-fails when a bundled file no longer matches that receipt, so a hand edit is
-caught. On the production site these five files are served by the web server
-straight from zagreb-isochrone's published files, not from this
-planner's copies: rolling the planner back does not roll the production data
-back, and a change to the format of any of the five needs both repositories
-changed and released together. The two `_gtfs` files are not refreshed by the
-script.
+| Endpoint | Source | Terms |
+| --- | --- | --- |
+| `/api/transit/tram-tracks`, `/api/transit/rail-tracks` | OpenStreetMap | ODbL 1.0; © OpenStreetMap contributors |
+| `/api/transit/tram-stops` | ZET GTFS static feed | [Open Licence – The Republic of Croatia](https://data.gov.hr/otvorena-dozvola); source notice at [ZET](https://www.zet.hr/preuzimanja/odredbe/datoteke-u-gtfs-formatu/669) |
+| `/api/transit/tram-paths` | Derived from OSM track geometry and ZET stops and timetable | ODbL 1.0 plus the ZET Open Licence notice above |
+| `/api/transit/tram-switch-rules` | Project-authored routing decisions keyed to OSM track geometry | ODbL 1.0, as part of the derived track database |
+| `/api/transit/rail-trips` | HŽPP GTFS timetable | [HŽPP publishes the feed](https://hzpp.hr/hr/vozni-red); free reuse permission was confirmed directly with HŽPP and the correspondence is retained privately by the project maintainer |
 
 The MIT-licensed railway object-browser implementation lives under
 `city-packs/zagreb/object-browser/`. Its HŽ/OSM comparison extracts and

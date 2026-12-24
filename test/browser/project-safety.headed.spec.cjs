@@ -220,6 +220,27 @@ test('a section takes time to build, shows how far it is, and pauses the game wh
   await expect(dialog).toBeHidden();
 });
 
+test('the first train of a line counts from the day its section opened, however late a fast calendar notices', async ({ page }) => {
+  await openPlanner(page);
+  await page.evaluate(() => startBudget());
+  await limitBudget(page, 900e6);
+  await drawRoute(page);
+  await placeStation(page, 0, 0, 'depot');
+  await placeStation(page, 0, 0.3);
+  await placeStation(page, 0, 0.7);
+  await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
+  await page.evaluate(() => {
+    startLineBuildingMode(project.stations.find(station => station.stationType === 'depot'));
+    for (const station of project.stations.filter(({ stationType }) => stationType !== 'depot')) addStationToLineBuilding(station.id, [station.trackId]);
+    finishLineBuilding();
+  });
+  expect(await page.evaluate(() => project.lines.map(line => line.trains.length))).toEqual([0]);
+  expect(await buildAll(page)).toBe(true);
+  const opens = await page.evaluate(() => buildLedger.dayOf(project.stations.at(-1)));
+  await page.evaluate(late => advanceGame(late), opens + 200);
+  expect(await page.evaluate(() => project.lines.map(line => lineFleet(line).trainDays))).toEqual([[opens]]);
+});
+
 test('an edit the budget cannot pay for is undone, and starting over makes everything a plan again', async ({ page }) => {
   await openPlanner(page);
   await limitBudget(page, 900e6);

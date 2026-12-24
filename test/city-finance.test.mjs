@@ -6,6 +6,7 @@ import vm from 'node:vm';
 const read = name => readFile(new URL(`../web/${name}`, import.meta.url), 'utf8');
 const page = vm.createContext({});
 page.window = page;
+page.__TRANSIT_CITY_CONFIG__ = JSON.parse(await readFile(new URL('../config/cities/zagreb.json', import.meta.url), 'utf8'));
 vm.runInContext(await read('game-params.js'), page);
 vm.runInContext(await read('city-finance.js'), page);
 const finance = page.__cityFinance;
@@ -331,7 +332,7 @@ test('an object made again keeps what was paid for it, and trains have a price',
     ledger.carry(free, again);
     built.splice(0, 1, again); settle();
     assert.equal(cash(), 200);
-    for (const gauge of ['g1000', 'g1435', 'monorail']) assert.ok(finance.VEHICLE_PRICE_EUR[gauge] > 1e6);
+    for (const gauge of ['g1000', 'g1435', 'monorail']) assert.ok(finance.COSTS.trainEur[gauge] > 1e6);
 });
 
 test('plots of a UGT plan are sold once and its bills move once, also over a save', () => {
