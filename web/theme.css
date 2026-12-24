@@ -773,6 +773,19 @@
     border-color: var(--border-subtle);
     color: var(--text-primary);
 }
+:root[data-resolved-theme="dark"] .col-group-project { --col-odd: #162033; --col-even: #1b2740; --col-divider: #334155; }
+:root[data-resolved-theme="dark"] .col-group-network { --col-odd: #14233d; --col-even: #192c4c; --col-divider: #2b4a7a; }
+:root[data-resolved-theme="dark"] .col-group-impact { --col-odd: #12272c; --col-even: #173338; --col-divider: #1f5a53; }
+:root[data-resolved-theme="dark"] .col-group-parcels { --col-odd: #201d3a; --col-even: #292448; --col-divider: #50397a; }
+:root[data-resolved-theme="dark"] .col-group-meta { --col-odd: #1f2229; --col-even: #272a31; --col-divider: #4a443d; }
+:root[data-resolved-theme="dark"] .table-scroll tbody tr.project-row:hover td {
+    background-color: color-mix(in srgb, var(--col-even) 75%, var(--accent-primary));
+}
+:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .vote-score { color: var(--text-primary); }
+:root[data-resolved-theme="dark"] .network-thumb svg { color: var(--text-primary); stroke: var(--text-primary); }
+:root[data-resolved-theme="dark"] body[data-page="leaderboard"] :is(.project-link, .lb-tab:hover, .lb-tab.active) {
+    color: var(--accent-primary);
+}
 :root[data-resolved-theme="dark"] body[data-page="leaderboard"] tbody tr:hover {
     background: rgba(59, 130, 246, 0.12);
 }

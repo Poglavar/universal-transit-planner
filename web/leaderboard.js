@@ -672,14 +672,14 @@
         return `<button type="button" class="export-btn" data-export-id="${projectId}"
             title="Preuzmi prenosive trase, stanice i linije"
             aria-label="Preuzmi podatke projekta ${escapeAttribute(name)}" ${pending ? 'disabled' : ''}>
-            ${pending ? 'Pripremam…' : 'Preuzmi ZIP'}
+            ${pending ? ui('Preparing…', 'Pripremam…') : ui('Download ZIP', 'Preuzmi ZIP')}
         </button>`;
     }
 
     function setExportButtonPending(projectId, pending) {
         contentDiv.querySelectorAll(`.export-btn[data-export-id="${projectId}"]`).forEach(button => {
             button.disabled = pending;
-            button.textContent = pending ? 'Pripremam…' : 'Preuzmi ZIP';
+            button.textContent = pending ? ui('Preparing…', 'Pripremam…') : ui('Download ZIP', 'Preuzmi ZIP');
         });
     }
 
