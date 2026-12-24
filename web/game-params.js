@@ -16,10 +16,11 @@
         { group: 'budget', key: 'loanRate', unit: 'percent', value: 4, min: 0, max: 10, step: 0.5, en: 'Loan interest', hr: 'Kamata na kredit' },
         { group: 'budget', key: 'loanYears', unit: 'years', value: 15, min: 5, max: 30, step: 5, en: 'Loan term', hr: 'Rok kredita' },
         { group: 'budget', key: 'debtLimitEur', unit: 'eur', value: 200 * MILLION, min: 0, max: 1000 * MILLION, step: 50 * MILLION, en: 'Debt limit', hr: 'Granica duga' },
-        // One ticket after discounts and transfers, not the price on the ticket.
-        { group: 'lines', key: 'fareEur', unit: 'eur', value: 1, min: 0, max: 3, step: 0.1, en: 'Income per ride', hr: 'Prihod po vožnji' },
+        // One ride after discounts, passes and transfers, not the price on the ticket: ZET's in 2024 (docs/city-budget.md).
+        { group: 'lines', key: 'fareEur', unit: 'eur', value: 0.2, min: 0, max: 3, step: 0.1, en: 'Income per ride', hr: 'Prihod po vožnji' },
         { group: 'lines', key: 'runningCost', unit: 'factor', value: 100, min: 50, max: 200, step: 5, en: 'Running costs', hr: 'Troškovi pogona' },
         { group: 'lines', key: 'trackCost', unit: 'factor', value: 100, min: 50, max: 300, step: 5, en: 'Tracks and stations', hr: 'Pruge i stanice' },
+        { group: 'lines', key: 'buildTime', unit: 'factor', value: 100, min: 0, max: 200, step: 10, en: 'Building time', hr: 'Trajanje gradnje' },
         { group: 'lines', key: 'trainCost', unit: 'factor', value: 100, min: 50, max: 200, step: 5, en: 'Trains', hr: 'Vozila' },
         { group: 'land', key: 'landPrice', unit: 'factor', value: 100, min: 25, max: 300, step: 5, en: 'Land prices', hr: 'Cijene zemljišta' },
         // Studies disagree: nothing measurable in Olsztyn, 1 to 27 % across 46 studies (docs/city-budget.md).

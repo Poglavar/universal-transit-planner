@@ -11,8 +11,9 @@
     const MAX_PLANS = 20;
     const amount = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
     const list = value => (Array.isArray(value) ? value : []);
-    // null is something drawn that is not built yet.
-    const built = item => (item === null ? null : { paidEur: amount(item?.paidEur), day: amount(item?.day) });
+    // null is something drawn that is only planned. Work on the rest started on day `from` and it opens on `day`, which may
+    // still be to come. Games saved by planner 1.10 know only the day, when things were built at once.
+    const built = item => (item === null ? null : { paidEur: amount(item?.paidEur), day: amount(item?.day), from: Math.min(amount(item?.day), item?.from === undefined ? Infinity : amount(item.from)) });
 
     // The game of a saved project, or null. city-finance.js and land-values.js check their own parts when they load them.
     // Planner 1.9.0 saved a budget without days under `finance`.
@@ -23,14 +24,14 @@
             const seen = new Set();
             return { ...game,
                 built: { tracks: list(things.tracks).map(built), stations: list(things.stations).map(built), transferLinks: list(things.transferLinks).map(built),
-                    trains: list(things.trains).map(fleet => ({ paidEur: amount(fleet?.paidEur), days: list(fleet?.days).slice(0, 1000).map(amount) })) },
+                    trains: list(things.trains).map(fleet => ({ paidEur: amount(fleet?.paidEur), days: list(fleet?.days).slice(0, 1000).map(amount), ordered: Math.min(100, Math.floor(amount(fleet?.ordered))) })) },
                 plans: list(game.plans).slice(0, MAX_PLANS).map(plan => ({ cid: cidOf(plan?.cid), startDay: amount(plan?.startDay), land: plan?.land ?? null }))
                     .filter(({ cid }) => cid && !seen.has(cid) && seen.add(cid)) };
         }
         if (!finance || typeof finance !== 'object') return null;
         const paid = kind => list(finance.builtPaid?.[kind]).map(paidEur => built({ paidEur }));
         return { ...finance, plans: [], built: { tracks: paid('tracks'), stations: paid('stations'), transferLinks: paid('transferLinks'),
-            trains: list(finance.builtPaid?.trains).map(paidEur => ({ paidEur: amount(paidEur), days: [] })) } };
+            trains: list(finance.builtPaid?.trains).map(paidEur => ({ paidEur: amount(paidEur), days: [], ordered: 0 })) } };
     }
 
     // The balance and whom the lines reached at the end of a day. `state` is the budget's own (getState or serialize).

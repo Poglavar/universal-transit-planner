@@ -18,39 +18,92 @@ window.cityFinance = window.__cityFinance
     : null;
 
 // ─── What the lines earn and cost ───────────────────────────────────────────
-function getNetworkAnnualOperatingCostEur() {
-    if (!window.__cityFinance) return 0;
-    return Math.round(gameFactor('runningCost') * window.__cityFinance.computeAnnualOperatingCostEur({
-        tracks: project.tracks.filter(isBuilt), stations: openStations(), lines: project.lines,
-    }));
-}
-
-// Where a line's trains call: without its depots and without what is only planned.
+// Where a line's trains call: without its depots and without what is not open yet.
 const lineStops = line => (line.stationIds || []).filter(id => line.run == null || line._stationSet?.has(id))
     .map(id => _stationById.get(id)).filter(station => station && station.stationType !== 'depot');
 const isLineServed = line => (line.trains || []).length > 0 && lineStops(line).length > 1;
 
-// The riders the lines draw in a day, as far as each line's trains can carry them.
-const SERVICE_HOURS_PER_DAY = 18;
+// The served lines as the ridership model and the running costs read them: { line, gauge, stops, offsetsM, ...serviceDay }.
+function lineServices() {
+    return project.lines.filter(isLineServed).map(line => {
+        const called = (line.stationStops || []).map(stop => ({ station: _stationById.get(stop.stationId), offsetM: stop.offsetMeters }))
+            .filter(({ station }) => station && station.stationType !== 'depot').sort((a, b) => a.offsetM - b.offsetM);
+        const gauge = normalizeGauge(line.gauge), offsetsM = called.map(({ offsetM }) => offsetM);
+        return { line, gauge, stops: called.map(({ station }) => station), offsetsM, ...window.LineServices.serviceDay(gauge, offsetsM, line.trains.length) };
+    }).filter(({ stops, trainKm }) => stops.length > 1 && trainKm > 0);
+}
+
+function getNetworkAnnualOperatingCostEur() {
+    if (!window.__cityFinance) return 0;
+    return Math.round(gameFactor('runningCost') * window.__cityFinance.computeAnnualOperatingCostEur({
+        tracks: project.tracks.filter(isBuilt), stations: openStations(),
+        lines: lineServices().map(({ gauge, trainHours, trainKm }) => ({ trainHours, placeKm: trainKm * TRAIN_CAPACITY[gauge] })),
+    }));
+}
+
+// Residents and jobs of the whole city, which the city's ridership model needs: undefined until they are here, null when
+// the city has none or they did not load.
+let cityDemand;
+let cityDemandRequest = null;
+function loadCityDemand() {
+    const url = CITY_CONFIG.demand?.cells;
+    if (cityDemand !== undefined || cityDemandRequest) return cityDemandRequest;
+    if (!url) {
+        cityDemand = null;
+        return null;
+    }
+    cityDemandRequest = fetch(url).then(response => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+    }).then(data => { cityDemand = data; }, error => {
+        console.warn('[demand] city data:', error.message);
+        cityDemand = null;
+        setStatusMessage(ui('City data for ridership did not load, so riders are a rougher estimate. Reload the page to try again.',
+            'Gradski podaci za putnike nisu učitani pa je broj putnika grublja procjena. Za novi pokušaj ponovno učitajte stranicu.'), true);
+    }).finally(() => window.refreshPlayPanel?.());
+    return cityDemandRequest;
+}
+
 // Over a whole day, both ways, trains run far from full.
 const AVERAGE_TRAIN_LOAD = 0.25;
-function getNetworkRidersPerDay() {
-    if (typeof PassengerDemand === 'undefined') return 0;
-    const served = project.lines.filter(isLineServed);
-    const joined = PassengerDemand.joinedStations(served.map(lineStops), project.transferLinks.filter(isBuilt).map(linkEnds));
-    const distanceM = (a, b) => map.distance(a.latlng, b.latlng);
-    const counted = new Set();
-    let ridersPerDay = 0;
-    for (const line of served) {
-        const stops = lineStops(line), gauge = normalizeGauge(line.gauge);
-        const oneWayHours = getLineLengthKm(line) / LINE_SPEED_KMH[gauge] + stops.length * getLineStopDwellSeconds(line) / 3600;
-        if (!(oneWayHours > 0)) continue;
-        const places = line.trains.length * TRAIN_CAPACITY[gauge] * AVERAGE_TRAIN_LOAD * SERVICE_HOURS_PER_DAY / oneWayHours;
-        const riders = stops.filter(station => !counted.has(station)).reduce((sum, station) => sum + PassengerDemand.dailyRiders(station, joined.get(station), distanceM), 0);
-        stops.forEach(station => counted.add(station));
-        ridersPerDay += Math.min(riders, places);
+// Working the riders out takes a moment, so what is on screen may lag behind an edit by this much. The game never does.
+const RIDERS_LAG_MS = 700;
+let solvedRiders = { key: null, at: 0, perDay: 0 };
+let ridersCatchUp = null;
+// The riders the lines draw in a day, as far as each line's trains can carry them: the city's ridership model
+// (demand-models.js) answers for the lines, their trains, the fare and what plans have added by `day`.
+function getNetworkRidersPerDay({ day = budgetDay(), exact = false } = {}) {
+    const served = lineServices();
+    if (!served.length) return 0;
+    loadCityDemand();
+    const stations = [...new Set(served.flatMap(({ stops }) => stops))], at = new Map(stations.map((station, index) => [station, index]));
+    const round = value => Math.round(value / 50) * 50; // a plan grows a little every month
+    const input = {
+        added: ugtPlans.filter(plan => plan.timeline).map(plan => {
+            plan.centre ||= turf.centroid(turf.featureCollection(plan.effects.plots.map(({ geometry }) => turf.feature(geometry)))).geometry.coordinates;
+            const { people, jobs } = window.UgtPlan.change(plan.timeline, planMonth(plan, day));
+            return { lat: plan.centre[1], lng: plan.centre[0], people: round(people), jobs: round(jobs) };
+        }),
+        stations: stations.map(station => ({ lat: station.latlng[0], lng: station.latlng[1], people: PassengerDemand.residentsOf(station), jobs: PassengerDemand.jobsOf(station),
+            departures: PassengerDemand.dailyDepartures(station) })),
+        links: project.transferLinks.filter(isBuilt).map(linkEnds).filter(ends => ends.every(station => at.has(station))).map(ends => ends.map(station => at.get(station))),
+        lines: served.map(({ gauge, stops, offsetsM, headwayMin }) => ({ stops: stops.map(station => at.get(station)), km: offsetsM.map(offsetM => offsetM / 1000),
+            minutes: window.LineServices.minutesAlong(gauge, offsetsM), headwayMin })),
+        fareEur: gameParam('fareEur'),
+    };
+    const key = JSON.stringify([Boolean(cityDemand), input]);
+    if (key === solvedRiders.key) return solvedRiders.perDay;
+    if (!exact && solvedRiders.key && performance.now() - solvedRiders.at < RIDERS_LAG_MS) {
+        ridersCatchUp ||= setTimeout(() => { ridersCatchUp = null; window.refreshPlayPanel?.(); }, RIDERS_LAG_MS);
+        return solvedRiders.perDay;
     }
-    return ridersPerDay;
+    const result = window.DemandModels.solve(CITY_CONFIG.demand?.model, { ...input, city: cityDemand || null });
+    const fit = served.map(({ gauge, trainKm }, index) => Math.min(1, trainKm * TRAIN_CAPACITY[gauge] * AVERAGE_TRAIN_LOAD / (result.lines[index].rideKm || 1)));
+    // The passengers on the map come in the same numbers.
+    for (const station of project.stations) station.rideShare = undefined;
+    stations.forEach((station, index) => { station.rideShare = input.stations[index].departures > 0 ? result.stations[index] / input.stations[index].departures : 0; });
+    solvedRiders = { key, at: performance.now(), perDay: result.lines.reduce((sum, { boardings }, index) => sum + boardings * fit[index], 0) };
+    return solvedRiders.perDay;
 }
 const getNetworkAnnualFareEur = () => Math.round(getNetworkRidersPerDay() * 365 * gameParam('fareEur'));
 
@@ -59,11 +112,12 @@ const servedStations = () => [...new Set(project.lines.filter(isLineServed).flat
 
 // One month of the budget calendar, as the network and the plans stand at its end.
 function networkMonth(day) {
+    openFinishedWorks();
     updatePlannedDemand(day);
     const plans = ugtPlans.filter(plan => plan.timeline);
     const planned = plans.map(plan => plannedReach(plan, day));
     const sum = field => planned.reduce((total, item) => total + item[field], 0);
-    const ridersPerDay = getNetworkRidersPerDay();
+    const ridersPerDay = getNetworkRidersPerDay({ day, exact: true });
     return {
         annualFareEur: ridersPerDay * 365 * gameParam('fareEur'), annualOperatingCostEur: getNetworkAnnualOperatingCostEur(), ridersPerDay,
         residents: reachedToday().residents + sum('people'), jobs: reachedToday().jobs + sum('jobs'),
@@ -71,23 +125,25 @@ function networkMonth(day) {
     };
 }
 
-// Moves the game on: months are settled, plans rise and expropriations end.
+// Moves the game on: months are settled, sections open, plans rise and expropriations end. It waits for the city's data,
+// so that a game never depends on how fast they came.
 function advanceGame(days) {
+    loadCityDemand();
+    if (cityDemand === undefined) return;
     const result = window.cityFinance.advance(days, networkMonth);
+    openFinishedWorks();
     syncUgtPlans();
-    const count = result.completedExpropriations.length;
-    if (count) {
+    if (result.completedExpropriations.length) {
         syncFinanceParcelOverlays();
         if (selectedObject?.type === 'parcelValuation') {
             highlightFundParcelGeometry(selectedObject.ref);
             renderSelectionSheet();
         }
-        setStatusMessage(ui(`${count} expropriation(s) completed — parcel acquired by city.`, `Dovršeno izvlaštenja: ${count} — čestica je sada gradska.`));
     }
+    window.worksProgress.announce(result.completedExpropriations);
     // Time that has passed can be saved.
     if (saveBtn.disabled && Date.now() >= saveDisabledUntil && saveModal.classList.contains('hidden')
         && !modalConfirm.disabled && hasUnsavedWork()) saveBtn.disabled = false;
-    return result;
 }
 
 // ─── Parcels sold and bought ────────────────────────────────────────────────
@@ -159,12 +215,13 @@ const fundParcelPrices = parcel => window.LandValues.parcelPrices(parcel, gamePa
 const landBasisLabel = basis => (basis === 'nearby' ? ui('from nearby land', 'prema okolnom zemljištu') : basis === 'estimate' ? ui('estimate', 'procjena') : '');
 
 // ─── What stands on the map and was paid for ────────────────────────────────
-// The trains of a line, bought and sold as one priced object. Each remembers the day it was bought.
+// The trains of a line, bought and sold as one priced object. Each remembers the day it was bought. Those `ordered` with
+// a section are paid for and start when it opens.
 const lineFleets = new WeakMap();
 const trainPriceEur = line => Math.round((window.__cityFinance?.VEHICLE_PRICE_EUR[normalizeGauge(line.gauge)] ?? 0) * gameFactor('trainCost'));
 function lineFleet(line) {
     if (!lineFleets.has(line)) {
-        lineFleets.set(line, { isFleet: true, trainDays: [], get cost() { return (line.trains || []).length * trainPriceEur(line); } });
+        lineFleets.set(line, { isFleet: true, trainDays: [], ordered: 0, get cost() { return ((line.trains || []).length + this.ordered) * trainPriceEur(line); } });
     }
     return lineFleets.get(line);
 }
@@ -254,7 +311,7 @@ async function startBudget() {
     for (const object of [...project.tracks, ...project.stations, ...project.transferLinks]) buildLedger.plan(object);
     for (const line of project.lines) {
         stopLineTrain(line);
-        lineFleet(line).trainDays = [];
+        Object.assign(lineFleet(line), { trainDays: [], ordered: 0 });
         buildLedger.setPaid(lineFleet(line), 0);
     }
     for (const plan of ugtPlans) plan.startDay = 0;
@@ -275,9 +332,10 @@ async function stopBudget() {
         'Sve nacrtano smatra se izgrađenim, a novac se više ne broji. Ova igra trajno izlazi s ljestvice.',
     ), { title: ui('Play without a budget?', 'Igrati bez proračuna?'), confirmLabel: ui('Continue without it', 'Nastavi bez njega'), cancelLabel: ui('Cancel', 'Odustani') })) return false;
     const idle = project.lines.filter(line => line.run === false);
+    for (const line of idle) lineFleet(line).ordered = 0;
     window.cityFinance.stop();
     for (const object of [...project.tracks, ...project.stations, ...project.transferLinks]) {
-        if (!isBuilt(object)) buildLedger.setDay(object, budgetDay());
+        if (!isBuilt(object)) buildLedger.setDay(object, budgetDay(), Math.min(budgetDay(), buildLedger.startOf(object)));
     }
     afterBuiltChange();
     for (const line of idle) if (!line.trains.length) addTrainToLine(line, line.stationStops[0]?.offsetMeters || 0);
@@ -581,13 +639,14 @@ window.ugtPlanView = {
 // ─── The game in a saved project (game-save.js) ─────────────────────────────
 function saveGame(stations) {
     if (!window.cityFinance || !(window.cityFinance.hasSavedActivity() || ugtPlans.length)) return null;
-    const built = object => (isBuilt(object) ? { day: Math.floor(buildLedger.dayOf(object)), paidEur: Math.round(buildLedger.paidFor(object)) } : null);
+    const kept = window.__cityFinance.keptDay;
+    const built = object => (isOrdered(object) ? { from: kept(buildLedger.startOf(object)), day: kept(buildLedger.dayOf(object)), paidEur: Math.round(buildLedger.paidFor(object)) } : null);
     syncTrainDays();
     return {
         ...window.cityFinance.serialize(),
         built: {
             tracks: project.tracks.map(built), stations: stations.map(built), transferLinks: project.transferLinks.map(built),
-            trains: project.lines.map(lineFleet).map(fleet => ({ days: fleet.trainDays.map(Math.floor), paidEur: Math.round(buildLedger.paidFor(fleet)) })),
+            trains: project.lines.map(lineFleet).map(fleet => ({ days: fleet.trainDays.map(Math.floor), paidEur: Math.round(buildLedger.paidFor(fleet)), ...(fleet.ordered && { ordered: fleet.ordered }) })),
         },
         // With what the stations reach of each plan today, for the leaderboard.
         plans: ugtPlans.map(plan => ({ cid: plan.cid, startDay: window.__cityFinance.keptDay(plan.startDay), land: plan.land, ...plannedReach(plan, budgetDay()) })),
@@ -601,12 +660,13 @@ function loadGame(game, tracks) {
     const restore = (objects, saved) => objects.forEach((object, index) => {
         if (!object) return;
         if (saved?.[index] === null) return buildLedger.plan(object);
-        buildLedger.setDay(object, saved?.[index]?.day ?? 0);
+        buildLedger.setDay(object, saved?.[index]?.day ?? 0, saved?.[index]?.from);
         buildLedger.setPaid(object, saved?.[index]?.paidEur ?? 0);
     });
     restore(tracks, game?.built.tracks);
     restore(project.stations, game?.built.stations);
     restore(project.transferLinks, game?.built.transferLinks);
+    project.lines.forEach((line, index) => { lineFleet(line).ordered = game?.built.trains[index]?.ordered || 0; });
     restore(project.lines.map(lineFleet), game?.built.trains);
     project.lines.forEach((line, index) => {
         lineFleet(line).trainDays = (line.trains || []).map((_, train) => game?.built.trains[index]?.days[train] ?? 0);
@@ -616,7 +676,7 @@ function loadGame(game, tracks) {
     const buildSpendEur = buildLedger.settle(getBudgetObjects(), { charge: false });
     window.cityFinance.loadSnapshot(game && { ...game, ...(game.version === 3 ? {} : { buildSpendEur }) });
     savedBudgetDay = budgetDay();
-    if (hasPlannedParts()) afterBuiltChange();
+    if (game) afterBuiltChange();
     syncFinanceParcelOverlays();
     clearUgtPlans();
     for (const plan of game?.plans || []) void openUgtPlan(plan);

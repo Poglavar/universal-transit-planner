@@ -58,6 +58,14 @@ The Zagreb manifest is the compatibility reference, not the universal default.
 See [provider-contracts.md](provider-contracts.md) for operation and result
 requirements.
 
+## Ridership
+
+`demand.model` names the ridership model: `four-step` or `reach` ([ridership-model.md](ridership-model.md)).
+`four-step` also needs `demand.cells`, a JSON file of the city pack with `cells`, a list of
+`[latitude, longitude, residents, jobs]` for the whole city in squares of about 500 m, and `calibration`: trips a
+resident a day, the fare today, and a constant for each way of travelling. `city-packs/zagreb/build-demand-cells.mjs`
+makes Zagreb's. Without `demand` riders come from the walking areas of the stations alone.
+
 ## Optional city pack
 
 `cityPack.prePlanner` and `cityPack.simulation` list safe relative JavaScript

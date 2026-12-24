@@ -8,7 +8,7 @@ const page = vm.createContext({});
 for (const name of ['track-curve.js', 'saved-lines.js', 'line-services.js', 'section-plan.js']) vm.runInContext(await readFile(new URL(`../web/${name}`, import.meta.url), 'utf8'), page);
 // Answers come from another realm, so they are compared as plain copies.
 const plainCopy = value => (value == null ? value : JSON.parse(JSON.stringify(value)));
-const { costBetween } = page.__sectionPlan;
+const { costBetween, lengthsBetween } = page.__sectionPlan;
 const route = (...args) => { const spans = page.__sectionPlan.route(...args); return spans && plainCopy([...spans]); };
 const wholeStretch = (...args) => plainCopy(page.__sectionPlan.wholeStretch(...args));
 const runningPart = (...args) => plainCopy(page.__sectionPlan.runningPart(...args));
@@ -58,4 +58,10 @@ test('trains run on the longest built part of a line', () => {
     assert.deepEqual(runningPart(stops([1, 0, 1]), [true, true]), { stops: [0, 2], fromM: 0, toM: 200 }, 'a planned stop on built track is passed');
     assert.deepEqual(runningPart(stops([1, 1]), [false]).stops, []);
     assert.deepEqual(runningPart([], []).stops, []);
+});
+
+test('a stretch knows how much of each structure it crosses', () => {
+    const objects = [{ dM0: 0, dM1: 400, kind: 'viaduct', costEur: 1 }, { kind: 'at-grade', segments: [{ dM0: 400, dM1: 900 }, { dM0: 1000, dM1: 1200 }], costEur: 1 }, { dM0: 900, dM1: 1000, kind: 'tunnel', costEur: 1 }];
+    assert.deepEqual({ ...lengthsBetween(objects, 300, 1100) }, { viaduct: 100, 'at-grade': 600, tunnel: 100 });
+    assert.deepEqual({ ...lengthsBetween(objects, 1100, 1200, { tunnel: 5 }) }, { tunnel: 5, 'at-grade': 100 });
 });

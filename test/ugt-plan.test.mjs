@@ -62,25 +62,6 @@ test('the plan\'s residents and jobs travel like today\'s', async () => {
     assert.equal(dailyDepartures({ catchmentPopulation: 5, catchmentJobs: 0, plannedPopulation: -9 }), 0);
 });
 
-test('people ride only as far as the lines take them', async () => {
-    const source = await readFile(new URL('../web/passenger-demand.js', import.meta.url), 'utf8');
-    const { dailyDepartures, dailyRiders, joinedStations } = vm.runInNewContext(`${source};PassengerDemand`);
-    const line = metres => metres.map(at => ({ at, catchmentPopulation: 9000, catchmentJobs: 3000 }));
-    const share = (stations, links = []) => {
-        const joined = joinedStations(Array.isArray(stations[0]) ? stations : [stations], links), all = [...joined.keys()];
-        const total = give => all.reduce((sum, station) => sum + give(station), 0);
-        return total(station => dailyRiders(station, joined.get(station), (a, b) => Math.abs(a.at - b.at))) / total(dailyDepartures);
-    };
-    const long = line([0, 700, 1400, 2100, 2800, 3500, 4200, 4900, 5600, 6300]);
-    assert.ok(share(long) > 0.75 && share(long) < 0.95, `a whole line carries most: ${share(long)}`);
-    assert.ok(share(long.slice(0, 2)) < 0.2, `two stops within a walk carry few: ${share(long.slice(0, 2))}`);
-    assert.ok(share(long.slice(0, 5)) < share(long), 'every section makes the rest worth more');
-    const [north, south] = [long.slice(0, 5), long.slice(5)];
-    assert.ok(share([north, south], [[north[4], south[0]]]) > share([north, south]), 'a transfer joins two lines');
-    assert.equal(joinedStations([north], [[north[0], south[0]]]).has(south[0]), false, 'a link to a station without trains joins nothing');
-    assert.equal(share(line([0])), 0);
-});
-
 const plot = (key, geometry, land) => ({ key, geometry, areaM2: Math.round(turf.area(turf.feature(geometry))), land });
 // The sum of one kind of bill due by a month.
 const due = (type, plan, month) => bills({ publicLand: [], plots: [], ...plan }, 'plan', month).find(bill => bill.type === type).items.reduce((sum, { eur }) => sum + eur, 0);

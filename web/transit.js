@@ -11831,6 +11831,7 @@ function buildSelectionHTML(type, ref) {
         // The elevation graph itself lives in the map-docked strip (#elevationDock,
         // updateElevationDock) — the sheet keeps only the one-line summary + any warning.
         detailsHTML = `
+            ${window.worksProgress.objectRow(track)}
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeName}</span></div>
             <div class="sel-row"><span class="sel-label">Duljina:</span><span class="sel-value">${I18N.formatDecimal(track.lengthKm, 1)} km</span></div>
             <div class="sel-row"><span class="sel-label">Cijena:</span><span class="sel-value">${formatCost(track.cost)}</span></div>
@@ -11960,6 +11961,7 @@ function buildSelectionHTML(type, ref) {
                 + '</span></div>';
 
         detailsHTML = `
+            ${window.worksProgress.objectRow(station)}
             <div class="sel-row"><span class="sel-label">Vrsta:</span><span class="sel-value">${typeLabel}</span></div>
             <div class="sel-row"><span class="sel-label">Trasa:</span><span class="sel-value">${trackLabel}</span></div>
             <div class="sel-row"><span class="sel-label">Građevina:</span><span class="sel-value">${stationStructure} · ${stationHalfSpanM * 2} m</span></div>
@@ -12093,7 +12095,9 @@ function buildSelectionHTML(type, ref) {
             const statusRow = sold
                 ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${ui('Sold (proceeds credited)', 'Prodano (uplaćeno u proračun)')}</span></div>`
                 : exprop
-                    ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${exprop.status === 'completed' ? ui('Completed — acquired by city', 'Dovršeno — gradsko') : ui('In progress (~1 year)', 'U tijeku (~1 god.)')}</span></div>`
+                    ? (exprop.status === 'completed'
+                        ? `<div class="sel-row"><span class="sel-label">${ui('Expropriation', 'Izvlaštenje')}:</span><span class="sel-value">${ui('Completed — acquired by city', 'Dovršeno — gradsko')}</span></div>`
+                        : window.worksProgress.parcelRow(exprop.parcelId))
                     : restriction
                         ? `<div class="sel-row"><span class="sel-label">${ui('Status', 'Status')}:</span><span class="sel-value">${restriction}</span></div>`
                         : '';
@@ -12112,7 +12116,8 @@ function buildSelectionHTML(type, ref) {
                 extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-sell" type="button">${ui(`Sell city parcel (+${priceText})`, `Prodaj gradsko zemljište (+${priceText})`)}</button>`;
             } else if (!parcel.is_public && !parcel.is_city_owned && !exprop && parcel.market_value_eur > 0) {
                 const costText = formatCost(prices.expropriationEur);
-                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~1 yr, −${costText})`, `Pokreni izvlaštenje (~1 god., −${costText})`)}</button>`;
+                const expropriationMonths = Math.round(window.__cityFinance.EXPROPRIATION_DAYS / window.__cityFinance.DAYS_PER_MONTH);
+                extraActionsHTML = `<button class="sel-popup-btn sel-popup-btn-exprop" type="button">${ui(`Start expropriation (~${expropriationMonths} months, −${costText})`, `Pokreni izvlaštenje (~${expropriationMonths} mj., −${costText})`)}</button>`;
             }
             if (CITY_CONFIG.providers?.ugtUrl && window.UgtLink?.parcelUrl) {
                 extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-ugt-plan" type="button">${ui('Draft plan (UGT)', 'Izradi plan (UGT)')}</button>`;
@@ -12323,9 +12328,11 @@ function attachSelectionHandlers(root) {
                     syncFinanceParcelOverlays();
                     highlightFundParcelGeometry(parcel);
                     renderSelectionSheet();
+                    const ends = gameDateLabel(budgetDay() + window.__cityFinance.EXPROPRIATION_DAYS);
+                    window.worksProgress.refresh();
                     setStatusMessage(ui(
-                        `Expropriation started (~1 year, −${formatCost(-res.expropriation.eur)}).`,
-                        `Izvlaštenje pokrenuto (~1 god., −${formatCost(-res.expropriation.eur)}).`,
+                        `Expropriation started for ${formatCost(-res.expropriation.eur)}. It ends in ${ends.toLowerCase()}.`,
+                        `Izvlaštenje pokrenuto, cijena ${formatCost(-res.expropriation.eur)}. Završetak: ${ends}.`,
                     ));
                 } else if (res.reason === 'insufficient-cash') {
                     setStatusMessage(ui(
@@ -15230,9 +15237,15 @@ map.on('click', function (e) {
     // nor open catchment UI; only hit layers, nodes, and stations act.
     if (currentMode === 'edit') return;
 
-    // Playing with a budget, clicking the map inspects the clicked parcel's valuation
+    // A click inside the same screen-space radius used for highlighting belongs
+    // to the track even if Leaflet's overlapping transparent strokes missed it.
+    const nearbyTrack = currentMode !== 'drawLine' && currentMode !== 'placeStation'
+        ? nearestTrackInScreenSpace(e.latlng)
+        : null;
+
+    // Playing with a budget, clicking the map elsewhere inspects the clicked parcel's valuation
     // and allows selling City-owned parcels or starting expropriations.
-    if (currentMode === 'explore' && window.isPlayingWithBudget?.()) {
+    if (!nearbyTrack && currentMode === 'explore' && window.isPlayingWithBudget?.()) {
         const plot = ugtPlotAt(e.latlng);
         if (plot) {
             selectObject('ugtPlot', plot.id, plot, e.latlng);
@@ -15242,11 +15255,6 @@ map.on('click', function (e) {
         return;
     }
 
-    // A click inside the same screen-space radius used for highlighting belongs
-    // to the track even if Leaflet's overlapping transparent strokes missed it.
-    const nearbyTrack = currentMode !== 'drawLine' && currentMode !== 'placeStation'
-        ? nearestTrackInScreenSpace(e.latlng)
-        : null;
     if (nearbyTrack) {
         if (selectedObject?.type === 'track' && selectedObject.id === nearbyTrack.id) {
             renderSelectionSheet();
@@ -16867,7 +16875,7 @@ function updateTracksListUI() {
         return `<div class="line-item${isActive ? ' active' : ''}" data-track-id="${track.id}">
             <div class="line-item-info">
                 <span class="line-item-type"><span class="line-item-swatch" style="background:#6b7280"></span>${trackLabel} · ${typeName}</span>
-                <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}</span>
+                <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}${isBuilt(track) ? '' : ` &middot; ${window.worksProgress?.listNote(track) || ''}`}</span>
             </div>
             ${trackToolButtons(track)}
             ${isEditingUnlocked() ? `<button class="delete-btn" data-del-track-id="${track.id}" title="${I18N.t('deleteTrackConfirm')}" aria-label="${I18N.t('deleteTrackConfirm')}">${TRASH_ICON}</button>` : ''}

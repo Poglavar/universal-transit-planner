@@ -106,7 +106,8 @@ test('tracks without a line save, keep their prices and stay unsaved until the s
 });
 
 // A game with a city budget, with this much cash left. What is drawn in it is only planned until it is built.
-const limitBudget = (page, cashEur) => page.evaluate(cash => {
+const limitBudget = (page, cashEur) => page.evaluate(async cash => {
+  await loadCityDemand();
   // The budget opens empty and earns this much on its first day.
   cityFinance.loadSnapshot({ version: 3, infiniteMoney: false, openingEur: 0, entries: [{ type: 'fares', day: 0, eur: cash }] });
 }, cashEur);
@@ -171,10 +172,52 @@ test('a section is priced while drawing, and built station by station in a game'
   const after = await money(page);
   // Cutting the route leaves its heights, and so its price, as they were.
   expect(Math.abs(before.cashEur - after.cashEur - quote)).toBeLessThan(5000);
-  expect(await page.evaluate(() => [project.stations.map(station => isBuilt(station)), project.tracks.map(track => isBuilt(track))]))
+  expect(await page.evaluate(() => [project.stations.map(isOrdered), project.tracks.map(isOrdered)]))
     .toEqual([[true, true, false], [false, true, false]]);
   await page.waitForTimeout(1500);
   expect(Math.abs((await money(page)).buildSpendEur - after.buildSpendEur)).toBeLessThan(5000);
+});
+
+test('a section takes time to build, shows how far it is, and pauses the game when it opens', async ({ page }) => {
+  await openPlanner(page);
+  await limitBudget(page, 900e6);
+  await drawRoute(page);
+  await placeStation(page, 0, 0.3);
+  await placeStation(page, 0, 0.7);
+  await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
+  expect(await buildAll(page)).toBe(true);
+  const days = await page.evaluate(() => buildLedger.dayOf(project.tracks[0]));
+  expect(days).toBeGreaterThan(300);
+  const open = () => page.evaluate(() => [...project.tracks, ...project.stations].every(isBuilt));
+  const look = () => page.evaluate(() => project.tracks[0].layer.getElement().classList.contains('is-in-works'));
+  expect([await open(), await look()]).toEqual([false, true]);
+
+  await page.evaluate(() => { setSidebarOpen(true); setSidebarMode('play'); simClock.playYears(); simClock.setPaused(false); });
+  await page.evaluate(half => advanceGame(half), days / 2);
+  await expect(page.locator('.works-badge')).toHaveText(/5\d %/);
+  expect(await page.locator('.b-works-list progress').evaluate(bar => bar.value)).toBeGreaterThanOrEqual(49);
+  await page.evaluate(() => selectObject('station', project.stations[0].id, project.stations[0]));
+  await expect(page.locator('#selectionSheet [data-works-status]')).toContainText('otvara se');
+  expect(await open()).toBe(false);
+
+  await page.evaluate(half => advanceGame(half), days / 2 + 1);
+  const dialog = page.locator('#openingDialog');
+  await expect(dialog).toBeVisible();
+  expect([await open(), await look(), await page.evaluate(() => simClock.isPaused())]).toEqual([true, false, true]);
+  await expect(page.locator('.works-badge')).toHaveCount(0);
+  await expect(page.locator('#selectionSheet [data-works-status]')).toHaveCount(0);
+  await dialog.locator('[data-opening="pause"]').uncheck();
+  await dialog.locator('[data-opening="close"]').click();
+  expect(await page.evaluate(() => simClock.isPaused())).toBe(false);
+  await expect(page.locator('#togglePauseOnOpening')).not.toBeChecked();
+
+  // The next opening is only a message. In the Play tab too a click on the track is for the track, not the land under it.
+  await page.evaluate(() => { simClock.setPaused(true); deselectObject(); setSidebarOpen(false); });
+  await placeStation(page, 0, 0.15);
+  expect(await buildAll(page)).toBe(true);
+  await page.evaluate(() => advanceGame(1500));
+  await expect(page.locator('.toast', { hasText: 'Otvoreno' }).last()).toBeVisible();
+  await expect(dialog).toBeHidden();
 });
 
 test('an edit the budget cannot pay for is undone, and starting over makes everything a plan again', async ({ page }) => {
@@ -267,7 +310,7 @@ test('a fast calendar hides vehicles, and a changed setting takes the game off t
   await expect(page.locator('[data-fund-field="ranked"]')).toBeEmpty();
   await page.locator('.b-fund-params > summary').click();
   await page.locator('[data-param="fareEur"]').press('ArrowRight');
-  await expect(page.locator('[data-param-value="fareEur"]')).toHaveText('1,10 EUR');
+  await expect(page.locator('[data-param-value="fareEur"]')).toHaveText('0,30 EUR');
   await expect(page.locator('[data-fund-field="ranked"]')).toContainText('Izvan ljestvice');
 });
 

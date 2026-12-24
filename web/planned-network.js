@@ -1,12 +1,17 @@
-// What of the drawn network is built and what is only planned. Without a budget everything drawn counts as built. In a
-// game with a budget everything is drawn as a plan, dashed on the map, and built section by section. The build ledger
+// What of the drawn network is open, what is being built and what is only planned. Without a budget everything drawn is
+// open. In a game with a budget everything is drawn as a plan, dashed on the map, and built section by section. A section
+// is paid for when work on it starts and opens when it is done (build-time.js says how long that takes). The build ledger
 // (city-finance.js) knows which is which; section-plan.js knows what a section covers and where a track may be cut.
 // Loads before transit.js and shares the page's globals with it, as budget-game.js does.
 'use strict';
 
 const isBudgetGame = () => Boolean(window.cityFinance?.getState().budgetConstrained);
 const isBuilt = object => !buildLedger || buildLedger.isBuilt(object);
-const hasPlannedParts = () => [...project.tracks, ...project.stations].some(object => !isBuilt(object));
+// Paid for: open, or being built.
+const isOrdered = object => !buildLedger || buildLedger.isOrdered(object);
+const networkObjects = () => [...project.tracks, ...project.stations, ...project.transferLinks];
+const hasPlannedParts = () => networkObjects().some(object => !isOrdered(object));
+const hasUnopenedParts = () => networkObjects().some(object => !isBuilt(object));
 const openStations = () => project.stations.filter(isBuilt);
 const linkEnds = link => [_stationById.get(link.stationIdA), _stationById.get(link.stationIdB)];
 
@@ -48,7 +53,7 @@ function sectionOf(chosenStations, wholeTracks = []) {
             ? [{ dM: stations[at].dM, halfSpanM: stationProfileHalfSpanM(station) }] : []));
         const around = { lengthM, stations: onTrack, mayCut: cutTest(track),
             freeStart: isTrackEndpointFree(track, 0), freeEnd: isTrackEndpointFree(track, track.latlngs.length - 1) };
-        stretches.set(track, isBuilt(track) && hasPlannedParts() ? list
+        stretches.set(track, isOrdered(track) && hasPlannedParts() ? list
             : window.__sectionPlan.mergeSpans(list.map(span => window.__sectionPlan.wholeStretch(span, around))));
     }
     for (const track of wholeTracks) stretches.set(track, [[0, trackLengthM(track)]]);
@@ -57,53 +62,64 @@ function sectionOf(chosenStations, wholeTracks = []) {
     const inSection = [...new Set([...chosenStations, ...covered])];
     const links = project.transferLinks.filter(link => {
         const ends = linkEnds(link);
-        return ends.some(station => inSection.includes(station)) && ends.every(station => inSection.includes(station) || (isBudgetGame() && isBuilt(station)));
+        return ends.some(station => inSection.includes(station)) && ends.every(station => inSection.includes(station) || (isBudgetGame() && isOrdered(station)));
     });
     return { stretches, stations: inSection, links };
 }
 
-function trackCostBetween(track, from, to) {
+// The structures under a track, with their prices.
+function trackObjects(track) {
     const rates = PRICING_API.getObjectRates(track.gauge, activePricing), overrides = currentObjectCostOverrides();
-    const objects = PRICING_API.detectTrackObjects(pricingTrackView(track))
+    return PRICING_API.detectTrackObjects(pricingTrackView(track))
         .map(object => ({ ...object, costEur: window.__civilObjects.objectCostEur(object, rates, overrides) }));
-    return window.__sectionPlan.costBetween(objects, from, to);
 }
 
-// What the section costs. In a game that is what is left to build of it, with a first train for each line it opens.
+// What the section costs and how many days it takes. In a game that is what is left to build of it, with a first train
+// for each line it opens.
 function sectionQuote(section) {
-    const game = isBudgetGame(), counts = object => !game || !isBuilt(object);
+    const game = isBudgetGame(), counts = object => !game || !isOrdered(object);
     const stretches = [...section.stretches].filter(([track]) => counts(track));
     const lengthM = stretches.reduce((sum, [, spans]) => sum + spans.reduce((total, [from, to]) => total + to - from, 0), 0);
-    const trackEur = stretches.reduce((sum, [track, spans]) => sum + spans.reduce((total, [from, to]) => total + trackCostBetween(track, from, to), 0), 0);
+    let trackEur = 0;
+    const metres = {};
+    for (const [track, spans] of stretches) {
+        const objects = trackObjects(track);
+        for (const [from, to] of spans) {
+            trackEur += window.__sectionPlan.costBetween(objects, from, to);
+            window.__sectionPlan.lengthsBetween(objects, from, to, metres);
+        }
+    }
     const stations = section.stations.filter(counts), links = section.links.filter(counts);
     const factor = game ? gameFactor('trackCost') : 1;
-    const opened = game ? project.lines.filter(line => !(line.trains || []).length && !lineRun(line, buildLineStationStops(line))
-        && lineRun(line, buildLineStationStops(line), section)) : [];
+    const runs = (line, withSection) => lineRun(line, buildLineStationStops(line), { counts: isOrdered, section: withSection });
+    const opened = game ? project.lines.filter(line => !(line.trains || []).length && !lineFleet(line).ordered && !runs(line, null) && runs(line, section)) : [];
     const priced = objects => objects.reduce((sum, object) => sum + (object.cost || 0), 0);
     const parts = { trackEur: trackEur * factor, stationsEur: priced(stations) * factor, linksEur: priced(links) * factor,
         trainsEur: opened.reduce((sum, line) => sum + trainPriceEur(line), 0) };
     // A station stands on built track, or on track this section builds.
     const grounded = stations.every(station => {
         const track = project.tracks.find(item => item.id === station.trackId);
-        return !track || isBuilt(track) || section.stretches.has(track);
+        return !track || isOrdered(track) || section.stretches.has(track);
     });
-    return { ...parts, lengthM, stations: stations.length, opened, grounded,
+    const days = Math.round((game ? gameFactor('buildTime') : 1) * window.BuildTime.days({ metres, transfers: links.map(link => link.linkType),
+        stations: stations.map(station => ({ depot: station.stationType === 'depot', kind: getStationStructureKind(project.tracks.find(item => item.id === station.trackId), station) })) }));
+    return { ...parts, days, lengthM, stations: stations.length, opened, grounded,
         totalEur: Object.values(parts).reduce((sum, eur) => sum + eur, 0), nothingLeft: !stretches.length && !stations.length && !links.length };
 }
 
 // ─── The lines on what is built ─────────────────────────────────────────────
 // Where a line's trains run: null for its whole length, false while no two of its stations are joined, else { fromM,
-// toM, stops } on its longest built part. With a `section`, as it would be once that is built.
-function lineRun(line, stops, section = null) {
-    const stationBuilt = station => isBuilt(station) || Boolean(section?.stations.includes(station));
+// toM, stops } on its longest open part. `counts` says what of the network to go by, and a `section` counts as well.
+function lineRun(line, stops, { counts = isBuilt, section = null } = {}) {
+    const stationBuilt = station => counts(station) || Boolean(section?.stations.includes(station));
     const stations = stops.map(stop => _stationById.get(stop.stationId));
-    if (!section && !hasPlannedParts()) return null;
+    if (counts === isBuilt && !hasUnopenedParts()) return null;
     const network = sectionNetwork();
     const legBuilt = (a, b) => {
         const spans = window.__sectionPlan.route(network.tracks, network.stations, [a, b].map(station => project.stations.indexOf(station)));
         return Boolean(spans) && [...spans].every(([trackIndex, list]) => {
             const track = project.tracks[trackIndex], added = section?.stretches.get(track) || [];
-            return isBuilt(track) || list.every(([from, to]) => added.some(([start, end]) => start <= from + 1 && end >= to - 1));
+            return counts(track) || list.every(([from, to]) => added.some(([start, end]) => start <= from + 1 && end >= to - 1));
         });
     };
     const part = window.__sectionPlan.runningPart(stops.map((stop, at) => ({ offsetM: stop.offsetMeters, built: stationBuilt(stations[at]) })),
@@ -135,19 +151,31 @@ function eachLayerElement(layer, visit) {
     if (layer.eachLayer) layer.eachLayer(child => eachLayerElement(child, visit));
     else if (layer.getElement?.()) visit(layer.getElement());
 }
+// The plan is dashed, and what is being built is in the colour of works. The replay leaves out what work had not started on.
 let plannedLookShown = false;
 function syncPlannedLook() {
-    const planned = Boolean(buildLedger) && [...project.tracks, ...project.stations, ...project.transferLinks].some(object => !isBuilt(object));
-    if (!planned && !plannedLookShown) return;
-    plannedLookShown = planned;
+    const replayed = Boolean(window.gameReplay?.isOpen()), day = shownDay();
+    const special = Boolean(buildLedger) && (replayed || hasUnopenedParts());
+    if (!special && !plannedLookShown) return;
+    plannedLookShown = special;
     for (const [object, layers] of networkLayers()) {
-        for (const layer of layers) eachLayerElement(layer, element => element.classList.toggle('is-planned', !isBuilt(object)));
+        const started = !buildLedger || buildLedger.startOf(object) <= day, open = !buildLedger || buildLedger.dayOf(object) <= day;
+        for (const layer of layers) {
+            eachLayerElement(layer, element => {
+                element.classList.toggle('is-planned', !started && !replayed);
+                element.classList.toggle('is-not-built', !started && replayed);
+                element.classList.toggle('is-in-works', started && !open);
+            });
+        }
     }
 }
 
 // ─── Building ───────────────────────────────────────────────────────────────
-// Something was built, or everything became a plan: lines, map, money and reach follow.
+// The day up to which openings show in the lines and on the map.
+let openedThrough = 0;
+// Something opened, work started, or everything became a plan: lines, map, money and reach follow.
 function afterBuiltChange() {
+    openedThrough = budgetDay();
     rebuildStationIndex();
     for (const line of project.lines) {
         if (line.stationIds?.length >= 2) updateLineStationStopsFromIds(line);
@@ -160,6 +188,28 @@ function afterBuiltChange() {
     updateProjectSummary();
     refreshBuiltReach();
     syncUgtPlans();
+}
+
+// Whatever was finished by today opens, and the trains ordered with it start.
+function openFinishedWorks() {
+    const today = budgetDay(), since = Math.min(openedThrough, today);
+    const opened = networkObjects().filter(object => { const day = buildLedger.dayOf(object); return day > since && day <= today; });
+    if (opened.length) {
+        afterBuiltChange();
+        startOrderedTrains();
+        window.worksProgress.opened(opened);
+    }
+    openedThrough = today;
+}
+
+function startOrderedTrains() {
+    const ready = project.lines.filter(line => lineFleet(line).ordered && line.run !== false);
+    for (const line of ready) {
+        const fleet = lineFleet(line), count = fleet.ordered;
+        fleet.ordered = 0;
+        for (let train = 0; train < count; train += 1) addTrainToLine(line, line.stationStops[0]?.offsetMeters || 0);
+    }
+    if (ready.length) updateProjectSummary();
 }
 
 // Parts a track at the ends of the stretches and gives back the pieces that lie in them.
@@ -183,16 +233,19 @@ function buildSection(section) {
     const quote = sectionQuote(section);
     if (quote.nothingLeft || !quote.grounded || !canAfford(quote.totalEur)) return false;
     setMode('explore');
-    const tracks = [...section.stretches].filter(([track]) => !isBuilt(track)).flatMap(([track, spans]) => carveTrack(track, spans));
+    const tracks = [...section.stretches].filter(([track]) => !isOrdered(track)).flatMap(([track, spans]) => carveTrack(track, spans));
     for (const object of [...tracks, ...section.stations, ...section.links]) {
-        if (!isBuilt(object)) buildLedger.setDay(object, budgetDay());
+        if (!isOrdered(object)) buildLedger.setDay(object, budgetDay() + quote.days, budgetDay());
     }
+    for (const line of quote.opened) lineFleet(line).ordered = 1;
     // Undoing past this point would take the ground from under what is paid for.
     clearRouteEditUndoHistory();
     afterBuiltChange();
-    for (const line of quote.opened) if (line.run !== false) addTrainToLine(line, line.stationStops[0]?.offsetMeters || 0);
-    if (quote.opened.length) updateProjectSummary();
-    setStatusMessage(ui(`Built for ${formatCost(quote.totalEur)}.`, `Izgrađeno za ${formatCost(quote.totalEur)}.`));
+    startOrderedTrains();
+    const cost = formatCost(quote.totalEur), opens = gameDateLabel(budgetDay() + quote.days);
+    setStatusMessage(quote.days ? ui(`Work has started for ${cost}. It opens in ${opens.toLowerCase()}.`, `Radovi su počeli, cijena ${cost}. Otvaranje: ${opens}.`)
+        : ui(`Built for ${cost}.`, `Izgrađeno za ${cost}.`));
+    window.worksProgress.refresh();
     return true;
 }
 
@@ -202,7 +255,7 @@ let builtReach = null;
 let builtReachRequest = 0;
 async function refreshBuiltReach() {
     const request = ++builtReachRequest;
-    if (!hasPlannedParts()) {
+    if (!hasUnopenedParts()) {
         builtReach = null;
         return;
     }
@@ -212,6 +265,6 @@ async function refreshBuiltReach() {
     if (request === builtReachRequest) builtReach = reach;
 }
 const reachedToday = () => {
-    const reach = hasPlannedParts() ? builtReach : lastCoverage;
+    const reach = hasUnopenedParts() ? builtReach : lastCoverage;
     return { residents: reach?.uniquePopulation || 0, jobs: reach?.uniqueJobs || 0 };
 };

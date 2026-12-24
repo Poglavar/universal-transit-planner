@@ -16,11 +16,14 @@
 
     const DAYS_PER_YEAR = 365;
     const DAYS_PER_MONTH = DAYS_PER_YEAR / 12;
-    const EXPROPRIATION_DAYS = 365;
+    // From the request to a final decision, the middle case of the city's own register (docs/city-budget.md).
+    const EXPROPRIATION_DAYS = 530;
 
-    // Annual operating & maintenance costs for newly built infrastructure/vehicles only.
-    const ANNUAL_OPERATING_COSTS = Object.freeze({
-        vehiclePerYear: Object.freeze({ g1000: 280_000, g1435: 480_000, monorail: 320_000 }),
+    // What new lines cost to run: by the hour a train is out, by the kilometre each of its places travels, and for
+    // upkeep. The first two are ZET's own costs of 2024 (docs/city-budget.md).
+    const TRAIN_HOUR_EUR = 39;
+    const PLACE_KM_EUR = 0.011;
+    const ANNUAL_UPKEEP_EUR = Object.freeze({
         trackKmPerYear: Object.freeze({ g1000: 120_000, g1435: 200_000, monorail: 150_000 }),
         stationPerYear: Object.freeze({ g1000: 60_000, g1435: 120_000, monorail: 60_000 }),
         depotPerYear: Object.freeze({ g1000: 250_000, g1435: 400_000, monorail: 250_000 }),
@@ -37,6 +40,7 @@
         return 'g1000';
     }
 
+    // `lines` are what their trains do in a day: { trainHours, placeKm }.
     function computeAnnualOperatingCostEur({ tracks = [], stations = [], lines = [] } = {}) {
         let annualEur = 0;
         const trackGaugeById = new Map();
@@ -44,24 +48,16 @@
             const gauge = normalizeGaugeKey(track?.gauge);
             if (track?.id != null) trackGaugeById.set(track.id, gauge);
             const km = Math.max(0, Number(track?.lengthKm) || 0);
-            annualEur += km * ANNUAL_OPERATING_COSTS.trackKmPerYear[gauge];
+            annualEur += km * ANNUAL_UPKEEP_EUR.trackKmPerYear[gauge];
         }
         for (const st of stations || []) {
             const gauge = normalizeGaugeKey(st?.gauge || trackGaugeById.get(st?.trackId));
             const isDepot = st?.stationType === 'depot';
             annualEur += isDepot
-                ? ANNUAL_OPERATING_COSTS.depotPerYear[gauge]
-                : ANNUAL_OPERATING_COSTS.stationPerYear[gauge];
+                ? ANNUAL_UPKEEP_EUR.depotPerYear[gauge]
+                : ANNUAL_UPKEEP_EUR.stationPerYear[gauge];
         }
-        for (const line of lines || []) {
-            const gauge = normalizeGaugeKey(line?.gauge);
-            const vehicles = Number.isFinite(Number(line?.vehicleCount))
-                ? Math.max(0, Number(line.vehicleCount))
-                : Array.isArray(line?.trains)
-                    ? line.trains.length
-                    : 0;
-            annualEur += vehicles * ANNUAL_OPERATING_COSTS.vehiclePerYear[gauge];
-        }
+        for (const { trainHours, placeKm } of lines) annualEur += DAYS_PER_YEAR * (trainHours * TRAIN_HOUR_EUR + placeKm * PLACE_KM_EUR);
         return Math.round(annualEur);
     }
 
@@ -178,24 +174,28 @@
     // keeps the part of its price that was free (built with infinite money, or
     // already there when the project was opened), so whatever changes its price
     // later (a tunnel, an undo, a removal) moves only money the budget really paid.
-    // `day` is when it was first there: Infinity while it is only planned, and then it costs nothing yet. `today` gives
-    // the budget's day, `priceOf` an object's price in the game, and `bornPlanned` whether a new object is only a plan.
+    // Work on it starts, and is paid for, on day `from`, and it opens on `day`: both Infinity while it is only planned,
+    // and then it costs nothing yet. `today` gives the budget's day, `priceOf` an object's price in the game, and `bornPlanned` whether a new object is only a plan.
     function createBuildLedger({ today = () => 0, priceOf: price = object => object.cost, bornPlanned = () => false } = {}) {
         const entries = new WeakMap();
         const priceOf = object => Math.max(0, Math.round(Number(price(object)) || 0));
         const entryOf = object => {
-            if (!entries.has(object)) entries.set(object, { freeEur: 0, paidEur: 0, day: bornPlanned(object) ? Infinity : today() });
+            if (!entries.has(object)) {
+                const day = bornPlanned(object) ? Infinity : today();
+                entries.set(object, { freeEur: 0, paidEur: 0, from: day, day });
+            }
             return entries.get(object);
         };
 
-        const isBuilt = object => entryOf(object).day < Infinity;
-        const plan = object => { entries.set(object, { freeEur: 0, paidEur: 0, day: Infinity }); };
+        const isBuilt = object => entryOf(object).day <= today();
+        const isOrdered = object => entryOf(object).from < Infinity;
+        const plan = object => { entries.set(object, { freeEur: 0, paidEur: 0, from: Infinity, day: Infinity }); };
 
         // The total paid for these objects; objects no longer listed drop out of it.
         function settle(objects, { charge }) {
             let totalEur = 0;
             for (const object of objects) {
-                if (!isBuilt(object)) continue;
+                if (!isOrdered(object)) continue;
                 const entry = entryOf(object);
                 const price = priceOf(object);
                 if (charge) {
@@ -211,7 +211,7 @@
 
         // Another price for the same object changes nothing that was already paid.
         function setPaid(object, paidEur = entryOf(object).paidEur) {
-            if (!isBuilt(object)) return;
+            if (!isOrdered(object)) return;
             const entry = entryOf(object);
             entry.paidEur = Math.max(0, Number(paidEur) || 0);
             entry.freeEur = priceOf(object) - entry.paidEur;
@@ -219,10 +219,10 @@
 
         // A route split in two passes its free part on by length.
         function split(object, parts) {
-            const { freeEur } = entryOf(object);
+            const { freeEur, from, day } = entryOf(object);
             const total = parts.reduce((sum, part) => sum + (Number(part.lengthKm) || 0), 0);
             for (const part of parts) {
-                entryOf(part).day = entryOf(object).day;
+                Object.assign(entryOf(part), { from, day });
                 entryOf(part).freeEur = total > 0 ? freeEur * (Number(part.lengthKm) || 0) / total : freeEur / parts.length;
             }
         }
@@ -232,8 +232,9 @@
             entries.set(to, { ...entryOf(from) });
         }
 
-        return { isBuilt, plan, settle, setPaid, split, carry, paidFor: object => entryOf(object).paidEur, dayOf: object => entryOf(object).day,
-            setDay(object, day) { entryOf(object).day = positive(day); } };
+        return { isBuilt, isOrdered, plan, settle, setPaid, split, carry, paidFor: object => entryOf(object).paidEur,
+            startOf: object => entryOf(object).from, dayOf: object => entryOf(object).day,
+            setDay(object, day, from = day) { Object.assign(entryOf(object), { from: Math.min(positive(from), positive(day)), day: positive(day) }); } };
     }
 
     function createController(saved = null, { onChange = null } = {}) {
@@ -511,6 +512,6 @@
             takeLoan, repayLoan, isParcelSold, getParcelExpropriation, sellCityParcel, sellPlanPlots, startExpropriation };
     }
 
-    return Object.freeze({ DAYS_PER_YEAR, DAYS_PER_MONTH, EXPROPRIATION_DAYS, ENTRY_TOTALS, ANNUAL_OPERATING_COSTS, VEHICLE_PRICE_EUR,
+    return Object.freeze({ DAYS_PER_YEAR, DAYS_PER_MONTH, EXPROPRIATION_DAYS, ENTRY_TOTALS, ANNUAL_UPKEEP_EUR, TRAIN_HOUR_EUR, PLACE_KM_EUR, VEHICLE_PRICE_EUR,
         monthOf, keptDay, monthlyPayment, computeAnnualOperatingCostEur, createBuildLedger, createController });
 });

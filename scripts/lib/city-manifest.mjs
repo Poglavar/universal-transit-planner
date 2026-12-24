@@ -11,6 +11,9 @@ const CAPABILITY_PROVIDER_PATHS = Object.freeze({
     persistence: ['providers.persistence'],
 });
 
+// The ridership models of web/demand-models.js.
+const DEMAND_MODELS = Object.freeze(['four-step', 'reach']);
+
 export const CAPABILITY_KEYS = Object.freeze([
     ...Object.keys(CAPABILITY_PROVIDER_PATHS),
     'campaigns',
@@ -90,6 +93,12 @@ export function validateCityManifest(city, expectedId = null) {
     if (!['metric', 'imperial'].includes(city.units)) add('units must be metric or imperial');
     if (!city.providers || typeof city.providers !== 'object') add('providers must be an object');
     if (!isPresent(city.providers?.basemap?.url)) add('providers.basemap.url is required');
+    if (city.demand !== undefined) {
+        const { model, cells } = city.demand || {};
+        if (!DEMAND_MODELS.includes(model)) add(`demand.model must be one of ${DEMAND_MODELS.join(', ')}`);
+        if (cells !== undefined && !isSafeRelativePath(cells)) add('demand.cells must be a safe relative path');
+        if (model === 'four-step' && cells === undefined) add('demand.model four-step needs demand.cells');
+    }
     if (!Array.isArray(city.attributions)) {
         add('attributions must be an array');
     } else {

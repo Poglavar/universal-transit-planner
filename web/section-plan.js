@@ -61,15 +61,25 @@
         return [outward(from, -1), outward(to, 1)];
     }
 
-    // What the structures under a stretch cost: each one's share by length. `objects` are { dM0, dM1, costEur }.
     // At-grade track is a single object over several stretches (`segments`), which share its price by length.
+    const inPieces = objects => objects.flatMap(({ dM0, dM1, segments, costEur, kind }) => {
+        if (dM0 != null) return [{ dM0, dM1, costEur, kind }];
+        const total = segments.reduce((sum, part) => sum + part.dM1 - part.dM0, 0);
+        return segments.map(part => ({ dM0: part.dM0, dM1: part.dM1, kind, costEur: costEur * (part.dM1 - part.dM0) / total }));
+    });
+
+    // The metres of each kind of structure under a stretch: { 'at-grade': 1200, tunnel: 300 }.
+    function lengthsBetween(objects, from, to, lengths = {}) {
+        for (const { dM0, dM1, kind } of inPieces(objects)) {
+            const lengthM = Math.min(to, dM1) - Math.max(from, dM0);
+            if (lengthM > 0) lengths[kind] = (lengths[kind] || 0) + lengthM;
+        }
+        return lengths;
+    }
+
+    // What the structures under a stretch cost: each one's share by length. `objects` are { dM0, dM1, costEur }.
     function costBetween(objects, from, to) {
-        const priced = objects.flatMap(({ dM0, dM1, segments, costEur }) => {
-            if (dM0 != null) return [{ dM0, dM1, costEur }];
-            const total = segments.reduce((sum, part) => sum + part.dM1 - part.dM0, 0);
-            return segments.map(part => ({ ...part, costEur: costEur * (part.dM1 - part.dM0) / total }));
-        });
-        return priced.reduce((sum, { dM0, dM1, costEur }) => {
+        return inPieces(objects).reduce((sum, { dM0, dM1, costEur }) => {
             const lengthM = dM1 - dM0;
             if (!(lengthM > 0)) return sum + (dM0 >= from && dM0 < to ? costEur : 0);
             return sum + costEur * Math.max(0, Math.min(to, dM1) - Math.max(from, dM0)) / lengthM;
@@ -90,5 +100,5 @@
         return { stops: best, fromM: stops[best[0]].offsetM, toM: stops[best[best.length - 1]].offsetM };
     }
 
-    return Object.freeze({ route, wholeStretch, mergeSpans, costBetween, runningPart });
+    return Object.freeze({ route, wholeStretch, mergeSpans, lengthsBetween, costBetween, runningPart });
 });

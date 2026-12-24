@@ -58,6 +58,16 @@
       },
       "additionalProperties": true
     },
+    "demand": {
+      "type": "object",
+      "description": "The ridership model (docs/ridership-model.md) and the residents and jobs of the whole city it reads. Without it riders come from the walking areas of the stations alone.",
+      "required": ["model"],
+      "properties": {
+        "model": { "enum": ["four-step", "reach"] },
+        "cells": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
     "staticData": { "type": "object" },
     "branding": {
       "type": "object",

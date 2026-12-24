@@ -12,11 +12,10 @@
     const day = () => shown;
     const text = (element, value) => { if (element.textContent !== value) element.textContent = value; };
 
+    // The network as it stood, with the works then under way.
     function drawNetwork() {
-        for (const [object, layers] of networkLayers()) {
-            const absent = shown !== null && buildLedger.dayOf(object) > shown;
-            for (const layer of layers) eachLayerElement(layer, element => element.classList.toggle('is-not-built', absent));
-        }
+        syncPlannedLook();
+        root.worksProgress.refresh();
     }
 
     function told(entry) {
@@ -119,5 +118,5 @@
     // Markings drawn again after a zoom come back without their state.
     map.on('zoomend', () => { if (shown !== null) requestAnimationFrame(drawNetwork); });
 
-    root.gameReplay = Object.freeze({ day, open, close });
+    root.gameReplay = Object.freeze({ day, isOpen: () => shown !== null, open, close });
 })(window);

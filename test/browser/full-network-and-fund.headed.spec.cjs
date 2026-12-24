@@ -305,16 +305,15 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
       return inspectParcelValuationAt(L.latLng(45.80, 15.99));
     });
     await page.locator('#selectionSheet .sel-popup-btn-exprop').click();
-    const bar = page.locator('.b-fund-exprop-bar').first();
+    const bar = page.locator('.b-works-list progress');
     await expect(bar).toBeVisible();
 
     await page.waitForTimeout(1600);
     const liveProgress = await page.evaluate(() => ({
       sameBtnNode: document.querySelector('#sidebarPlayPanel [data-fund-action="advance-year"]') === window.__stableAdvBtn,
-      pct: parseFloat(document.querySelector('.b-fund-exprop-bar')?.style?.getPropertyValue('--exprop-progress') || '0'),
     }));
     expect(liveProgress.sameBtnNode).toBe(true);
-    expect(liveProgress.pct).toBeGreaterThan(0.2);
+    await expect(page.locator('#selectionSheet [data-works-status]')).toContainText('završava');
 
     // What was spent on land is listed, and loans show as owed
     await expect(page.locator('[data-fund-field="expropSpend"]')).toHaveText(/^−900.000 EUR$/);
@@ -322,9 +321,14 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await page.locator('[data-fund-loan="10000000"]').click();
     await expect(page.locator('[data-fund-row="borrowed"]')).toBeVisible();
 
-    // Advance 1 fiscal year -> expropriation completes to 100% green
-    await page.locator('#sidebarPlayPanel [data-fund-action="advance-year"]').click();
-    await expect(bar).toHaveClass(/is-done/);
-    await expect(bar).toHaveAttribute('aria-valuenow', '100');
+    // It takes a year and a half: well under way after one year, the city's after two
+    const skipYear = page.locator('#sidebarPlayPanel [data-fund-action="advance-year"]');
+    await skipYear.click();
+    expect(await bar.evaluate(element => element.value)).toBeGreaterThan(65);
+    await skipYear.click();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('.toast', { hasText: '200/2 sada je gradska' })).toBeVisible();
+    await expect(page.locator('[data-fund-list="exprop"]')).toContainText('200/2');
+    expect(await page.evaluate(() => document.querySelectorAll('path.fund-parcel.is-acquired').length)).toBe(1);
   });
 });

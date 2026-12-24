@@ -121,8 +121,8 @@
     text(earnings.querySelector('#sumRiders'),running?formatNumber(getNetworkRidersPerDay()):'—');
     text(earnings.querySelector('#sumFares'),running?formatCostShort(getNetworkAnnualFareEur()):'—');
     text(earnings.querySelector('#sumRunning'),project.tracks.length?formatCostShort(getNetworkAnnualOperatingCostEur()):'—');
-    const partly=hasPlannedParts();
-    text(earningsNote,partly?ui('Riders, fares and running costs count only what is built.','Putnici, karte i pogon računaju se samo za izgrađeno.')
+    const partly=hasUnopenedParts();
+    text(earningsNote,partly?ui('Riders, fares and running costs count only what is open.','Putnici, karte i pogon računaju se samo za otvoreno.')
       :running||!project.tracks.length?'':ui('Riders come once a line connects two stations.','Putnici dolaze kad linija poveže dvije stanice.'));
     earningsNote.hidden=!earningsNote.textContent;
   }
@@ -434,7 +434,7 @@
   // Play, inside the right sidebar: time and neighbourhoods for everyone, and a game with a city budget for those who want
   // one. Tracked transport build budget, fare earnings, operating costs,
   // 20M EUR/yr city transfers, municipal loans, city parcel sales, and
-  // tentative 1-year expropriations. Built once and updated in-place so live
+  // expropriations. Built once and updated in-place so live
   // simulation ticks never destroy hovered buttons.
   const fundPanel = make('div', 'b-fund-panel');
   fundPanel.id = 'sidebarPlayPanel';
@@ -456,10 +456,22 @@
         </span>
         <span class="compact-toggle-label">${ui('Show vehicles', 'Prikaži vozila')}</span>
       </label>
+      <label class="compact-toggle" for="togglePauseOnOpening">
+        <span class="compact-toggle-switch">
+          <input id="togglePauseOnOpening" class="compact-toggle-input" type="checkbox">
+          <span class="compact-toggle-track" aria-hidden="true"></span>
+        </span>
+        <span class="compact-toggle-label">${ui('Pause when a section opens', 'Zaustavi kad se dionica otvori')}</span>
+      </label>
       <div class="b-fund-footer-actions">
         <button type="button" class="b-fund-btn" data-fund-action="advance-year">${ui('Skip a year', 'Preskoči godinu')}</button>
         <button type="button" class="b-fund-btn" data-fund-action="replay">${ui('Replay', 'Reprodukcija')}</button>
       </div>
+    </section>
+
+    <section class="b-fund-card" data-fund-works hidden>
+      <h4 class="b-settings-title">${ui('Under way', 'U tijeku')}</h4>
+      <ul class="b-works-list"></ul>
     </section>
 
     <section class="b-fund-card" data-fund-invite>
@@ -575,10 +587,10 @@
 
       <section class="b-fund-card">
         <h4 class="b-settings-title">${ui('Land sales & expropriations', 'Zemljište i izvlaštenja')}</h4>
-        <p class="b-fund-note">${ui('Click any parcel on the map to inspect its market value. City-owned non-road parcels can be sold; private parcels can start a ~1-year expropriation.', 'Kliknite bilo koju česticu na karti za tržišnu vrijednost. Gradsko zemljište može se prodati, a na privatnom pokrenuti izvlaštenje (~1 god.).')}</p>
+        <p class="b-fund-note">${ui('Click any parcel on the map to inspect its market value. City-owned non-road parcels can be sold; private parcels can be expropriated, which takes about a year and a half.', 'Kliknite bilo koju česticu na karti za tržišnu vrijednost. Gradsko zemljište može se prodati, a na privatnom pokrenuti izvlaštenje (oko godinu i pol).')}</p>
         <button type="button" class="b-fund-btn" data-fund-action="toggle-public-land">${ui('Show public land layer', 'Prikaži javno zemljište')}</button>
         <div class="b-fund-list" data-fund-list="sold"></div>
-        <h4 class="b-settings-title" data-fund-section="exprop-title" hidden>${ui('Expropriations (~1 yr)', 'Izvlaštenja (~1 god.)')}</h4>
+        <h4 class="b-settings-title" data-fund-section="exprop-title" hidden>${ui('Expropriated parcels', 'Izvlaštene čestice')}</h4>
         <div class="b-fund-list" data-fund-list="exprop" hidden></div>
       </section>
 
@@ -628,8 +640,10 @@
     expropList: fundPanel.querySelector('[data-fund-list="exprop"]'),
   };
   let lastSoldMarkup = null;
-  let lastExpropStructureKey = null;
+  let lastAcquiredMarkup = null;
+  void loadCityDemand(); // the game waits for it
 
+  fundPanel.querySelector('#togglePauseOnOpening').addEventListener('change', event => window.worksProgress.setPausesOnOpening(event.target.checked));
   fundPanel.querySelector('#toggleUnbuiltPlan').addEventListener('change', event => document.body.classList.toggle('is-plan-hidden', !event.target.checked));
 
   const planCard = fundPanel.querySelector('#fundPlanCard');
@@ -789,6 +803,8 @@
   function renderFundPanel() {
     renderPlans();
     renderClock();
+    renderWorks();
+    fundPanel.querySelector('#togglePauseOnOpening').checked = window.worksProgress.pausesOnOpening();
     const changed = window.__gameParams.LIST.filter(param => gameParam(param.key) !== param.value).length;
     text(fundPanel.querySelector('[data-fund-field="paramState"]'), changed ? ui(`Changed: ${changed}`, `Promijenjeno: ${changed}`) : ui('Standard', 'Standardno'));
     const ctrl = window.cityFinance;
@@ -864,47 +880,37 @@
       lastSoldMarkup = soldHtml;
     }
 
-    const hasExprop = st.expropriations.length > 0;
-    fundEls.expropTitle.hidden = !hasExprop;
-    fundEls.expropList.hidden = !hasExprop;
-    if (hasExprop) {
-      const ordered = st.expropriations.slice().reverse();
-      const structureKey = ordered.map(ex => `${ex.parcelId}:${ex.status}`).join('|');
-      if (structureKey !== lastExpropStructureKey) {
-        fundEls.expropList.innerHTML = ordered.map(ex => {
-          const isDone = ex.status === 'completed';
-          return `<div class="b-fund-list-item b-fund-exprop-bar${isDone ? ' is-done' : ''}" data-exprop-id="${ex.parcelId}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${isDone ? 100 : 0}">
-            <div class="b-fund-list-top"><span>k.č. ${escapeHtml(ex.parcelNumber || String(ex.parcelId))}${ex.district ? ` · ${escapeHtml(ex.district)}` : ''}</span><strong>−${escapeHtml(fmt(ex.costEur))}</strong></div>
-            <div class="b-fund-exprop-meta"><span class="b-fund-meta">${formatNumber(Math.round(ex.areaM2 || 0))} m²</span><span class="b-fund-meta b-fund-exprop-status"></span></div>
-          </div>`;
-        }).join('');
-        lastExpropStructureKey = structureKey;
-      }
-      for (const ex of ordered) {
-        const barEl = fundEls.expropList.querySelector(`[data-exprop-id="${ex.parcelId}"]`);
-        if (!barEl) continue;
-        const isDone = ex.status === 'completed';
-        const duration = Math.max(1, Number(ex.durationDays) || 365);
-        const elapsed = Math.max(0, st.simDaysElapsed - ex.startedDay);
-        const rawPct = isDone ? 100 : Math.min(99.9, (elapsed / duration) * 100);
-        const displayPct = isDone ? 100 : Math.floor(rawPct);
-        const remDays = Math.max(0, Math.ceil(ex.startedDay + duration - st.simDaysElapsed));
-        const statusText = isDone
-          ? ui('100% · Acquired by city', '100% · Izvlašteno')
-          : ui(`${displayPct}% · ~${remDays} d left`, `${displayPct}% · ~${remDays} d preostalo`);
-        barEl.style.setProperty('--exprop-progress', `${rawPct.toFixed(2)}%`);
-        barEl.classList.toggle('is-started', !isDone && rawPct > 0);
-        barEl.setAttribute('aria-valuenow', String(displayPct));
-        const statusEl = barEl.querySelector('.b-fund-exprop-status');
-        if (statusEl) text(statusEl, statusText);
-      }
-    } else if (lastExpropStructureKey !== '') {
-      fundEls.expropList.innerHTML = '';
-      lastExpropStructureKey = '';
+    const acquired = st.expropriations.filter(item => item.status === 'completed').reverse();
+    fundEls.expropTitle.hidden = fundEls.expropList.hidden = !acquired.length;
+    const acquiredHtml = acquired.map(item => `<div class="b-fund-list-item">
+        <div class="b-fund-list-top"><span>k.č. ${escapeHtml(item.parcelNumber || String(item.parcelId))}${item.district ? ` · ${escapeHtml(item.district)}` : ''}</span><strong>−${escapeHtml(fmt(item.costEur))}</strong></div>
+        <span class="b-fund-meta">${formatNumber(Math.round(item.areaM2 || 0))} m²</span>
+      </div>`).join('');
+    if (acquiredHtml !== lastAcquiredMarkup) {
+      fundEls.expropList.innerHTML = acquiredHtml;
+      lastAcquiredMarkup = acquiredHtml;
     }
   }
 
+  // What is being built and expropriated now. The rows stay in place while their bars move.
+  let lastWorksKeys = '';
+  function renderWorks() {
+    const items = window.worksProgress.refresh(), keys = items.map(({ key }) => key).join();
+    const card = fundPanel.querySelector('[data-fund-works]');
+    card.hidden = !items.length;
+    if (keys === lastWorksKeys) return;
+    lastWorksKeys = keys;
+    card.querySelector('.b-works-list').innerHTML = items.map(item => `<li><button type="button" data-works-show="${escapeHtml(item.key)}">
+        <strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.about)}</span>${window.worksProgress.bar(item)}
+        <span data-works-status="${escapeHtml(item.key)}">${window.worksProgress.status(item)}</span></button></li>`).join('');
+  }
+
   fundPanel.addEventListener('click', (event) => {
+    const worksBtn = event.target.closest('[data-works-show]');
+    if (worksBtn) {
+      window.worksProgress.showOnMap(worksBtn.dataset.worksShow);
+      return;
+    }
     const loanBtn = event.target.closest('[data-fund-loan]');
     if (loanBtn) {
       const amount = Number(loanBtn.dataset.fundLoan);
@@ -927,9 +933,11 @@
     if (!actionBtn) return;
     const action = actionBtn.dataset.fundAction;
     if (action === 'advance-year') {
-      advanceGame(window.__cityFinance.DAYS_PER_YEAR);
-      markProjectDirty();
-      renderFundPanel();
+      void Promise.resolve(loadCityDemand()).then(() => {
+        advanceGame(window.__cityFinance.DAYS_PER_YEAR);
+        markProjectDirty();
+        renderFundPanel();
+      });
     } else if (action === 'play-pause') {
       const { simClock: clock } = window, passing = clock.showsDate() && !clock.isPaused();
       clock.playYears();

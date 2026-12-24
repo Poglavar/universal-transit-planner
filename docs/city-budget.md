@@ -16,6 +16,8 @@ number is and where it comes from. The model is meant to compare projects, not t
 | `web/sim-clock.js` | the one clock: play and pause, the speeds, and whether vehicles are shown |
 | `web/section-plan.js` | what a section of the network covers, where a track may be cut, what a stretch costs |
 | `web/planned-network.js`, `web/section-picker.js` | what is built and what is only planned, and choosing a section on the map |
+| `web/build-time.js`, `web/works-progress.js` | how long a section takes to build; what is under way, how far it has got, and saying when it is done |
+| `web/demand-models.js` | how many people ride ([ridership-model.md](ridership-model.md)) |
 | `web/budget-game.js`, `web/game-replay.js` | the page: the project fed in, the answers on the map, the timeline |
 
 UGT gives only shapes, floor areas, people, jobs and months. All money is this planner's own estimate,
@@ -28,8 +30,9 @@ in both. Without a budget money has no limit and everything drawn counts as buil
 
 "Play with a city budget" starts a new game on day 0. Everything drawn becomes a plan, dashed on the map: it
 costs nothing, brings nothing and carries no trains. Things drawn later start as a plan too. The player clicks
-the stations of a section, or a whole track, and builds it. The first section of a line comes with its first
-train. A line runs on the stretch with the most built stations.
+the stations of a section, or a whole track, and orders it. A section is paid for when work on it starts and
+opens when it is done; until then it earns and costs nothing to run. The first section of a line comes with
+its first train, which starts when the section opens. A line runs on the stretch with the most open stations.
 
 A section is cut from the track 5 m beyond the platforms at its ends, clear of curves and slopes between
 levels. A free end of up to 300 m is built with the last station. Cutting keeps the heights drawn and the
@@ -46,32 +49,62 @@ year in 3 minutes to 5 seconds the calendar moves. Below a minute per year vehic
 passengers are not simulated. Fares do not depend on them: they come from the demand model and what each
 line's trains can carry.
 
+**Building** takes as long as the slower of the tracks and the stations, which are built side by side. The
+tracks take the months of their slowest kind of structure before the first metre, and then so many per km:
+
+| Structure | Before | Per km | | Station | Months |
+|---|---|---|---|---|---|
+| On the ground | 12 | 1.8 | | On the ground | 6 |
+| Embankment, cutting | 12 | 2.5 | | Raised, in a cutting | 18 |
+| Viaduct, bridge | 15 | 3 | | Shallow, covered | 36 |
+| Tunnel | 24 | 6 | | Deep | 48 |
+
+A depot takes 24 months. The numbers are fitted by hand to works from start to opening, as Wikipedia dates
+them: the Jokeri light rail in Helsinki (25 km, 52 months), Tampere (15 km, about 52), Olsztyn (11 km, 39),
+the central part of Warsaw's metro line 2 (6 km, about 60) and Budapest's metro line 4 (7.4 km, about 96).
+They come within a third of each; `test/build-time.test.mjs` checks that. Planning and permits before the
+works are not counted, and there is no limit on how much is built at once. A slider scales the time.
+
+**Expropriation** takes 530 days, about a year and a half: in the city's register of cases (the
+zagreb-izvlastenja data) the middle case took 497 days from the request to the decision, over 294 cases,
+and 33 more to become final. One case in ten took over five years. It is paid for at the start.
+
+What is under way is listed in the Play tab with a bar, and shown on the map and in the sheet of the track,
+station or parcel. The end of each is announced; the opening of a section also pauses the game, unless the
+player turns that off.
+
 Starting a budget drops the time tried out before it. Going back to money without limit is possible, but
 that game is not ranked.
 
-## Riders and fares
+## Riders, fares and running costs
 
-A station's daily departures come from the residents and jobs in its walking area. How many of them ride
-depends on where the lines go from there: with R residents and jobs in the walking areas of the other
-stations joined to it by lines and transfers, the share is R / (R + 15,000). A stop nearby counts little,
-since most people would walk: 17 % of it at 650 m, 63 % at 1.5 km, 98 % at 3 km. Trains then carry what
-they have room for.
+How many people ride is the ridership model's answer, on its own page: [ridership-model.md](ridership-model.md).
+Trains carry them as far as they have room, a quarter of their places over a whole day.
 
-So a first section of two stops earns little, and every section after it makes the earlier ones worth
-more. Both numbers are judgements, checked against one fact: Zagreb's trams carried
-[121.8 million passengers in 2024](https://www.zagreb.hr/userdocsimages/arhiva/statistika/2024/prijevoz%202024/Prijevoz%20I%20-%20XII.%202024_web.pdf)
-on about 66 km of street with tracks (OpenStreetMap), some 5,000 a day per km. A 6 km line across
-Zagreb comes out a little below that.
+**A ride brings 0.20 EUR.** ZET earned 37.9 million EUR from tickets and passes on 179.1 million passengers in
+2024, 0.21 each, because most ride on passes and free of charge. The slider also changes how many people
+ride, since the fare is part of the ridership model.
 
-People who can walk to several stations are counted at each, so stations set very close together earn
-too much. A new line is not joined to the existing trams.
+**Running costs** have three parts, the usual way of splitting an operator's accounts:
+
+| Part | Cost | From |
+|---|---|---|
+| An hour a train is out | 39 EUR | ZET's staff, 102.2 million EUR, over 2.62 million vehicle hours (41.95 million km at 15.99 km/h) |
+| A km travelled by one place | 0.011 EUR | the rest of ZET's 183.5 million EUR without depreciation, less upkeep below, over 5,226 million place-km |
+| Upkeep a year | 120,000 EUR a km of tram track, 60,000 a stop, 250,000 a depot; more for railways | this planner's estimate |
+
+Trains run 18 hours a day at the line's top speed, less the time lost at stops, and a round trip takes 10 %
+longer than the ride. A tram on its own track comes to about 3.40 EUR a km before upkeep; ZET's vehicles come to 3.80 at half the
+speed, buses included. ZET's fares cover under a fifth of its costs, and a new line here does no better:
+**lines lose money every year**, and the city's yearly transfer has to carry them. All ZET figures are from its
+[annual report for 2024](https://www.zet.hr/UserDocsImages/Dokumenti%20i%20obrasci%20za%20preuzimanje/Poslovna%20izvje%C5%A1%C4%87a%20ZET/Poslovno%20izvjesce-2024.godina.pdf?vel=796256).
 
 ## The saved game
 
 `project_data.game` holds the opening balance, `entries` (one per sale, purchase and loan; building,
 charges and works once a month), `months` (fares, transfer, running costs, loan payments, residents,
 jobs, riders a day), the changed settings, the loans, the day and payment of everything on the map
-(`null` for what is only planned), and the UGT plans with the land prices they were played at. The balance
+(from when to when it was built; `null` for what is only planned), and the UGT plans with the land prices they were played at. The balance
 is the sum of the first three, which the replay and the leaderboard both use. Planner 1.9.0 saved totals under `finance`; those open with
 the same balance, sales and loans, and are not ranked when saved again, since their months are unknown.
 

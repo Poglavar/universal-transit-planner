@@ -100,6 +100,13 @@ test('a plan costs nothing until the day it is built', () => {
     assert.deepEqual([first, rest].map(ledger.isBuilt), [true, false]);
     assert.equal(ledger.dayOf(first), 400);
     assert.equal(settle(first, rest), 10e6);
+    ledger.setDay(rest, 900, 400); // work on it goes on until day 900
+    assert.deepEqual([ledger.isOrdered(rest), ledger.isBuilt(rest), settle(first, rest)], [true, false, 30e6]);
+    const [near, far] = [{ cost: 12e6, lengthKm: 1 }, { cost: 8e6, lengthKm: 1 }];
+    ledger.split(rest, [near, far]);
+    today = 900;
+    assert.deepEqual([near, far].map(part => [ledger.startOf(part), ledger.dayOf(part), ledger.isBuilt(part)]), [[400, 900, true], [400, 900, true]]);
+    ledger.plan(rest);
     ledger.plan(first); // a new game
     assert.equal(settle(first, rest), 0);
     assert.equal(settle({ cost: 1e6 }), 1e6);
@@ -197,7 +204,7 @@ test('a saved game is read field by field, whatever it contains', () => {
     assert.deepEqual(plain(finance.createController(state).serialize()), state);
 });
 
-test('parcels are sold once, borrowing has a limit, and an expropriation takes a year', () => {
+test('parcels are sold once, borrowing has a limit, and an expropriation takes a year and a half', () => {
     const ctrl = game();
     assert.equal(ctrl.sellCityParcel(parcelOf(101), 1.2e6).ok, true);
     assert.equal(ctrl.sellCityParcel(parcelOf(101), 1.2e6).reason, 'already-sold');
@@ -210,7 +217,7 @@ test('parcels are sold once, borrowing has a limit, and an expropriation takes a
     assert.equal(ctrl.startExpropriation(parcelOf(204, { is_public: true }), 1).reason, 'already-public');
     assert.equal(ctrl.getState().cashEur, 20e6 + 1.2e6 + 25e6 - 600_000);
 
-    assert.equal(ctrl.advance(300).completedExpropriations.length, 0);
+    assert.equal(ctrl.advance(500).completedExpropriations.length, 0);
     assert.equal(ctrl.getParcelExpropriation(202).status, 'pending');
     assert.equal(ctrl.advance(70).completedExpropriations.length, 1);
     assert.equal(ctrl.getParcelExpropriation(202).status, 'completed');
@@ -233,8 +240,15 @@ test('running costs follow what is built', () => {
     assert.equal(finance.computeAnnualOperatingCostEur({
         tracks: [{ id: 1, gauge: 'g1000', lengthKm: 5 }],
         stations: [{ trackId: 1, stationType: 'depot' }, { trackId: 1, stationType: 'station' }, { trackId: 1, stationType: 'station' }],
-        lines: [{ gauge: 'g1000', vehicleCount: 3 }],
-    }), 5 * 120_000 + 250_000 + 2 * 60_000 + 3 * 280_000);
+        lines: [{ trainHours: 54, placeKm: 300_000 }],
+    }), 5 * 120_000 + 250_000 + 2 * 60_000 + 365 * (54 * 39 + 300_000 * 0.011));
+});
+
+test('trams cost what ZET\'s cost', () => {
+    // 2024: 41.95 million km at 15.99 km/h, 5,226 million place-km, EUR 183.5 million without depreciation. The tracks, stops
+    // and depots of the trams are a part of it.
+    const vehicles = finance.computeAnnualOperatingCostEur({ lines: [{ trainHours: 41.95e6 / 15.99 / 365, placeKm: 5226e6 / 365 }] });
+    assert.ok(vehicles > 0.8 * 183.5e6 && vehicles < 0.95 * 183.5e6, String(vehicles));
 });
 
 const listed = s => s.cityTransfersEur + s.simEarningsEur + s.landSalesEur + s.planChargesEur + s.borrowedEur
@@ -272,7 +286,7 @@ test('only a game at standard settings from its first day counts as standard', (
     const ctrl = game();
     ctrl.setParam('fareEur', 2);
     assert.equal(ctrl.getState().standard, false);
-    ctrl.setParam('fareEur', 1); // tried out before anything happened
+    ctrl.setParam('fareEur', 0.2); // tried out before anything happened
     assert.equal(ctrl.getState().standard, true);
     assert.equal(ctrl.setParam('openingEur', 50e6), true);
     assert.equal(ctrl.getState().cashEur, 50e6);
@@ -305,7 +319,7 @@ test('every setting has a slider that can hold its standard value', () => {
         assert.ok(min <= value && value <= max, key);
         assert.equal(PARAMS.clamp(key, value), value, key);
     }
-    assert.deepEqual(plain(PARAMS.changed({ fareEur: 1, loanRate: 4.6, landPrice: 1e9 })), { loanRate: 4.5, landPrice: 300 });
+    assert.deepEqual(plain(PARAMS.changed({ fareEur: 0.2, loanRate: 4.6, landPrice: 1e9 })), { loanRate: 4.5, landPrice: 300 });
 });
 
 test('an object made again keeps what was paid for it, and trains have a price', () => {

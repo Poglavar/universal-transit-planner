@@ -61,6 +61,10 @@
     "referenceRail": "zagreb-static-data",
     "persistence": "planner-api"
   },
+  "demand": {
+    "model": "four-step",
+    "cells": "city-pack/data/zagreb_demand_cells.json"
+  },
   "staticData": {
     "tramStops": "city-pack/data/zagreb_tram_stops.json",
     "railTracks": "city-pack/data/zagreb_rail_tracks.geojson"

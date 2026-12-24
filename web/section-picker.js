@@ -30,6 +30,7 @@
             [quote.stations === 1 ? ui('1 station', '1 stanica') : ui(`${quote.stations} stations`, `Stanica: ${quote.stations}`), quote.stations ? formatCost(quote.stationsEur) : null],
             [ui('Transfers', 'Presjedanja'), quote.linksEur ? formatCost(quote.linksEur) : null],
             [quote.opened.length === 1 ? ui('First train', 'Prvi vlak') : ui('First trains', 'Prvi vlakovi'), quote.trainsEur ? formatCost(quote.trainsEur) : null],
+            [ui('Building time', 'Trajanje gradnje'), quote.days ? root.worksProgress.durationLabel(Math.max(1, Math.round(quote.days / root.__cityFinance.DAYS_PER_MONTH))) : null],
             [ui('Cost', 'Cijena'), formatCost(quote.totalEur), true]];
         return rows.filter(([, value]) => value).map(([name, value, total]) => `<div${total ? ' class="is-total"' : ''}><dt>${name}</dt><dd>${value}</dd></div>`).join('');
     }
@@ -38,7 +39,7 @@
         const count = picked.stations.length;
         if (!count && !picked.tracks.length) return ui('Click the stations of a section one after another, or a whole track.', 'Klikajte stanice dionice jednu za drugom ili cijelu trasu.');
         if (!quote) return '';
-        if (quote.nothingLeft) return ui('This is already built. Add another station.', 'To je već izgrađeno. Dodajte još jednu stanicu.');
+        if (quote.nothingLeft) return ui('This is already built or being built. Add another station.', 'To je već izgrađeno ili u gradnji. Dodajte još jednu stanicu.');
         if (!quote.grounded) return ui('Click the next station to add the track between them.', 'Kliknite sljedeću stanicu da dodate prugu između njih.');
         if (!isBudgetGame()) return count === 1 ? ui('Click the next station to add the track between them.', 'Kliknite sljedeću stanicu da dodate prugu između njih.') : '';
         const { cashEur } = root.cityFinance.getState();
