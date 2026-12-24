@@ -46,16 +46,16 @@ function getNetworkAnnualOperatingCostEur() {
 let cityDemand;
 let cityDemandRequest = null;
 function loadCityDemand() {
-    const url = CITY_CONFIG.demand?.cells;
+    const today = CITY_CONFIG.demand?.today;
     if (cityDemand !== undefined || cityDemandRequest) return cityDemandRequest;
-    if (!url) {
+    if (!today || !API_BASE_URL) {
         cityDemand = null;
         return null;
     }
-    cityDemandRequest = fetch(url).then(response => {
+    cityDemandRequest = fetch(`${API_BASE_URL}/buildings/estimate-cells`).then(response => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.json();
-    }).then(data => { cityDemand = data; }, error => {
+    }).then(({ cells }) => { cityDemand = window.DemandModels.fitCity(cells, today); }).catch(error => {
         console.warn('[demand] city data:', error.message);
         cityDemand = null;
         setStatusMessage(ui('City data for ridership did not load, so riders are a rougher estimate. Reload the page to try again.',

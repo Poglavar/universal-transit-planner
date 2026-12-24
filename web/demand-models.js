@@ -3,7 +3,7 @@
 //
 //   solve({ city, added, stations, links, lines, fareEur }) → { lines: [{ boardings, rideKm }], stations: [boardings] }, a day
 //
-//   city      { cells: [[lat, lng, residents, jobs], …], calibration } of the whole city, or null
+//   city      what fitCity() made of the whole city's residents and jobs, or null
 //   added     [{ lat, lng, people, jobs }]: what neighbourhood plans have added by now
 //   stations  [{ lat, lng, people, jobs, departures }]: those in service, with their walking area's figures
 //   links     [[a, b], …]: transfers on foot between stations, as indices
@@ -94,8 +94,17 @@
 
     const cellOf = ([lat, lng, people, jobs]) => ({ lat, lng, people, jobs });
 
-    // The constants that make the model repeat a city's surveyed split between the modes, with nothing new built.
-    function calibrate(cells, { shares, tripsPerResident, fareEur }) {
+    // Fits the model to how a city travels today, with nothing new built: its trips to the passengers its transit
+    // carries, and a constant for each mode to the surveyed split between them.
+    //   cells  [[lat, lng, residents, jobs], …] of the whole city
+    //   today  { shares: { car, transit, bike, walk }, boardingsPerYear, boardingsPerTrip, fareEur }
+    function fitCity(cells, today) {
+        const residents = cells.reduce((sum, cell) => sum + cell[2], 0);
+        const tripsPerResident = today.boardingsPerYear / 365 / today.boardingsPerTrip / today.shares.transit / residents;
+        return { cells, tripsPerResident, ...modeConstants(cells, tripsPerResident, today) };
+    }
+
+    function modeConstants(cells, tripsPerResident, { shares, fareEur }) {
         const table = tripTable(cells.map(cellOf), tripsPerResident), row = new Float64Array(table.count);
         const constants = { car: 0, transit: 0, bike: 0, walk: 0 };
         const byLength = PURPOSES.map(() => new Float64Array(table.longest + 1));
@@ -105,18 +114,24 @@
                 for (let to = 0; to < table.count; to += 1) byLength[index][table.bins[from * table.count + to]] += row[to];
             }
         });
-        let got;
-        for (let round = 0; round < 200; round += 1) {
+        const lengths = PURPOSES.map((purpose, index) => [...byLength[index]].flatMap((made, bin) => {
+            if (!made) return [];
+            const worth = modeUtilities(purpose, binKm(bin), fareEur);
+            return [{ made, worth: MODES.map(mode => Math.exp(worth[mode])) }];
+        })).flat();
+        let got, off = 1;
+        for (let round = 0; round < 200 && off > 1e-6; round += 1) {
             got = { car: 0, transit: 0, bike: 0, walk: 0 };
-            PURPOSES.forEach((purpose, index) => byLength[index].forEach((made, bin) => {
-                if (!made) return;
-                const worth = modeUtilities(purpose, binKm(bin), fareEur);
-                const weights = MODES.map(mode => Math.exp(worth[mode] + constants[mode])), total = weights.reduce((sum, value) => sum + value, 0);
-                MODES.forEach((mode, at) => { got[mode] += made * weights[at] / total; });
-            }));
+            const pull = MODES.map(mode => Math.exp(constants[mode]));
+            for (const { made, worth } of lengths) {
+                const total = worth.reduce((sum, value, at) => sum + value * pull[at], 0);
+                MODES.forEach((mode, at) => { got[mode] += made * worth[at] * pull[at] / total; });
+            }
             const all = MODES.reduce((sum, mode) => sum + got[mode], 0);
+            off = 0;
             for (const mode of MODES) {
                 got[mode] /= all;
+                off = Math.max(off, Math.abs(got[mode] - shares[mode]));
                 constants[mode] += Math.log(shares[mode] / got[mode]);
             }
             const zero = constants.car;
@@ -173,7 +188,7 @@
         const key = added.map(({ lat, lng }) => `${lat},${lng}`).join(';');
         if (kept?.city !== city || kept.key !== key) {
             const cells = [...city.cells.map(cellOf), ...added.map(({ lat, lng }) => ({ lat, lng, people: 0, jobs: 0 }))];
-            kept = { city, key, cells, ...tripTable(cells, city.calibration.tripsPerResident) };
+            kept = { city, key, cells, ...tripTable(cells, city.tripsPerResident) };
         }
         added.forEach(({ people, jobs }, index) => Object.assign(kept.cells[city.cells.length + index], { people, jobs }));
         if (added.length) kept.refresh();
@@ -181,7 +196,7 @@
     }
 
     function fourStep({ city, added, stations, links, lines, fareEur }) {
-        const { cells, count, bins, longest, people, trips } = tableFor(city, added), { constants } = city.calibration;
+        const { cells, count, bins, longest, people, trips } = tableFor(city, added), { constants } = city;
         const places = stations.length, close = Math.min(NEAREST_STATIONS, places);
         const result = { lines: lines.map(() => ({ boardings: 0, rideKm: 0 })), stations: stations.map(() => 0) };
         // The nearest stations of every cell, and how far they are.
@@ -301,5 +316,5 @@
         return model.solve(input);
     }
 
-    return Object.freeze({ MODELS, PURPOSES, TRAVEL, solve, calibrate });
+    return Object.freeze({ MODELS, PURPOSES, TRAVEL, solve, fitCity });
 });

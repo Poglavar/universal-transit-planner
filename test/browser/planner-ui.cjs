@@ -44,6 +44,10 @@ async function mockPlannerApi(page) {
   }));
   // No named road nearby: stations get their generic serial name.
   await page.route('**/api/roads?*', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }));
+  // An even town of 144 squares around the middle of the map.
+  await page.route('**/api/buildings/estimate-cells', route => route.fulfill({
+    json: { cell_m: 500, least: 100, cells: Array.from({ length: 144 }, (_, at) => [45.785 + Math.floor(at / 12) * 0.0045, 15.93 + (at % 12) * 0.0065, 5500, 4500]) },
+  }));
   await page.route('**/api/water?*', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }));
 }
 

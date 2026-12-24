@@ -63,7 +63,12 @@
   },
   "demand": {
     "model": "four-step",
-    "cells": "city-pack/data/zagreb_demand_cells.json"
+    "today": {
+      "shares": { "car": 0.46, "transit": 0.40, "bike": 0.03, "walk": 0.11 },
+      "boardingsPerYear": 179095000,
+      "boardingsPerTrip": 1.3,
+      "fareEur": 0.2
+    }
   },
   "staticData": {
     "tramStops": "city-pack/data/zagreb_tram_stops.json",

@@ -10,8 +10,8 @@ ridden. The game, the Draw tab and the passengers on the map all use that answer
 `demand.model` in the city manifest names the model. To add one, write a function with the same input and
 output and add it to `MODELS`; nothing else changes. `test/demand-models.test.mjs` runs the same checks
 on every model in the list. The parameters of the four-step model are in `PURPOSES`, `TRAVEL` and
-`TRANSIT_NEST` at its top. After changing one, run
-`node city-packs/zagreb/build-demand-cells.mjs --write` to fit the constants to the city again.
+`TRANSIT_NEST` at its top, and how the city travels today is `demand.today` in its manifest. The model fits
+itself to the city when the page loads, so nothing has to be rebuilt after changing either.
 
 | Model | What it needs | What it does |
 |---|---|---|
@@ -47,9 +47,8 @@ bicycle 14 km/h; streets 1.3 times the straight line; today's transit 16 km/h, Z
 
 ## Fitted to Zagreb
 
-`city-packs/zagreb/data/zagreb_demand_cells.json` holds the residents and jobs of the city in squares of
-500 m, 1,650 with at least 100 of them (98 % of residents), from the building estimates of cadastre-data.
-Constants for each way of travelling are set so that, with nothing new built, the model repeats two facts:
+`GET /buildings/estimate-cells` gives the residents and jobs of the city in squares of 500 m, 1,650 with at least
+100 of them in December 2026 (98 % of residents), from the building estimates of cadastre-data. Constants for each way of travelling are set so that, with nothing new built, the model repeats two facts:
 
 - 46 % of trips by car, 40 % by transit, 11 % on foot and 3 % by bicycle, from the city's 2017 survey as
   quoted in the [Greenway study](https://eko.zagreb.hr/UserDocsImages/greenway/Revizija-SI_Greenway_FINAL_112023.pdf);

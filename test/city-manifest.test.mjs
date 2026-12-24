@@ -209,6 +209,19 @@ test('planned buildings are requested from a path below the planner API', () => 
     )));
 });
 
+test('the four-step ridership model needs to know how the city travels today', () => {
+    const broken = (change) => {
+        const city = structuredClone(zagreb);
+        change(city.demand);
+        return validateCityManifest(city).join('\n');
+    };
+    assert.match(broken(demand => { delete demand.today; }), /four-step needs demand\.today/);
+    assert.equal(broken(demand => { demand.model = 'reach'; delete demand.today; }), '');
+    assert.match(broken(demand => { demand.model = 'five-step'; }), /demand\.model must be one of/);
+    assert.match(broken(demand => { demand.today.shares.car = 0.9; }), /demand\.today\.shares/);
+    assert.match(broken(demand => { demand.today.boardingsPerYear = 0; }), /boardingsPerYear/);
+});
+
 test('local terrain configuration declares source identity', () => {
     assert.deepEqual(zagreb.providers.terrain, ['best-available', 'dgu-dtm-20m']);
     assert.equal(zagreb.station3d.worldProfile.terrain.source, 'dgu-dtm-20m');

@@ -94,10 +94,16 @@ export function validateCityManifest(city, expectedId = null) {
     if (!city.providers || typeof city.providers !== 'object') add('providers must be an object');
     if (!isPresent(city.providers?.basemap?.url)) add('providers.basemap.url is required');
     if (city.demand !== undefined) {
-        const { model, cells } = city.demand || {};
+        const { model, today } = city.demand || {};
         if (!DEMAND_MODELS.includes(model)) add(`demand.model must be one of ${DEMAND_MODELS.join(', ')}`);
-        if (cells !== undefined && !isSafeRelativePath(cells)) add('demand.cells must be a safe relative path');
-        if (model === 'four-step' && cells === undefined) add('demand.model four-step needs demand.cells');
+        if (model === 'four-step' && !today) add('demand.model four-step needs demand.today');
+        if (today) {
+            const shares = ['car', 'transit', 'bike', 'walk'].map(mode => today.shares?.[mode]);
+            if (!shares.every(share => share > 0) || Math.abs(shares.reduce((sum, share) => sum + share, 0) - 1) > 0.001) add('demand.today.shares must be above 0 for car, transit, bike and walk, and add up to 1');
+            if (!(today.boardingsPerYear > 0)) add('demand.today.boardingsPerYear must be above 0');
+            if (!(today.boardingsPerTrip >= 1)) add('demand.today.boardingsPerTrip must be at least 1');
+            if (!(today.fareEur >= 0)) add('demand.today.fareEur must be 0 or more');
+        }
     }
     if (!Array.isArray(city.attributions)) {
         add('attributions must be an array');

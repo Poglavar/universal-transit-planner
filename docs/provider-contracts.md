@@ -94,6 +94,18 @@ the same order:
 price. Who owns the land is a separate question, `POST /land/holdings`, always asked of the planner's own
 API. How the planner turns these prices into plot prices: [city-budget.md](city-budget.md).
 
+## Residents and jobs of the whole city
+
+The four-step ridership model asks once for everybody in the city, `GET <planner API base>/buildings/estimate-cells`:
+
+```json
+{ "cell_m": 500, "least": 100, "cells": [[45.81, 15.98, 1200, 3400]] }
+```
+
+Each cell is `[latitude, longitude, residents, jobs]`, placed where its people are. Squares with fewer than
+`least` of them may be left out. When there is no answer the planner says so and counts riders from the
+walking areas of the stations alone.
+
 ## Adapter boundary
 
 City manifests select adapters by stable IDs. Credentials, hostnames and

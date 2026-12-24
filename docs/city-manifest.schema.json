@@ -60,11 +60,25 @@
     },
     "demand": {
       "type": "object",
-      "description": "The ridership model (docs/ridership-model.md) and the residents and jobs of the whole city it reads. Without it riders come from the walking areas of the stations alone.",
+      "description": "The ridership model (docs/ridership-model.md) and how the city travels today, which it is fitted to. Without it riders come from the walking areas of the stations alone.",
       "required": ["model"],
       "properties": {
         "model": { "enum": ["four-step", "reach"] },
-        "cells": { "type": "string", "minLength": 1 }
+        "today": {
+          "type": "object",
+          "required": ["shares", "boardingsPerYear", "boardingsPerTrip", "fareEur"],
+          "properties": {
+            "shares": {
+              "type": "object",
+              "required": ["car", "transit", "bike", "walk"],
+              "additionalProperties": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+            },
+            "boardingsPerYear": { "type": "number", "exclusiveMinimum": 0 },
+            "boardingsPerTrip": { "type": "number", "minimum": 1 },
+            "fareEur": { "type": "number", "minimum": 0 }
+          },
+          "additionalProperties": false
+        }
       },
       "additionalProperties": false
     },

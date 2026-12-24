@@ -61,10 +61,11 @@ requirements.
 ## Ridership
 
 `demand.model` names the ridership model: `four-step` or `reach` ([ridership-model.md](ridership-model.md)).
-`four-step` also needs `demand.cells`, a JSON file of the city pack with `cells`, a list of
-`[latitude, longitude, residents, jobs]` for the whole city in squares of about 500 m, and `calibration`: trips a
-resident a day, the fare today, and a constant for each way of travelling. `city-packs/zagreb/build-demand-cells.mjs`
-makes Zagreb's. Without `demand` riders come from the walking areas of the stations alone.
+`four-step` also needs `demand.today`, how the city travels now: `shares` of trips by `car`, `transit`, `bike` and
+`walk`, which add up to 1, `boardingsPerYear` on its transit, `boardingsPerTrip` and `fareEur`. The residents and
+jobs of the whole city come from the planner's own API, `GET /buildings/estimate-cells`
+([provider-contracts.md](provider-contracts.md)). Without `demand` riders come from the walking areas of the
+stations alone.
 
 ## Optional city pack
 

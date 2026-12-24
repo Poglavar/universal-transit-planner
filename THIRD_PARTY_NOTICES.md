@@ -38,7 +38,6 @@ derived extracts.
 | `city-packs/zagreb/data/zagreb_tram_switch_rules.json` | Project-authored routing decisions keyed to OSM track geometry | Distributed as part of the ODbL-derived Zagreb track database | Cleared with attribution |
 | `city-packs/zagreb/data/zagreb_tram_stops.json` | ZET GTFS static feed | [Open Licence – The Republic of Croatia](https://data.gov.hr/otvorena-dozvola); source notice at [ZET](https://www.zet.hr/preuzimanja/odredbe/datoteke-u-gtfs-formatu/669) | Cleared with attribution |
 | `city-packs/zagreb/data/zagreb_rail_schedule.json` | HŽPP GTFS timetable | [HŽPP publishes the feed](https://hzpp.hr/hr/vozni-red); free reuse permission was confirmed directly with HŽPP and the correspondence is retained privately by the project maintainer | Cleared by direct permission |
-| `city-packs/zagreb/data/zagreb_demand_cells.json` | Project-made estimates of residents and jobs per building (cadastre-data), summed to 500 m squares by `city-packs/zagreb/build-demand-cells.mjs`; squares with fewer than 100 are left out, and no building, address or person is in the file | Project-authored aggregate | Cleared |
 
 Five of these files are the ones the pack's simulators request: the rail tracks,
 the tram stops, the OSM tram segments, the switch rules and the rail schedule
@@ -58,8 +57,7 @@ straight from zagreb-isochrone's published files, not from this
 planner's copies: rolling the planner back does not roll the production data
 back, and a change to the format of any of the five needs both repositories
 changed and released together. The two `_gtfs` files are not refreshed by the
-script, and neither is `zagreb_demand_cells.json`, which the planner serves
-itself.
+script.
 
 The MIT-licensed railway object-browser implementation lives under
 `city-packs/zagreb/object-browser/`. Its HŽ/OSM comparison extracts and

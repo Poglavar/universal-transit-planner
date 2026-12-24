@@ -1,16 +1,14 @@
-// The ridership models: what every one of them must do, and what the four-step model was calibrated to.
+// The ridership models: what every one of them must do, and how the four-step model is fitted to a city.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import '../web/demand-models.js';
 
-const { MODELS, solve, calibrate } = globalThis.DemandModels;
-const zagreb = JSON.parse(await readFile(new URL('../city-packs/zagreb/data/zagreb_demand_cells.json', import.meta.url), 'utf8'));
-const { calibration } = zagreb;
+const { MODELS, solve, fitCity } = globalThis.DemandModels;
 
 // A town 6 km by 6 km, flat and even, with stations on a line through its middle.
 const KM = 1 / 111.32;
-const town = { calibration, cells: Array.from({ length: 144 }, (_, at) => [(at % 12) * 0.5 * KM, Math.floor(at / 12) * 0.5 * KM, 1500, 900]) };
+const today = { shares: { car: 0.46, transit: 0.40, bike: 0.03, walk: 0.11 }, boardingsPerYear: 48e6, boardingsPerTrip: 1.3, fareEur: 0.2 };
+const town = fitCity(Array.from({ length: 144 }, (_, at) => [(at % 12) * 0.5 * KM, Math.floor(at / 12) * 0.5 * KM, 1500, 900]), today);
 const station = (x, y) => ({ lat: x * KM, lng: y * KM, people: 4000, jobs: 2500, departures: 700 });
 const line = (stops, xs, headwayMin = 6) => ({ stops, km: xs.map(x => Math.abs(x - xs[0])), minutes: xs.map((x, at) => Math.abs(x - xs[0]) * 1.5 + at * 0.4), headwayMin });
 const xs = [0, 0.8, 1.6, 2.4, 3.2, 4, 4.8, 5.5];
@@ -48,19 +46,14 @@ test('four-step: people answer to the wait, the fare and new neighbours', () => 
 });
 
 test('four-step: a new line carries only part of the city\'s trips', () => {
-    const trips = town.cells.length * 1500 * calibration.tripsPerResident;
+    const trips = town.cells.length * 1500 * town.tripsPerResident;
     assert.ok(riders('four-step') < 0.2 * trips);
 });
 
-test('four-step: Zagreb\'s constants repeat how the city travels and what ZET carries', () => {
-    const { constants, shares } = calibrate(zagreb.cells, calibration);
-    for (const mode of Object.keys(calibration.shares)) {
-        assert.ok(Math.abs(shares[mode] - calibration.shares[mode]) < 0.001, mode);
-        assert.ok(Math.abs(constants[mode] - calibration.constants[mode]) < 0.001, mode);
-    }
-    // 1.3 vehicles a trip, 179.1 million passengers in 2024.
-    const boardings = zagreb.cells.reduce((sum, cell) => sum + cell[2], 0) * calibration.tripsPerResident * calibration.shares.transit * 1.3 * 365;
-    assert.ok(Math.abs(boardings / 179.1e6 - 1) < 0.01, String(boardings));
+test('four-step: a fitted city repeats how its people travel and what its transit carries', () => {
+    for (const mode of Object.keys(today.shares)) assert.ok(Math.abs(town.shares[mode] - today.shares[mode]) < 0.001, mode);
+    const residents = town.cells.length * 1500;
+    assert.ok(Math.abs(residents * town.tripsPerResident * today.shares.transit * today.boardingsPerTrip * 365 / today.boardingsPerYear - 1) < 1e-9);
 });
 
 test('a city without data of its own gets the model that needs none', () => {
