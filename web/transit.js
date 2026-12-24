@@ -4899,6 +4899,11 @@ function splitTrackAtPoint(track, lat, lng) {
     } else {
         project.tracks.push(trackA, trackB);
     }
+    // Now that the stations are on their halves: the same heights and price as before, at once.
+    for (const half of [trackA, trackB]) {
+        const carried = half._terrainProfile && projectProfileGeoAnchors(half);
+        if (carried) rederiveTrackProfileFromPvis(half, carried);
+    }
 
     // Rebuild motion profiles for any lines that have stations on the split tracks.
     // Lines are station lists — the split doesn't change them, only the underlying track geometry.
@@ -4914,7 +4919,8 @@ function splitTrackAtPoint(track, lat, lng) {
 // The heights drawn on a route survive its split. The pinned heights go to
 // the half they lie on; the whole profile goes over as geographic anchors,
 // which each half's first profile pass re-derives from, exactly as after a
-// node is moved, instead of solving the half from scratch.
+// node is moved, instead of solving the half from scratch. The ground samples
+// go over too, so that pass need not wait for the server.
 function carrySplitProfile(track, trackA, trackB, junctionPt) {
     const splitM = trackChainageAtLatLng(track, junctionPt[0], junctionPt[1]);
     if (!Number.isFinite(splitM)) return;
@@ -4932,6 +4938,12 @@ function carrySplitProfile(track, trackA, trackB, junctionPt) {
     }
     const profile = track.verticalProfile;
     if (!Array.isArray(profile?.pvis) || profile.pvis.length < 2) return;
+    const terrain = trackHasFreshTerrainProfile(track) ? track._terrainProfile : null;
+    const ground = terrain && window.__verticalProfile.splitTerrainPoints(terrain.points, terrain.stepM, splitM);
+    if (ground) {
+        trackA._terrainProfile = { ...terrain, geomHash: currentTrackGeomHash(trackA), points: ground.before };
+        trackB._terrainProfile = { ...terrain, geomHash: currentTrackGeomHash(trackB), points: ground.after };
+    }
     const halves = window.__verticalProfile.splitProfileNodes(
         profile.pvis,
         splitM,
@@ -6002,8 +6014,8 @@ function finishLineBuilding() {
         // Build combined motion profile and start trains
         buildLineMotionProfileFromStations(line);
         updateLineStationStopsFromIds(line);
-        // Without money for its first train the line waits for one.
-        if (!canAffordTrain(line)) line.savedTrainCount = 0;
+        // Without track or money for its first train the line waits for one.
+        if (line.run === false || !canAffordTrain(line)) line.savedTrainCount = 0;
         startLineTrain(line);
         setStatusMessage(`Linija ${line.number} stvorena: ${line.stationIds.length} stanica.`);
     }
@@ -6070,7 +6082,9 @@ function startExtendFromEndpoint(track, endpointIndex) {
     const startedFromExplore = currentMode === 'explore';
     setMode('drawLine');
     if (startedFromExplore) drawingStartedFromMap = true;
-    extendingTrack = { track, endpoint };
+    // From built track the drawing goes on as a new, planned one.
+    if (isBudgetGame() && isBuilt(track)) drawingStartJunctionTrackId = track.id;
+    else extendingTrack = { track, endpoint };
     drawingTrackLevel = normalizeTrackLevel(
         endpoint === 'start'
             ? track.levels?.[0]
@@ -6377,8 +6391,8 @@ function getLineStopDwellSeconds(line) {
     return LINE_STOP_DWELL_SECONDS[normalizeGauge(line.gauge)];
 }
 
-function computeProjectCoverageStats() {
-    return window.__networkReach.calculate(project.stations, getCurrentWalkMinutes(), polygons =>
+function computeCoverageStats(stations) {
+    return window.__networkReach.calculate(stations, getCurrentWalkMinutes(), polygons =>
         fetchJson(apiEndpoint('/transit/project-catchment'), { polygons }));
 }
 
@@ -7030,7 +7044,7 @@ function updateLineStationStopsFromIds(line) {
         return;
     }
 
-    line.stationStops = buildLineStationStops(line).map(stop => ({
+    line.stationStops = runningLineStops(line).map(stop => ({
         stationId: stop.stationId,
         offsetMeters: stop.offsetMeters,
     }));
@@ -8627,7 +8641,7 @@ function createStationDistanceLayer(line, stationStops) {
 function renderCommittedStationDistanceLabels(line) {
     clearLineStationDistanceLabels(line);
     if (!shouldShowCommittedStationDistances()) return;
-    const layer = createStationDistanceLayer(line, line.stationStops || []);
+    const layer = createStationDistanceLayer(line, buildLineStationStops(line));
     if (!layer) return;
     layer.addTo(map);
     line.stationDistanceLayer = layer;
@@ -8751,7 +8765,7 @@ function updateLineStationStops(line, options = {}) {
         return;
     }
 
-    const stationStops = buildLineStationStops(line).map(stop => ({
+    const stationStops = runningLineStops(line).map(stop => ({
         stationId: stop.stationId,
         offsetMeters: stop.offsetMeters,
     }));
@@ -9043,6 +9057,9 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
         train.pendingDirection = null;
         train.atTerminus = false;   // departing after a terminus turnaround
     }
+    // The ends of the line, or of the part of it that is built.
+    const firstM = line.run ? line.run.fromM : 0;
+    const lastM = line.run ? Math.min(line.run.toM, profile.totalLengthMeters) : profile.totalLengthMeters;
     // Train is moving — clear the paused station so profile rebuilds don't snap it back.
     train.pausedStationId = null;
     train.currentSpeedMps = speedMps;
@@ -9073,7 +9090,7 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
             train.pauseRemainingSeconds = getLineStopDwellSeconds(line);
             train.pausedStationId = nextStation.stationId;
             handleTrainArrival(train, line, nextStation.stationId);
-            if (nextStation.offsetMeters <= TRAIN_STOP_MATCH_EPSILON_METERS) {
+            if (nextStation.offsetMeters <= firstM + TRAIN_STOP_MATCH_EPSILON_METERS) {
                 heldForConnection = offerRailConnectionChoice(
                     train,
                     line,
@@ -9081,7 +9098,7 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
                     nextStation.offsetMeters,
                 );
                 if (!heldForConnection) train.pendingDirection = 1;
-            } else if (nextStation.offsetMeters >= profile.totalLengthMeters - TRAIN_STOP_MATCH_EPSILON_METERS) {
+            } else if (nextStation.offsetMeters >= lastM - TRAIN_STOP_MATCH_EPSILON_METERS) {
                 heldForConnection = offerRailConnectionChoice(
                     train,
                     line,
@@ -9096,8 +9113,8 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
     // turnaround. Reflecting the position and flipping direction mid-cruise (the
     // old bounce) teleported the cab and flipped its heading in one frame, which
     // spiked the speed and the engine whine.
-    if (nextDistance >= profile.totalLengthMeters) {
-        nextDistance = profile.totalLengthMeters;
+    if (nextDistance >= lastM) {
+        nextDistance = lastM;
         if (train.direction > 0) {
             if (!heldForConnection) {
                 heldForConnection = offerRailConnectionChoice(
@@ -9113,8 +9130,8 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
             }
             train.atTerminus = true;
         }
-    } else if (nextDistance <= 0) {
-        nextDistance = 0;
+    } else if (nextDistance <= firstM) {
+        nextDistance = firstM;
         if (train.direction < 0) {
             if (!heldForConnection) {
                 heldForConnection = offerRailConnectionChoice(train, line, train.direction, 0);
@@ -9130,11 +9147,11 @@ function stepPlannerTrain(train, line, profile, speedMps, dtSeconds) {
 }
 
 // Off the map while the calendar runs faster than trains can be watched; the 3D view always has them.
-const areVehiclesRunning = () => isStation3DMapSuspended() || window.gameCalendar.vehiclesShown();
-window.gameCalendar.onChange(() => {
-    document.body.classList.toggle('are-vehicles-hidden', !window.gameCalendar.vehiclesShown());
+const areVehiclesRunning = () => isStation3DMapSuspended() || window.simClock.vehiclesShown();
+window.simClock.onChange(() => {
+    document.body.classList.toggle('are-vehicles-hidden', !window.simClock.vehiclesShown());
     ensureTrainAnimationLoop();
-    window.refreshFundPanel?.();
+    window.refreshPlayPanel?.();
 });
 
 function tickTrainAnimations(timestamp) {
@@ -9255,7 +9272,7 @@ function startLineTrain(line) {
     // Remember how many trains existed before reset (e.g. vertex drag).
     // Fall back to savedTrainCount (set during project load) if no trains are running yet.
     // saved-lines.js: a line saved without trains stays without, a new line gets one.
-    const trainCount = SavedLines.trainsToStart(line.trains ? line.trains.length : null, line.savedTrainCount);
+    let trainCount = SavedLines.trainsToStart(line.trains ? line.trains.length : null, line.savedTrainCount);
     stopLineTrain(line);
 
     // Rebuild motion profile: multi-station lines build from station paths, single-track use track geometry
@@ -9282,6 +9299,8 @@ function startLineTrain(line) {
 
     const profile = getLineMotionProfile(line);
     if (!profile || profile.totalLengthMeters <= 0) return;
+    // Nothing to run on yet: its first train comes with its first section.
+    if (line.run === false) trainCount = 0;
 
     line.trains = [];
 
@@ -11866,6 +11885,7 @@ function buildSelectionHTML(type, ref) {
                     ? `<div class="sel-station-parcels" aria-live="polite">${stationParcelMarkup(station)}</div>` : ''}
             </details>
         `;
+        if (track) extraActionsHTML += `<button class="sel-popup-btn sel-popup-btn-section" type="button">${ui('Section from here', 'Dionica odavde')}</button>`;
         // "Vidi" (3D view) goes after Zatvori (rendered via trailingActionsHTML below).
         trailingActionsHTML = '<button class="sel-popup-btn sel-popup-btn-3d" type="button">Vidi</button>';
         if (station.stationType === 'depot' && isEditingUnlocked()) {
@@ -12295,6 +12315,8 @@ function attachSelectionHandlers(root) {
                     }
                 });
             }
+        } else if (btn.classList.contains('sel-popup-btn-section')) {
+            if (selectedObject?.type === 'station') window.sectionPicker.open(selectedObject.ref);
         } else if (btn.classList.contains('sel-popup-btn-add-line')) {
             if (selectedObject?.type === 'station' && selectedObject.ref.stationType === 'depot') {
                 const station = selectedObject.ref;
@@ -12514,7 +12536,7 @@ function deselectObject({ keepMode = false } = {}) {
 }
 
 function selectObject(type, id, ref, clickLatLng) {
-    if (window.gameReplay?.day() != null) return;
+    if (window.gameReplay?.day() != null || window.sectionPicker?.active()) return;
     if (currentMode === 'edit') {
         if (selectedObject?.type === type && selectedObject.id === id) renderSelectionSheet();
         return;
@@ -12579,6 +12601,8 @@ function selectObject(type, id, ref, clickLatLng) {
 function handleObjectClick(e, type, id, ref, pointerLatLng = null) {
     L.DomEvent.stopPropagation(e);
     const clickLatLng = pointerLatLng || e.latlng;
+    if (window.sectionPicker?.click(type === 'line' ? 'track' : type,
+        type === 'line' ? nearestTrackInScreenSpace(clickLatLng) || getTrackForLine(ref) : ref)) return;
     if (currentMode === 'edit') {
         // Track/line clicks pick the route to work on and, close enough in,
         // insert a node there; stations are drag-only here.
@@ -15085,13 +15109,18 @@ async function loadPointTerrainElevation(latlng, pointRef) {
 
 map.on('click', function (e) {
     if (window.gameReplay?.day() != null) return;
+    if (window.sectionPicker?.active()) {
+        const track = nearestTrackInScreenSpace(e.latlng);
+        if (track) window.sectionPicker.click('track', track);
+        return;
+    }
     // Edit mode owns the map. Empty-map clicks neither deselect the route
     // nor open catchment UI; only hit layers, nodes, and stations act.
     if (currentMode === 'edit') return;
 
-    // In Fund mode, clicking the map inspects the clicked parcel's valuation
+    // Playing with a budget, clicking the map inspects the clicked parcel's valuation
     // and allows selling City-owned parcels or starting expropriations.
-    if (currentMode === 'explore' && typeof window.isFundModeActive === 'function' && window.isFundModeActive()) {
+    if (currentMode === 'explore' && window.isPlayingWithBudget?.()) {
         const plot = ugtPlotAt(e.latlng);
         if (plot) {
             selectObject('ugtPlot', plot.id, plot, e.latlng);
@@ -15861,17 +15890,12 @@ function finishCurrentTrack() {
     // Extending an existing track: merge new points into it
     if (extendingTrack) {
         const extended = extendingTrack.track;
-        const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
-        if (!canAffordBuild(extCost)) return;
         mergeExtensionIntoTrack(latlngs);
         pushNetworkCommit(networkBefore, I18N.t('stepExtendTrack'));
         endDrawingSession(extended);
         setStatusMessage(`Trasa produžena: ${I18N.formatDecimal(extended.lengthKm, 1)} km`);
         return;
     }
-
-    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!canAffordBuild(newTrackCost)) return;
 
     // Snapping to an existing track: may involve track split
     // Handle start junction: split/snap the start target track
@@ -15918,8 +15942,6 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
 
     if (extendingTrack) {
         const sourceTrack = extendingTrack.track;
-        const extCost = estimateDraftTrackCost(sourceTrack.gauge, latlngs, sourceTrack.levels[sourceTrack.levels.length - 1] ?? 0);
-        if (!canAffordBuild(extCost)) return;
         const sourceEndpoint = extendingTrack.endpoint;
         const pointBeforeJunction = latlngs[latlngs.length - 2];
         mergeExtensionIntoTrack(latlngs);
@@ -15937,9 +15959,6 @@ function finishCurrentTrackWithReferenceConnection(endReferenceConnection, turno
         }
         return;
     }
-
-    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!canAffordBuild(newTrackCost)) return;
 
     const track = createRuntimeTrack(gauge, latlngs, latlngs.map(() => trackLevel));
     project.tracks.push(track);
@@ -15986,8 +16005,6 @@ function finishCurrentTrackWithJunction(endTrackId) {
     // Extending an existing track and snapping end to another track
     if (extendingTrack) {
         const extended = extendingTrack.track;
-        const extCost = estimateDraftTrackCost(extended.gauge, latlngs, extended.levels[extended.levels.length - 1] ?? 0);
-        if (!canAffordBuild(extCost)) return;
         // Handle end junction: split/snap the target track at the endpoint
         const endResult = connectToTrack(endTrackId, latlngs[latlngs.length - 1][0], latlngs[latlngs.length - 1][1]);
         latlngs[latlngs.length - 1] = endResult.latlng;
@@ -16002,9 +16019,6 @@ function finishCurrentTrackWithJunction(endTrackId) {
         }
         return;
     }
-
-    const newTrackCost = estimateDraftTrackCost(gauge, latlngs, trackLevel);
-    if (!canAffordBuild(newTrackCost)) return;
 
     // Handle start junction: split/snap the start target track
     if (drawingStartJunctionTrackId != null) {
@@ -16292,7 +16306,6 @@ async function handleStationClick(e, stationType = 'normal') {
     const stationCost = computeStationConstructionCost(
         stationType, track.gauge, PRICING_API.stationKindFromLevel(stationLevel),
     );
-    if (!canAffordBuild(stationCost)) return;
 
     beginCatchmentBusy();
     setStatusMessage('Postavljam stanicu...');
@@ -16558,7 +16571,8 @@ function showTransferLinkPopup(newStation, nearbyStations) {
                     l => (l.stationIdA === newStation.id && l.stationIdB === target.id)
                         || (l.stationIdA === target.id && l.stationIdB === newStation.id)
                 );
-                if (!exists && canAffordBuild(getCurrentTransferLinkPrice(getTransferLinkType(newStation, target)))) {
+                const builtAtOnce = isBuilt(newStation) && isBuilt(target);
+                if (!exists && (!builtAtOnce || canAffordBuild(getCurrentTransferLinkPrice(getTransferLinkType(newStation, target))))) {
                     const link = createTransferLink(newStation, target);
                     setStatusMessage(ui(`Transfer connected: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`, `Presjedanje povezano: ${getTransferLinkLabel(link)} (${formatCost(link.cost)})`));
                 }
@@ -16937,7 +16951,7 @@ function updateProjectSummary({ pricesOnly = false, markDirty = !pricesOnly } = 
     clearTimeout(coverageDebounceTimer);
     const requestToken = ++projectSummaryRequestToken;
     coverageDebounceTimer = setTimeout(() => {
-        computeProjectCoverageStats().then(coverageStats => {
+        computeCoverageStats(project.stations).then(coverageStats => {
             if (requestToken !== projectSummaryRequestToken) return;
             if (coverageStats.minutes !== getCurrentWalkMinutes()) return;
             if (coverageStats.complete && !window.__networkReach.matches(coverageStats, project.stations, coverageStats.minutes)) return;
@@ -16955,6 +16969,7 @@ function updateProjectSummary({ pricesOnly = false, markDirty = !pricesOnly } = 
             }
             lastCoverage = coverageStats;
             applyCoverageStats(coverageStats, summaryCost);
+            void refreshBuiltReach();
         });
     }, COVERAGE_DEBOUNCE_MS);
 }
@@ -18948,7 +18963,7 @@ let _transferAdjKey = -1;
  * nextHop = the transfer station on the origin's line side.
  */
 function buildTransferRoutingTable() {
-    const graph = PassengerDemand.buildStationGraph(project.stations, project.lines, project.transferLinks);
+    const graph = PassengerDemand.buildStationGraph(openStations(), project.lines, project.transferLinks);
     const allPairs = PassengerDemand.computeAllPairsShortestPaths(graph);
 
     // Build a lookup: stationId → lineId (for quick line membership checks)
@@ -19077,7 +19092,7 @@ function accumulatePassengers(deltaSec) {
     if (typeof PassengerDemand === 'undefined' || project.stations.length === 0) return;
     if (project.stations.length < 2) return; // need at least 2 stations for distribution
 
-    const result = PassengerDemand.compute(project.stations, project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
+    const result = PassengerDemand.compute(openStations(), project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
     _lastDemandResult = result;
     const routingTable = project.transferLinks.length > 0 ? getTransferRoutingTable() : null;
 
@@ -19189,7 +19204,7 @@ function updateDemandClock(timestamp) {
         // Don't overwrite the input sim-clock.js creates while the user is
         // editing the time — it would wipe their keystrokes every frame.
         if (demandClockDisplay && demandClockDisplay.dataset.editing !== 'true') {
-            demandClockDisplay.textContent = formatSimTime(simHour);
+            demandClockDisplay.textContent = window.simClock.showsDate() ? gameDateLabel(budgetDay()) : formatSimTime(simHour);
         }
         updateSkyAnimation();
     }
@@ -19198,13 +19213,8 @@ function updateDemandClock(timestamp) {
     if (timestamp - lastAccumulationTimestamp >= DEMAND_ACCUMULATION_INTERVAL_MS) {
         const accDelta = Math.min((timestamp - lastAccumulationTimestamp) / 1000, MAX_ACCUMULATION_STEP_S);
         lastAccumulationTimestamp = timestamp;
-        // The budget calendar runs with the simulation, at its own speed (game-calendar.js).
-        const days = window.cityFinance && window.simClock?.getSpeedMultiplier() > 0 ? window.gameCalendar.days(accDelta) : 0;
-        if (days > 0) {
-            advanceGame(days);
-            if (saveBtn.disabled && Date.now() >= saveDisabledUntil && saveModal.classList.contains('hidden')
-                && !modalConfirm.disabled && hasUnsavedWork()) saveBtn.disabled = false;
-        }
+        const days = window.cityFinance ? window.simClock.days(accDelta) : 0;
+        if (days > 0) advanceGame(days);
         if (areVehiclesRunning()) accumulatePassengers(accDelta);
         if (!isStation3DMapSuspended()) {
             updateDemandLabels(); // Only update labels when demand data changes (not every rAF)
@@ -19224,19 +19234,19 @@ function updateDemandLabels() {
     }
 
     // Reuse the cached result from accumulatePassengers instead of recomputing every frame
-    const result = _lastDemandResult || PassengerDemand.compute(project.stations, project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
+    const result = _lastDemandResult || PassengerDemand.compute(openStations(), project.lines, simHour, project.tracks, project.transferLinks, _topologyVersion);
 
-    // Remove labels for stations that no longer exist
+    // Remove labels for stations that no longer exist, or are only planned
     const staleIds = [];
     for (const stationId of demandLabelLayers.keys()) {
-        if (!_stationById.has(stationId)) staleIds.push(stationId);
+        if (!_stationById.has(stationId) || !isBuilt(_stationById.get(stationId))) staleIds.push(stationId);
     }
     for (const id of staleIds) {
         map.removeLayer(demandLabelLayers.get(id));
         demandLabelLayers.delete(id);
     }
 
-    for (const station of project.stations) {
+    for (const station of openStations()) {
         const entry = result.get(station.id);
         if (!entry) continue;
         const supplyText = entry.supply;

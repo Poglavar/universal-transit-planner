@@ -142,18 +142,14 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await expect(page.locator('#controls')).not.toHaveClass(/collapsed/);
   await expect(page.locator('#group-doseg')).toHaveJSProperty('open', true);
   await expect(page.locator('#catchmentControls')).toHaveClass(/b-setting-highlight/);
-  // Sidebar starts full height, has no "Sakrij obje"/"Prikaži obje", and simulation play/pause icon toggles without expanding.
+  // Sidebar starts full height, has no "Sakrij obje"/"Prikaži obje", and the play button starts and stops time.
   const controlsHeight = (await page.locator('#controls').boundingBox()).height;
   expect(controlsHeight).toBeGreaterThanOrEqual(750);
   await expect(page.locator('#bothNetworks')).toHaveCount(0);
-  await page.locator('#group-simulation summary').click();
-  await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
-  await page.locator('#toggleSimPlayPause').click();
-  await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
-  await expect(page.locator('#toggleTimeFlow')).toBeChecked();
-  await page.locator('#toggleSimPlayPause').click();
-  await expect(page.locator('#group-simulation')).toHaveJSProperty('open', false);
-  await expect(page.locator('#toggleTimeFlow')).not.toBeChecked();
+  for (const paused of [false, true]) {
+    await page.evaluate(() => document.getElementById('toggleSimPlayPause').click());
+    expect(await page.evaluate(() => simClock.isPaused())).toBe(paused);
+  }
   const parcels = sheet.locator('.sel-station-parcels');
   await expect(parcels).toContainText('Suvlasnika12');
   await expect(parcels).toContainText('Ukupno parcela15');
@@ -240,10 +236,9 @@ test.describe('phone controls', () => {
     await openPlanner(page);
     const menu = page.locator('#toggleControls');
     if (await menu.getAttribute('aria-expanded') === 'false') await menu.tap();
-    // Start Simulation so the floating speed controls are visible, then collapse sidebar to check map touch targets.
-    await page.locator('#toggleSimPlayPause').tap();
+    // Collapse the sidebar to check map touch targets.
     if (await menu.getAttribute('aria-expanded') === 'true') await menu.tap();
-    for (const selector of ['#simSpeedDown', '#simSpeedUp', '#toggleControls']) {
+    for (const selector of ['#toggleSimPlayPause', '#simSpeedDown', '#simSpeedUp', '#toggleControls']) {
       const box = await page.locator(selector).boundingBox();
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }

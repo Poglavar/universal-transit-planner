@@ -422,7 +422,6 @@
         'Reljef nije dostupan': 'Terrain unavailable',
         '3D preglednik': '3D viewer',
         'Protok vremena': 'Time simulation',
-        'Simulacija': 'Simulation',
         'Razmaci stanica (plan)': 'Station spacing',
         'Brojke nad stanicama': 'Station demand labels',
         'Vrijeme hodanja:': 'Walking time:',
@@ -681,7 +680,7 @@
                 <li>Click near a track to <strong>place a station</strong>; drag it along the alignment to reposition it.</li>
                 <li>Select a track to see its height profile; “Edit” opens its nodes on the map and its heights in the profile together, with one undo history and one “Done”.</li>
                 <li>Create a <strong>service line</strong> at a depot and select the stations it serves.</li>
-                <li>Add vehicles from the line popup to start the service simulation.</li>
+                <li>Add vehicles from the line popup to put more trains on it.</li>
             </ol>
         </section>
         <section>
@@ -699,13 +698,18 @@
             <p>Parcels with missing ownership records still count in the total. Sources include the cadastre and land register.</p>
         </section>
         <section>
-            <h4>Simulation and 3D</h4>
+            <h4>Trains and 3D</h4>
             <p>Service begins automatically when a line has vehicles. Passenger demand follows the time of day and the population and jobs reached by each station.</p>
             <ul>
-                <li><strong>Time simulation</strong> pauses or resumes vehicles and passenger demand.</li>
+                <li>The <strong>play button</strong> in the upper left corner starts and stops time. The slower speeds are for watching trains; at the faster ones years pass.</li>
                 <li><strong>Station demand labels</strong> compare offered capacity with waiting passengers.</li>
                 <li><strong>3D view</strong> opens the same designed network in Station3D for walking, riding and infrastructure inspection.</li>
             </ul>
+        </section>
+        <section>
+            <h4>Build it with a budget</h4>
+            <p>In the <strong>Play</strong> tab you can start a game with a city budget. What you drew becomes a plan, dashed on the map. Click the stations of a section and build it; fares, loans and city land pay for the next one. Draw more whenever you like.</p>
+            <p><strong>Section cost</strong> in the Draw tab shows what any part of the network costs, with or without a game.</p>
         </section>
         <section>
             <h4>Data and availability</h4>
@@ -732,7 +736,7 @@
                 <li>Kliknite blizu trase za <strong>postavljanje stanice</strong>; povlačenjem je pomičete po trasi.</li>
                 <li>Odaberite trasu za pregled visinskog profila; „Uredi” otvara njezine čvorove na karti i visine u profilu zajedno, s jednim poništavanjem i jednim „Gotovo”.</li>
                 <li>Na remizi izradite <strong>liniju</strong> i odaberite stanice koje poslužuje.</li>
-                <li>Dodajte vozila kroz prozor linije kako biste pokrenuli simulaciju.</li>
+                <li>Dodajte vozila kroz prozor linije ako želite više vlakova.</li>
             </ol>
         </section>
         <section>
@@ -750,13 +754,18 @@
             <p>Parcele bez podataka o vlasništvu ulaze u ukupan broj i površinu. Izvori su katastar i zemljišne knjige.</p>
         </section>
         <section>
-            <h4>Simulacija i 3D</h4>
+            <h4>Vlakovi i 3D</h4>
             <p>Promet počinje automatski kada linija ima vozila. Potražnja ovisi o dobu dana te broju stanovnika i radnih mjesta u dosegu stanica.</p>
             <ul>
-                <li><strong>Protok vremena</strong> zaustavlja ili nastavlja vozila i potražnju.</li>
+                <li><strong>Tipka za pokretanje</strong> gore lijevo pokreće i zaustavlja vrijeme. Sporije brzine služe za gledanje vlakova, a pri bržima prolaze godine.</li>
                 <li><strong>Brojke nad stanicama</strong> uspoređuju ponuđeni kapacitet s putnicima koji čekaju.</li>
                 <li><strong>3D prikaz</strong> otvara istu projektiranu mrežu u Station3D-u za šetnju, vožnju i pregled infrastrukture.</li>
             </ul>
+        </section>
+        <section>
+            <h4>Gradnja s proračunom</h4>
+            <p>U kartici <strong>Igra</strong> možete početi igru s gradskim proračunom. Nacrtano postaje plan, na karti isprekidan. Kliknite stanice jedne dionice i izgradite je; sljedeću plaćaju karte, krediti i gradsko zemljište. Crtati možete u svakom trenutku.</p>
+            <p><strong>Cijena dionice</strong> u kartici Crtanje pokazuje koliko stoji bilo koji dio mreže, s igrom ili bez nje.</p>
         </section>
         <section>
             <h4>Podaci i dostupnost</h4>

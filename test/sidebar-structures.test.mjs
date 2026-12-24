@@ -37,7 +37,7 @@ test('the sidebar and shared links open the same structures and elevation view',
     assert.ok(sidebar.indexOf("id('openChainage')") < sidebar.indexOf('nav.replaceChildren('),
         'openChainage must be captured before nav.replaceChildren detaches it');
     assert.match(sidebar, /files\.prepend\(viewer,\s*ugt\)/);
-    assert.match(sidebar, /files\.append\(chain,\s*objects\)/);
+    assert.match(sidebar, /files\.append\(chain,\s*objects,\s*sectionBtn\)/);
     assert.match(sidebar, /objects\.onclick\s*=\s*openSidebarStructures/);
     const deepLink=transit.slice(transit.indexOf("const structures = urlParams.get('structures')"));
     assert.match(deepLink,/openStructuresWithProfile\(track\)/);

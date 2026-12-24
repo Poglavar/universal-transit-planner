@@ -16,10 +16,7 @@
     volume:'M11 5 6 9H3v6h3l5 4ZM15 9q3 3 0 6M18 5q7 7 0 14',
     mute:'M11 5 6 9H3v6h3l5 4ZM16 10l5 5m0-5-5 5',
     layers:'m2 8 10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5',
-    simulation:'M8 5a1 1 0 0 1 1.5-.9l11 7a1 1 0 0 1 0 1.8l-11 7A1 1 0 0 1 8 19Z',
-    pause:'M7 5h3.5v14H7ZM13.5 5H17v14h-3.5Z',
     doseg:'M12 21a9 9 0 1 1 9-9 9 9 0 0 1-9 9ZM12 17a5 5 0 1 1 5-5 5 5 0 0 1-5 5ZM12 11v2m-1-1h2',
-    minus:'M5 12h14', plus:'M5 12h14M12 5v14',
     train:'M6 17h12a2 2 0 0 0 2-2V6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2ZM4 10h16M8 14h.1M16 14h.1M8 17l-3 4m11-4 3 4M12 3v7',
     symbols:'M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
     down:'m6 9 6 6 6-6',
@@ -54,16 +51,16 @@
   const chain = id('openChainage');
   const leaderboardLink = id('leaderboardNavLink');
 
-  const designBtn = make('button', 'b-mode-tab', ui('Design', 'Projektiraj'));
-  designBtn.id = 'tabDesign';
-  designBtn.type = 'button';
-  designBtn.setAttribute('aria-pressed', 'true');
+  const drawBtn = make('button', 'b-mode-tab', ui('Draw', 'Crtanje'));
+  drawBtn.id = 'tabDraw';
+  drawBtn.type = 'button';
+  drawBtn.setAttribute('aria-pressed', 'true');
 
-  const fundBtn = make('button', 'b-mode-tab', ui('Fund', 'Financije'));
-  fundBtn.id = 'tabFund';
-  fundBtn.type = 'button';
-  fundBtn.setAttribute('aria-pressed', 'false');
-  fundBtn.setAttribute('aria-controls', 'sidebarFundPanel');
+  const playBtn = make('button', 'b-mode-tab', ui('Play', 'Igra'));
+  playBtn.id = 'tabPlay';
+  playBtn.type = 'button';
+  playBtn.setAttribute('aria-pressed', 'false');
+  playBtn.setAttribute('aria-controls', 'sidebarPlayPanel');
 
   const settingsBtn = make('button', 'b-mode-tab b-settings-tab', icon(svg.gear));
   settingsBtn.id = 'openSettingsPanel';
@@ -74,8 +71,8 @@
   settingsBtn.setAttribute('aria-label', settingsLabel);
   settingsBtn.title = settingsLabel;
 
-  // Three clearly separated top-level sidebar tabs: Design | Fund | ⚙
-  nav.replaceChildren(designBtn, fundBtn, settingsBtn);
+  // Three clearly separated top-level sidebar tabs: Draw | Play | ⚙
+  nav.replaceChildren(drawBtn, playBtn, settingsBtn);
   lang.prepend(lang.querySelector('[data-language=hr]'));
   top.prepend(head, sound);
 
@@ -102,6 +99,21 @@
     metrics.append(metric);
   }
   projectBox.append(metrics);
+  // What the lines bring and cost, whether or not anyone plays with a budget.
+  const earnings=make('div','b-metrics b-earnings',[['Riders',ui('Riders a day','Putnika na dan')],['Fares',ui('Fares a year','Karte godišnje')],['Running',ui('Running costs a year','Pogon godišnje')]]
+    .map(([key,caption])=>`<div class="b-stat"><span class="summary-label">${caption}</span><span class="summary-value" id="sum${key}">—</span></div>`).join(''));
+  const earningsNote=make('p','b-reach-note');
+  function renderEarnings() {
+    const running=project.lines.some(isLineServed);
+    text(earnings.querySelector('#sumRiders'),running?formatNumber(getNetworkRidersPerDay()):'—');
+    text(earnings.querySelector('#sumFares'),running?formatCostShort(getNetworkAnnualFareEur()):'—');
+    text(earnings.querySelector('#sumRunning'),project.tracks.length?formatCostShort(getNetworkAnnualOperatingCostEur()):'—');
+    const partly=hasPlannedParts();
+    text(earningsNote,partly?ui('Riders, fares and running costs count only what is built.','Putnici, karte i pogon računaju se samo za izgrađeno.')
+      :running||!project.tracks.length?'':ui('Riders come once a line connects two stations.','Putnici dolaze kad linija poveže dvije stanice.'));
+    earningsNote.hidden=!earningsNote.textContent;
+  }
+  projectBox.append(earnings,earningsNote);
   const projectCard=make('div','b-project');
   projectCard.append(title,list,projectBox);
   const settingsHead = make('div','b-groups');
@@ -123,17 +135,6 @@
   const reach=group('doseg',ui('Catchment','Doseg'));
   const layers=group('layers',ui('Map layers','Slojevi karte'));
   const symbols=group('symbols',ui('Map symbols','Oznake na karti'));
-  const simulation=group('simulation',ui('Simulation','Simulacija'),!mobileSidebarMedia.matches);
-  const simSummaryIcon = groups.simulation.details.querySelector('summary .b-icon');
-  const simToggle = make('button', 'b-icon b-sim-toggle', icon(svg.pause));
-  simToggle.type = 'button';
-  simToggle.id = 'toggleSimPlayPause';
-  simSummaryIcon.replaceWith(simToggle);
-  simToggle.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    id('toggleTimeFlow').click();
-  });
   const railLabel=row('toggleReferenceRailProjects');
   const tramLabel=railLabel.cloneNode(true);
   tramLabel.htmlFor='toggleTramTracks';
@@ -156,7 +157,7 @@
   id('b-heat-mix').textContent=ui('Overlap','Preklapanje slojeva');
   const terrain= q('.compact-toggle-row');
   const viewer=id('openReliefViewer');
-  layers.append(networks,tramLabel,railLabel,make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
+  layers.append(networks,tramLabel,railLabel,make('div','b-rule'),row('toggleTramStops'),row('toggleRailStations'),make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
 
   // "Map symbols" (Oznake na karti): track legend (moved from lower-left map corner),
   // station icon size picker, and 3 selectable vehicle styles.
@@ -234,37 +235,6 @@
 
   symbols.append(make('div', 'b-rule'), stationSizeBlock, vehicleStyleBlock);
   applyMapSymbolPrefs();
-  const time = row('toggleTimeFlow');
-  const timeInput = id('toggleTimeFlow');
-  const timeLabelText = time.querySelector('.compact-toggle-label');
-  if (timeLabelText) timeLabelText.textContent = ui('Simulation', 'Simulacija');
-  const speed = make('div','b-speed','<span>'+ui('Speed','Brzina')+'</span><div><button type="button">'+icon(svg.minus)+'</button><output></output><button type="button">'+icon(svg.plus)+'</button></div>');
-  const [down,up]=speed.querySelectorAll('button');
-  down.id='decreaseSimSpeed';up.id='increaseSimSpeed';
-  down.setAttribute('aria-label',ui('Slow down','Uspori'));
-  up.setAttribute('aria-label',ui('Speed up','Ubrzaj'));
-  down.onclick=()=>window.simClock.speedDown();
-  up.onclick=()=>window.simClock.speedUp();
-  const expl=make('p','b-explain');
-  expl.textContent=ui('Starting a simulation shows its tracks and stops. Tracks stay visible when you stop it.','Simulacija uključuje prikaz pruga i stajališta. Kad je isključite, pruge ostaju vidljive.');
-  expl.hidden = networks.hidden;
-  timeInput.addEventListener('change', () => {
-    const active = timeInput.checked;
-    window.cityFinance?.setSimulationActive(active);
-    if (active) {
-      setStatusMessage(ui(
-        'Simulation started — vehicles, earnings, operating costs, and build budget are active.',
-        'Simulacija pokrenuta — vozila, prihodi, operativni troškovi i proračun su aktivni.',
-      ));
-    } else {
-      setStatusMessage(ui(
-        'Simulation paused — unrestricted design mode.',
-        'Simulacija pauzirana — slobodno projektiranje.',
-      ));
-    }
-    sync();
-  });
-  simulation.append(time,speed,make('div','b-rule'),row('toggleTramStops'),row('toggleRailStations'),expl);
   const draw = id('lineControls');
   const catchment = id('catchmentControls');
   const pointStats=id('catchmentStats');
@@ -281,12 +251,17 @@
   objects.setAttribute('aria-expanded',String(isCivilObjectsPanelOpen()));
   objects.title=ui('Open structures and the elevation editor','Otvori objekte na mreži i uređivač visina');
   objects.onclick=openSidebarStructures;
+  const sectionBtn=make('button','sidebar-secondary-btn',ui('Section cost','Cijena dionice'));
+  sectionBtn.id='openSectionPicker';
+  sectionBtn.type='button';
+  sectionBtn.title=ui('Choose stations to see what the track between them costs','Odaberite stanice i vidite koliko stoji pruga između njih');
+  sectionBtn.onclick=()=>window.sectionPicker.open();
   // The work bar can wrap after the profile opens or the phone rotates.
   new ResizeObserver(()=>{
     if (mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) syncViewportChrome();
   }).observe(id('elevationDock'));
   files.prepend(viewer, ugt);
-  files.append(chain, objects);
+  files.append(chain, objects, sectionBtn);
   actionGrid.append(files);
   settingsHead.append(actionGrid);
 
@@ -447,35 +422,25 @@
   if (leaderboardRow) main.append(leaderboardRow);
   main.append(loadingCard,projectCard,draw,pointStats,settingsHead);
 
-  // Fund view inside the right sidebar (toggled by the Fund tab):
-  // Tracked transport build budget, fare earnings, operating costs,
+  // Play, inside the right sidebar: time and neighbourhoods for everyone, and a game with a city budget for those who want
+  // one. Tracked transport build budget, fare earnings, operating costs,
   // 20M EUR/yr city transfers, municipal loans, city parcel sales, and
   // tentative 1-year expropriations. Built once and updated in-place so live
   // simulation ticks never destroy hovered buttons.
   const fundPanel = make('div', 'b-fund-panel');
-  fundPanel.id = 'sidebarFundPanel';
+  fundPanel.id = 'sidebarPlayPanel';
   fundPanel.hidden = true;
   fundPanel.innerHTML = `
-    <section class="b-fund-card b-fund-infinite-card">
-      <label class="compact-toggle" for="toggleInfiniteMoney">
-        <span class="compact-toggle-switch">
-          <input id="toggleInfiniteMoney" class="compact-toggle-input" type="checkbox" checked>
-          <span class="compact-toggle-track" aria-hidden="true"></span>
-        </span>
-        <span class="compact-toggle-label">${ui('Infinite money', 'Neograničen proračun')}</span>
-      </label>
-      <p class="b-fund-note" data-fund-field="infiniteHint">${ui('Turn off to manage the tracked-transport build budget, loans, and land sales.', 'Isključite za upravljanje proračunom, kreditima i prodajom zemljišta.')}</p>
-    </section>
-
     <section class="b-fund-card">
       <h4 class="b-settings-title" data-fund-field="date">—</h4>
       <div class="b-fund-calendar">
-        <span id="fundYearLabel">${ui('A year in', 'Godina u')}</span>
-        <div class="b-fund-speeds" role="group" aria-labelledby="fundYearLabel">
-          ${window.gameCalendar.SPEEDS.map(({ secondsPerYear }, index) => `<button type="button" class="b-fund-btn" data-fund-speed="${index}">${secondsPerYear < 60 ? `${secondsPerYear} s` : `${secondsPerYear / 60} min`}</button>`).join('')}
+        <button type="button" class="b-fund-btn is-primary" data-fund-action="play-pause"></button>
+        <div class="b-fund-speeds" role="group" aria-label="${ui('Speed', 'Brzina')}">
+          <button type="button" class="b-fund-btn is-watch" data-fund-speed="1">${ui('Watch the trains', 'Gledaj vlakove')}</button>
+          ${window.simClock.SPEEDS.map(({ secondsPerYear }, index) => (secondsPerYear ? `<button type="button" class="b-fund-btn" data-fund-speed="${index}">${window.simClock.speedLabel(index)}</button>` : '')).join('')}
         </div>
-        <button type="button" class="b-fund-btn" data-fund-action="pause-calendar"></button>
       </div>
+      <p class="b-fund-note" data-fund-field="speedHint"></p>
       <label class="compact-toggle" for="toggleGameVehicles">
         <span class="compact-toggle-switch">
           <input id="toggleGameVehicles" class="compact-toggle-input" type="checkbox" checked>
@@ -483,11 +448,32 @@
         </span>
         <span class="compact-toggle-label">${ui('Show vehicles', 'Prikaži vozila')}</span>
       </label>
-      <p class="b-fund-note" data-fund-field="vehiclesHint" hidden>${ui('Hidden while a year takes less than a minute. Earnings do not depend on them.', 'Skrivena dok godina traje kraće od minute. Prihodi ne ovise o njima.')}</p>
       <div class="b-fund-footer-actions">
         <button type="button" class="b-fund-btn" data-fund-action="advance-year">${ui('Skip a year', 'Preskoči godinu')}</button>
         <button type="button" class="b-fund-btn" data-fund-action="replay">${ui('Replay', 'Reprodukcija')}</button>
       </div>
+    </section>
+
+    <section class="b-fund-card" data-fund-invite>
+      <h4 class="b-settings-title">${ui('Play with a city budget', 'Igraj s gradskim proračunom')}</h4>
+      <p class="b-fund-note" data-fund-field="invite"></p>
+      <button type="button" class="b-fund-btn is-primary" data-fund-action="start-budget">${ui('Start', 'Počni')}</button>
+    </section>
+
+    <section class="b-fund-card" data-fund-build>
+      <h4 class="b-settings-title">${ui('Building', 'Gradnja')}</h4>
+      <div class="b-fund-rows">
+        <div class="b-fund-row"><span>${ui('Track built', 'Izgrađeno pruge')}</span><strong data-fund-field="builtLength"></strong></div>
+        <div class="b-fund-row"><span>${ui('Stations built', 'Izgrađeno stanica')}</span><strong data-fund-field="builtStations"></strong></div>
+      </div>
+      <button type="button" class="b-fund-btn is-primary" data-fund-action="build-section">${ui('Choose a section to build', 'Odaberi dionicu za gradnju')}</button>
+      <label class="compact-toggle" for="toggleUnbuiltPlan">
+        <span class="compact-toggle-switch">
+          <input id="toggleUnbuiltPlan" class="compact-toggle-input" type="checkbox" checked>
+          <span class="compact-toggle-track" aria-hidden="true"></span>
+        </span>
+        <span class="compact-toggle-label">${ui('Show what is only planned', 'Prikaži što je tek u planu')}</span>
+      </label>
     </section>
 
     <div class="b-fund-body" data-fund-body>
@@ -589,6 +575,15 @@
         <div class="b-fund-list" data-fund-list="exprop" hidden></div>
       </section>
 
+      <section class="b-fund-card">
+        <div class="b-fund-footer-actions">
+          <button type="button" class="b-fund-btn" data-fund-action="open-objects">${ui('Structures & costs', 'Objekti i cijene')}</button>
+          <button type="button" class="b-fund-btn" data-fund-action="start-budget">${ui('Start over', 'Počni ispočetka')}</button>
+          <button type="button" class="b-fund-btn" data-fund-action="stop-budget">${ui('Play without a budget', 'Igraj bez proračuna')}</button>
+        </div>
+      </section>
+    </div>
+
       <details class="b-fund-card b-fund-params">
         <summary class="b-settings-title">${ui('Prices and rules', 'Cijene i pravila')}</summary>
         <p class="b-fund-note">${ui('A change applies from now on; what is already paid stays as it was. Only games played at the standard settings are ranked.', 'Promjena vrijedi od sada; plaćeno ostaje kako je bilo. Na ljestvicu ulaze samo igre odigrane na standardnim postavkama.')}</p>
@@ -601,21 +596,11 @@
         </fieldset>`).join('')}
         <button type="button" class="b-fund-btn" data-fund-action="standard-params">${ui('Back to standard settings', 'Vrati standardne postavke')}</button>
       </details>
-
-      <section class="b-fund-card">
-        <div class="b-fund-footer-actions">
-          <button type="button" class="b-fund-btn" data-fund-action="open-objects">${ui('Structures & costs', 'Objekti i cijene')}</button>
-          <button type="button" class="b-fund-btn" data-fund-action="reset-budget">${ui('Reset budget', 'Resetiraj proračun')}</button>
-        </div>
-      </section>
-    </div>
   `;
 
   const fundEls = {
-    infiniteToggle: fundPanel.querySelector('#toggleInfiniteMoney'),
-    infiniteHint: fundPanel.querySelector('[data-fund-field="infiniteHint"]'),
-    bodies: [...fundPanel.querySelectorAll('.b-fund-body')],
-    bodyButtons: [...fundPanel.querySelectorAll('.b-fund-body button')],
+    budgetParts: [...fundPanel.querySelectorAll('.b-fund-body, [data-fund-build]')],
+    invite: fundPanel.querySelector('[data-fund-invite]'),
     cash: fundPanel.querySelector('#fundCashBalance'),
     date: fundPanel.querySelector('[data-fund-field="date"]'),
     fare: fundPanel.querySelector('[data-fund-field="fare"]'),
@@ -638,29 +623,7 @@
   let lastSoldMarkup = null;
   let lastExpropStructureKey = null;
 
-  fundEls.infiniteToggle.addEventListener('change', () => {
-    const infinite = fundEls.infiniteToggle.checked;
-    setInfiniteMoney(infinite);
-    const pubToggle = id('togglePublicLand');
-    if (!infinite && activeSidebarMode === 'fund') {
-      if (pubToggle && !pubToggle.checked && !pubToggle.disabled) {
-        if (publicLandWasOnBeforeFund === null) publicLandWasOnBeforeFund = false;
-        pubToggle.checked = true;
-        pubToggle.dispatchEvent(new Event('change'));
-      }
-      setStatusMessage(ui(
-        'Budget active — construction is constrained by available funds.',
-        'Proračun aktivan — gradnja je ograničena raspoloživim sredstvima.',
-      ));
-    } else if (infinite) {
-      window.clearFundParcelSelection?.();
-      setStatusMessage(ui(
-        'Infinite money enabled — construction is unrestricted.',
-        'Neograničen proračun uključen — gradnja bez ograničenja.',
-      ));
-    }
-    renderFundPanel();
-  });
+  fundPanel.querySelector('#toggleUnbuiltPlan').addEventListener('change', event => document.body.classList.toggle('is-plan-hidden', !event.target.checked));
 
   const planCard = fundPanel.querySelector('#fundPlanCard');
   const planForm = planCard.querySelector('[data-plan-form]');
@@ -712,7 +675,7 @@
     // Land sold with a plan is built by that plan, so the plan stays until the budget starts again.
     const remove = card.querySelector('[data-plan-action="remove"]');
     remove.disabled = Boolean(land?.sold);
-    remove.title = land?.sold ? ui('Its land has been sold. Reset the budget to remove the plan.', 'Zemljište je prodano. Za uklanjanje plana resetirajte proračun.') : '';
+    remove.title = land?.sold ? ui('Its land has been sold. Start over to remove the plan.', 'Zemljište je prodano. Za uklanjanje plana počnite ispočetka.') : '';
     if (!progress) {
       text(planField('message'), plan.loading ? ui('Loading the plan…', 'Učitavanje plana…')
         : ui('The plan could not be loaded.', 'Plan nije učitan.'));
@@ -778,21 +741,22 @@
     }
   }
 
-  fundPanel.querySelector('#toggleGameVehicles').addEventListener('change', event => window.gameCalendar.setVehiclesWanted(event.target.checked));
+  fundPanel.querySelector('#toggleGameVehicles').addEventListener('change', event => window.simClock.setVehiclesWanted(event.target.checked));
   const speedButtons = [...fundPanel.querySelectorAll('[data-fund-speed]')];
-  function renderCalendar() {
-    const { gameCalendar: calendar } = window;
-    for (const button of speedButtons) button.setAttribute('aria-pressed', String(!calendar.paused() && Number(button.dataset.fundSpeed) === calendar.speed()));
-    text(fundPanel.querySelector('[data-fund-action="pause-calendar"]'), calendar.paused() ? ui('Resume', 'Nastavi') : ui('Pause', 'Pauziraj'));
+  function renderClock() {
+    const { simClock: clock } = window, years = clock.showsDate();
+    for (const button of speedButtons) button.setAttribute('aria-pressed', String(years ? Number(button.dataset.fundSpeed) === clock.speed() : button.classList.contains('is-watch')));
+    text(fundPanel.querySelector('[data-fund-action="play-pause"]'), clock.isPaused() ? ui('Play', 'Pokreni') : ui('Pause', 'Pauziraj'));
     const vehicles = fundPanel.querySelector('#toggleGameVehicles');
-    vehicles.disabled = !calendar.vehiclesFit() && !calendar.paused();
-    vehicles.checked = calendar.vehiclesShown();
-    fundPanel.querySelector('[data-fund-field="vehiclesHint"]').hidden = !vehicles.disabled;
+    vehicles.disabled = !clock.vehiclesFit() && !clock.isPaused();
+    vehicles.checked = clock.vehiclesShown();
+    text(fundPanel.querySelector('[data-fund-field="speedHint"]'), !years ? ui('The calendar stands still while you watch the trains.', 'Kalendar stoji dok gledate vlakove.')
+      : vehicles.disabled ? ui('Vehicles are hidden at this speed. Earnings do not depend on them.', 'Vozila su pri ovoj brzini skrivena. Prihodi ne ovise o njima.') : '');
   }
 
   function renderFundPanel() {
     renderPlans();
-    renderCalendar();
+    renderClock();
     const ctrl = window.cityFinance;
     if (!ctrl) return;
     const st = ctrl.getState();
@@ -802,15 +766,20 @@
     const annualOpCost = getNetworkAnnualOperatingCostEur();
     const publicLandChecked = Boolean(id('togglePublicLand')?.checked);
 
-    fundEls.infiniteToggle.checked = infinite;
-    fundEls.infiniteHint.hidden = !infinite;
-    for (const part of fundEls.bodies) {
-      part.classList.toggle('is-disabled', infinite);
-      part.setAttribute('aria-disabled', String(infinite));
+    for (const part of fundEls.budgetParts) part.hidden = infinite;
+    fundEls.invite.hidden = !infinite;
+    text(fundPanel.querySelector('[data-fund-field="invite"]'), ui(`You get ${fmt(gameParam('openingEur'))} and what the city gives every year. What you drew becomes a plan, and you build it section by section with fares, loans and land sales.`,
+      `Dobivate ${fmt(gameParam('openingEur'))} i godišnju uplatu iz gradskog proračuna. Nacrtano postaje plan koji gradite dionicu po dionicu, od karata, kredita i prodaje zemljišta.`));
+    if (!infinite) {
+      const km = tracks => I18N.formatDecimal(tracks.reduce((sum, track) => sum + track.lengthKm, 0), 1);
+      text(fundPanel.querySelector('[data-fund-field="builtLength"]'), `${km(project.tracks.filter(isBuilt))} / ${km(project.tracks)} km`);
+      text(fundPanel.querySelector('[data-fund-field="builtStations"]'), `${openStations().length} / ${project.stations.length}`);
+      fundPanel.querySelector('[data-fund-action="build-section"]').disabled = !hasPlannedParts();
     }
+    window.sectionPicker.refresh();
 
     text(fundEls.cash, fmt(st.cashEur));
-    text(fundEls.date, ui(`Year ${st.currentYear}, day ${st.dayOfYear}`, `${st.currentYear}. godina, ${st.dayOfYear}. dan`));
+    text(fundEls.date, gameDateLabel(st.simDaysElapsed));
     text(fundEls.fare, `+${fmt(st.simEarningsEur)}`);
     text(fundEls.opCost, st.operatingCostsEur >= 1 ? `−${fmt(st.operatingCostsEur)}` : fmt(0));
     const annualFare = getNetworkAnnualFareEur();
@@ -831,9 +800,6 @@
       text(fundPanel.querySelector(`[data-fund-field="${name}"]`), signed(eur));
     }
 
-    for (const btn of fundEls.bodyButtons) {
-      btn.disabled = infinite;
-    }
     if (!infinite) {
       for (const btn of fundEls.loanBtns) {
         const amt = Number(btn.dataset.fundLoan);
@@ -848,8 +814,8 @@
     text(fundPanel.querySelector('[data-fund-field="scope"]'), ui(`Applies to newly built lines and trains only; a train costs ${trainPrice('g1000')} (tram), ${trainPrice('g1435')} (railway) or ${trainPrice('monorail')} (monorail). The existing public transit operator’s budget is separate.`,
       `Odnosi se samo na novoizgrađene pruge i vozila; vozilo stoji ${trainPrice('g1000')} (tramvaj), ${trainPrice('g1435')} (željeznica) ili ${trainPrice('monorail')} (monorail). Proračun postojećeg javnog prijevoznika je odvojen.`));
     text(fundPanel.querySelector('[data-fund-field="ranked"]'), st.standard ? ''
-      : ui('Not ranked: settings were changed or time passed without a budget. Reset the budget and settings to compete.',
-        'Izvan ljestvice: postavke su mijenjane ili je vrijeme prolazilo bez proračuna. Za ljestvicu resetirajte proračun i postavke.'));
+      : ui('Not ranked: settings were changed or time passed without a budget. To compete, start over with standard settings.',
+        'Izvan ljestvice: postavke su mijenjane ili je vrijeme prolazilo bez proračuna. Za ljestvicu počnite ispočetka sa standardnim postavkama.'));
     fundPanel.querySelector('[data-fund-action="replay"]').disabled = st.simDaysElapsed < window.__cityFinance.DAYS_PER_MONTH;
     text(fundEls.borrowRoom, ui(`Owed: ${fmt(st.totalDebtEur)} · Borrowing room: ${fmt(st.remainingBorrowCapacityEur)}`, `Dug: ${fmt(st.totalDebtEur)} · Preostali kreditni prostor: ${fmt(st.remainingBorrowCapacityEur)}`));
     text(fundEls.publicLandBtn, publicLandChecked ? ui('Hide public land layer', 'Sakrij javno zemljište') : ui('Show public land layer', 'Prikaži javno zemljište'));
@@ -920,7 +886,7 @@
     }
     const speedBtn = event.target.closest('[data-fund-speed]');
     if (speedBtn) {
-      window.gameCalendar.setSpeed(Number(speedBtn.dataset.fundSpeed));
+      window.simClock.setSpeed(Number(speedBtn.dataset.fundSpeed));
       return;
     }
     const actionBtn = event.target.closest('[data-fund-action]');
@@ -930,8 +896,10 @@
       advanceGame(window.__cityFinance.DAYS_PER_YEAR);
       markProjectDirty();
       renderFundPanel();
-    } else if (action === 'pause-calendar') {
-      window.gameCalendar.setPaused(!window.gameCalendar.paused());
+    } else if (action === 'play-pause') {
+      window.simClock.setPaused(!window.simClock.isPaused());
+    } else if (action === 'build-section') {
+      window.sectionPicker.open();
     } else if (action === 'replay') {
       window.gameReplay.open();
     } else if (action === 'standard-params') {
@@ -953,8 +921,10 @@
       }
     } else if (action === 'open-objects') {
       openSidebarStructures();
-    } else if (action === 'reset-budget') {
-      void resetBuildBudget();
+    } else if (action === 'start-budget') {
+      void startBudget().then(syncPlayLayers);
+    } else if (action === 'stop-budget') {
+      void stopBudget().then(syncPlayLayers);
     }
   });
 
@@ -1029,77 +999,61 @@
   settingsPanel.append(actionsCard, prefsCard, aboutCard);
   window.__utpTheme?.syncControls();
 
-  let activeSidebarMode = 'design'; // 'design' | 'fund' | 'settings'
-  let publicLandWasOnBeforeFund = null;
+  let activeSidebarMode = 'draw'; // 'draw' | 'play' | 'settings'
+  let publicLandWasOn = null;
 
-  function syncFundTabAvailability() {
-    const simRunning = Boolean(timeInput?.checked);
-    fundBtn.disabled = !simRunning;
-    fundBtn.classList.toggle('is-locked', !simRunning);
-    fundBtn.title = simRunning
-      ? ui('Manage funding, loans, and land parcels', 'Upravljanje proračunom, kreditima i zemljištem')
-      : ui('Start Simulation to open Fund', 'Pokrenite simulaciju za pristup financijama');
-    if (!simRunning && activeSidebarMode === 'fund') {
-      setSidebarMode('design');
+  // With a budget the Play tab shows which land is public, because that is what the city can sell.
+  function syncPlayLayers() {
+    const wanted = window.isPlayingWithBudget();
+    const pubToggle = id('togglePublicLand');
+    const show = on => {
+      if (!pubToggle || pubToggle.disabled || pubToggle.checked === on) return;
+      pubToggle.checked = on;
+      pubToggle.dispatchEvent(new Event('change'));
+    };
+    if (wanted && publicLandWasOn === null) {
+      publicLandWasOn = Boolean(pubToggle?.checked);
+      show(true);
+    } else if (!wanted && publicLandWasOn !== null) {
+      if (!publicLandWasOn) show(false);
+      publicLandWasOn = null;
+      window.clearFundParcelSelection?.();
     }
+    if (activeSidebarMode === 'play') renderFundPanel();
   }
 
   function setSidebarMode(mode) {
-    let next = ['design', 'fund', 'settings'].includes(mode) ? mode : 'design';
-    if (next === 'fund' && !timeInput?.checked) next = 'design';
-    const prev = activeSidebarMode;
-    activeSidebarMode = next;
-    main.hidden = next !== 'design';
-    fundPanel.hidden = next !== 'fund';
-    settingsPanel.hidden = next !== 'settings';
-    designBtn.setAttribute('aria-pressed', String(next === 'design'));
-    fundBtn.setAttribute('aria-pressed', String(next === 'fund'));
-    settingsBtn.setAttribute('aria-pressed', String(next === 'settings'));
-    document.body.classList.toggle('fund-mode-active', next === 'fund');
-
-    const pubToggle = id('togglePublicLand');
-    const budgetActive = !window.cityFinance?.getState().infiniteMoney;
-    if (next === 'fund' && prev !== 'fund') {
-      if (pubToggle && budgetActive) {
-        publicLandWasOnBeforeFund = pubToggle.checked;
-        if (!pubToggle.checked && !pubToggle.disabled) {
-          pubToggle.checked = true;
-          pubToggle.dispatchEvent(new Event('change'));
-        }
-      }
-      renderFundPanel();
-    } else if (prev === 'fund' && next !== 'fund') {
-      if (pubToggle && publicLandWasOnBeforeFund === false && pubToggle.checked) {
-        pubToggle.checked = false;
-        pubToggle.dispatchEvent(new Event('change'));
-      }
-      publicLandWasOnBeforeFund = null;
-      window.clearFundParcelSelection?.();
-    }
+    activeSidebarMode = ['draw', 'play', 'settings'].includes(mode) ? mode : 'draw';
+    main.hidden = activeSidebarMode !== 'draw';
+    fundPanel.hidden = activeSidebarMode !== 'play';
+    settingsPanel.hidden = activeSidebarMode !== 'settings';
+    drawBtn.setAttribute('aria-pressed', String(activeSidebarMode === 'draw'));
+    playBtn.setAttribute('aria-pressed', String(activeSidebarMode === 'play'));
+    settingsBtn.setAttribute('aria-pressed', String(activeSidebarMode === 'settings'));
+    syncPlayLayers();
   }
 
-  window.isFundModeActive = () => activeSidebarMode === 'fund' && !window.cityFinance?.getState().infiniteMoney;
+  window.isPlayingWithBudget = () => activeSidebarMode === 'play' && isBudgetGame();
   window.setSidebarMode = setSidebarMode;
-  window.refreshFundPanel = () => {
-    syncFundTabAvailability();
-    if (activeSidebarMode === 'fund') renderFundPanel();
+  window.refreshPlayPanel = () => {
+    renderEarnings();
+    if (activeSidebarMode === 'play') renderFundPanel();
+    else window.sectionPicker.refresh();
   };
 
-  designBtn.addEventListener('click', () => setSidebarMode('design'));
-  fundBtn.addEventListener('click', () => {
-    if (fundBtn.disabled) return;
-    setSidebarMode('fund');
-  });
-  settingsBtn.addEventListener('click', () => setSidebarMode(activeSidebarMode === 'settings' ? 'design' : 'settings'));
+  drawBtn.addEventListener('click', () => setSidebarMode('draw'));
+  playBtn.addEventListener('click', () => setSidebarMode('play'));
+  settingsBtn.addEventListener('click', () => setSidebarMode(activeSidebarMode === 'settings' ? 'draw' : 'settings'));
 
   root.append(top,nav,main,fundPanel,settingsPanel,footer);
   q('.reference-toggle-group').remove();
   q('.compact-toggle-group').remove();
-  const simTram=id('toggleTramStops'), simRail=id('toggleRailStations');
   const on = key => id(key).checked;
   const join = items => items.filter(Boolean).join(' · ');
   function sync() {
     objects.hidden=!CAPABILITIES.terrain || !project.tracks.length;
+    sectionBtn.hidden=!project.tracks.length;
+    renderEarnings();
     const total = Number(tram.checked)+Number(ref.checked);
     const network=total===2 ? ui('Rail and tram','Vlak i tramvaj') : tram.checked ? ui('Tram tracks','Tramvaj') : ref.checked ? ui('Rail tracks','Željeznica') : '';
     const trackState=total===2?ui('Both networks','Obje mreže'):network;
@@ -1109,6 +1063,8 @@
       id('toggleParcelDevelopability')?.checked && ui('Developability','Razvojnost'),
       id('togglePublicLand')?.checked && ui('Public land','Javno zemljište'),
       trackState,
+      on('toggleTramStops') && ui('Legacy tram','Postojeći tramvaj'),
+      on('toggleRailStations') && ui('Legacy rail','Postojeća željeznica'),
       on('toggleTerrainMap') && ui('Terrain','Reljef'),
       on('toggleStationDistances') && ui('Spacing','Razmaci'),
       on('toggleDemandLabels') && ui('Demand labels','Brojke na karti')
@@ -1122,19 +1078,6 @@
       sizeLabels[stationIconSize],
       vehicleLabels[vehicleStyle],
     ]));
-    const multiplier=parseInt(id('simSpeedLabel').textContent,10);
-    const flow=on('toggleTimeFlow');
-    window.cityFinance?.setSimulationActive(flow);
-    syncFundTabAvailability();
-    simToggle.innerHTML = icon(flow ? svg.pause : svg.simulation);
-    simToggle.setAttribute('aria-pressed', String(flow));
-    const simToggleLabel = flow ? ui('Pause simulation', 'Pauziraj simulaciju') : ui('Start simulation', 'Pokreni simulaciju');
-    simToggle.setAttribute('aria-label', simToggleLabel);
-    simToggle.title = simToggleLabel;
-    const activeSim=join([simTram.checked && ui('Legacy tram','Postojeći tramvaj'),simRail.checked && ui('Legacy rail','Postojeća željeznica')]);
-    text(groups.simulation.sub,join([flow?ui('Running','U tijeku'):ui('Off','Isključeno'),multiplier+'×',activeSim]));
-    text(speed.querySelector('output'),multiplier+'×');
-    down.disabled=multiplier<=1;up.disabled=multiplier>=360;
     renderReach();
     for (const [name,box] of [['tracks','linesListContent'],['lines','routesListContent']]) {
       const tab=q('[data-tab='+name+']');
@@ -1171,7 +1114,7 @@
   window.__mapLayersHydrated = true;
   root.addEventListener('change',()=>queueMicrotask(sync));
   const observer = new MutationObserver(sync);
-  for(const node of [list, id('simSpeedLabel'), grid,label, id('toggleReferenceRailProjectsText'),id('toggleTramStopsText'),id('toggleRailStationsText'),id('toggleTerrainMapText'),heat,id('loading'),trackLegendEl].filter(Boolean)){
+  for(const node of [list, grid,label, id('toggleReferenceRailProjectsText'),id('toggleTramStopsText'),id('toggleRailStationsText'),id('toggleTerrainMapText'),heat,id('loading'),trackLegendEl].filter(Boolean)){
     observer.observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['class','disabled']});
   }
   new MutationObserver(()=>{

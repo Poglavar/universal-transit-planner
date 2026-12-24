@@ -12,21 +12,10 @@
     const day = () => shown;
     const text = (element, value) => { if (element.textContent !== value) element.textContent = value; };
 
-    // Everything drawn for an object: its own shape and the markings that belong to it.
-    const objectLayers = () => [
-        ...project.tracks.map(track => [track, [track.layer, track.hitLayer, track.decorGroup, track.stationEnvelopeGroup]]),
-        ...project.stations.map(station => [station, [station.markerLayer, station.catchmentLayer]]),
-        ...project.transferLinks.map(link => [link, [link.layer]]),
-    ];
-    function eachElement(layer, visit) {
-        if (!layer) return;
-        if (layer.eachLayer) layer.eachLayer(child => eachElement(child, visit));
-        else if (layer.getElement?.()) visit(layer.getElement());
-    }
     function drawNetwork() {
-        for (const [object, layers] of objectLayers()) {
+        for (const [object, layers] of networkLayers()) {
             const absent = shown !== null && buildLedger.dayOf(object) > shown;
-            for (const layer of layers) eachElement(layer, element => element.classList.toggle('is-not-built', absent));
+            for (const layer of layers) eachLayerElement(layer, element => element.classList.toggle('is-not-built', absent));
         }
     }
 
@@ -43,8 +32,7 @@
         const state = root.cityFinance.getState();
         shown = Math.min(state.simDaysElapsed, Math.max(0, next));
         range.value = String(shown);
-        const year = 1 + Math.floor(shown / 365), month = 1 + Math.min(11, Math.floor(root.__cityFinance.monthOf(shown) % 12));
-        const date = ui(`Year ${year}, month ${month}`, `${year}. godina, ${month}. mjesec`);
+        const date = gameDateLabel(shown);
         range.setAttribute('aria-valuetext', date);
         text(field('date'), date);
         const { cashEur, residents, jobs } = root.__gameSave.figuresAt(state, shown);
@@ -86,10 +74,11 @@
     function open() {
         if (shown !== null || !(budgetDay() > 0)) return;
         wasUnlocked = isEditingUnlocked();
+        root.sectionPicker.close();
         if (selectedObject) deselectObject();
         setEditUnlocked(false);
         closeSidebarOnMobile();
-        root.gameCalendar.hold(true);
+        root.simClock.hold(true);
         range.max = String(budgetDay());
         bar.hidden = false;
         document.body.classList.add('is-replaying');
@@ -109,9 +98,9 @@
         drawNetwork();
         drawUgtPlansAt(budgetDay());
         syncFinanceParcelOverlays();
-        root.gameCalendar.hold(false);
+        root.simClock.hold(false);
         setEditUnlocked(wasUnlocked);
-        root.refreshFundPanel?.();
+        root.refreshPlayPanel?.();
     }
 
     bar.setAttribute('aria-label', ui('Replay', 'Reprodukcija'));

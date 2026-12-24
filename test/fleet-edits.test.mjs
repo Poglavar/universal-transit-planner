@@ -42,7 +42,7 @@ test('a train that cannot be paid for or added changes nothing', () => {
 
 test('the depot popup and the line sheet buy their trains, and only the cab adds one directly', () => {
     assert.equal(count(/^ +buyTrain\(line(, depotOffset \|\| 0)?\);$/gm), 2);
-    assert.equal(count(/addTrainToLine\(/g), 4, 'the function, buyTrain and two cab paths');
+    assert.equal(count(/addTrainToLine\(/g), 5, 'the function, buyTrain, leaving the budget and two cab paths');
 });
 
 test('deleting a train settles the budget and marks the proposal as changed', () => {

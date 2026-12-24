@@ -11,7 +11,8 @@
     const MAX_PLANS = 20;
     const amount = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
     const list = value => (Array.isArray(value) ? value : []);
-    const built = item => ({ paidEur: amount(item?.paidEur), day: amount(item?.day) });
+    // null is something drawn that is not built yet.
+    const built = item => (item === null ? null : { paidEur: amount(item?.paidEur), day: amount(item?.day) });
 
     // The game of a saved project, or null. city-finance.js and land-values.js check their own parts when they load them.
     // Planner 1.9.0 saved a budget without days under `finance`.

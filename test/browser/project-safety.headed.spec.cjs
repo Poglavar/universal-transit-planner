@@ -105,50 +105,84 @@ test('tracks without a line save, keep their prices and stay unsaved until the s
   await expect(page.locator('.toast-action-btn')).toHaveText('Pogledaj ljestvicu');
 });
 
-// The planner's budget, limited to this much cash. It counts while the simulation runs.
+// A game with a city budget, with this much cash left. What is drawn in it is only planned until it is built.
 const limitBudget = (page, cashEur) => page.evaluate(cash => {
-  if (!document.getElementById('toggleTimeFlow').checked) document.getElementById('toggleTimeFlow').click();
   // The budget opens empty and earns this much on its first day.
-  cityFinance.loadSnapshot({ version: 3, infiniteMoney: false, openingEur: 0, entries: [{ type: 'fares', day: 0, eur: cash }] }, { keepSimulationActive: true });
+  cityFinance.loadSnapshot({ version: 3, infiniteMoney: false, openingEur: 0, entries: [{ type: 'fares', day: 0, eur: cash }] });
 }, cashEur);
+const buildAll = page => page.evaluate(() => buildSection(sectionOf([], project.tracks)));
 const money = page => page.evaluate(() => {
   const { cashEur, buildSpendEur } = cityFinance.getState();
   return { cashEur: Math.round(cashEur), buildSpendEur: Math.round(buildSpendEur), cost: Math.round(project.tracks.reduce((sum, track) => sum + track.cost, 0)) };
 });
 
-test('undoing a route returns its money, and a route too dear stays on the map as a draft', async ({ page }) => {
+test('in a game a drawn route is only a plan, and costs money when its section is built', async ({ page }) => {
   await openPlanner(page);
-  await limitBudget(page, 900e6);
-  await drawRoute(page);
-  await expect.poll(async () => (await money(page)).buildSpendEur).toBeGreaterThan(0);
-  const built = await money(page);
-  expect(built.buildSpendEur).toBe(built.cost);
-  // The calendar runs meanwhile, so the cash is only close to what the sum says.
-  expect(Math.abs(built.cashEur - (900e6 - built.cost))).toBeLessThan(5e6);
-  await page.evaluate(() => undoWork());
-  await expect.poll(async () => (await money(page)).buildSpendEur).toBe(0);
-  expect(Math.abs((await money(page)).cashEur - 900e6)).toBeLessThan(10e6);
-
   await limitBudget(page, 1000);
-  await startRoute(page);
-  await clickMap(page, 0.38, 0.54);
-  await clickMap(page, 0.56, 0.5);
-  const points = await page.evaluate(() => currentLinePoints.length);
-  expect(points).toBeGreaterThan(1);
-  await page.evaluate(() => finishCurrentTrack());
+  await drawRoute(page);
+  await expect.poll(() => page.evaluate(() => project.tracks.length && project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
+  const isPlanned = () => page.evaluate(() => project.tracks[0].layer.getElement().classList.contains('is-planned'));
+  expect([(await money(page)).buildSpendEur, await isPlanned()]).toEqual([0, true]);
+  expect(await buildAll(page)).toBe(false);
   await expect(page.locator('.toast-error', { hasText: 'Nedovoljno sredstava' })).toBeVisible();
-  expect(await page.evaluate(() => [currentMode, currentLinePoints.length, project.tracks.length])).toEqual(['drawLine', points, 0]);
+
   await limitBudget(page, 900e6);
-  await page.evaluate(() => finishCurrentTrack());
-  await expect.poll(async () => (await plannerState(page)).tracks.length).toBe(1);
+  expect(await buildAll(page)).toBe(true);
+  const built = await money(page);
+  expect([built.buildSpendEur, await isPlanned()]).toEqual([built.cost, false]);
+  expect(built.cashEur).toBe(900e6 - built.cost);
+  // What is paid for is not undone.
+  await page.evaluate(() => undoWork());
+  expect(await money(page)).toEqual(built);
 });
 
-test('an edit the budget cannot pay for is undone, and a reset leaves what is built paid for', async ({ page }) => {
+test('a section is priced while drawing, and built station by station in a game', async ({ page }) => {
+  await openPlanner(page);
+  await drawRoute(page);
+  for (const at of [0.2, 0.4, 0.8]) await placeStation(page, 0, at);
+  await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
+  const clickStation = async index => {
+    const spot = await page.evaluate(at => {
+      const { x, y } = map.latLngToContainerPoint(project.stations[at].latlng), box = map.getContainer().getBoundingClientRect();
+      return { x: x + box.left, y: y + box.top };
+    }, index);
+    await page.mouse.click(spot.x, spot.y);
+  };
+  const card = page.locator('#sectionCard');
+  await page.evaluate(() => { setSidebarOpen(true); setSidebarMode('draw'); });
+  await page.locator('#openSectionPicker').click();
+  await page.evaluate(() => setSidebarOpen(false));
+  await clickStation(0);
+  await clickStation(1);
+  await expect(card.locator('[data-section="figures"]')).toContainText('Stanica: 2');
+  await expect(card.locator('[data-section="build"]')).toBeHidden();
+  expect(await page.evaluate(() => project.tracks.length)).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(card).toBeHidden();
+
+  await page.evaluate(() => startBudget());
+  await limitBudget(page, 900e6);
+  await page.evaluate(() => sectionPicker.open());
+  await clickStation(0);
+  await clickStation(1);
+  const before = await money(page);
+  const quote = await page.evaluate(() => sectionQuote(sectionOf(project.stations.slice(0, 2))).totalEur);
+  await card.locator('[data-section="build"]').click();
+  const after = await money(page);
+  // Cutting the route leaves its heights, and so its price, as they were.
+  expect(Math.abs(before.cashEur - after.cashEur - quote)).toBeLessThan(5000);
+  expect(await page.evaluate(() => [project.stations.map(station => isBuilt(station)), project.tracks.map(track => isBuilt(track))]))
+    .toEqual([[true, true, false], [false, true, false]]);
+  await page.waitForTimeout(1500);
+  expect(Math.abs((await money(page)).buildSpendEur - after.buildSpendEur)).toBeLessThan(5000);
+});
+
+test('an edit the budget cannot pay for is undone, and starting over makes everything a plan again', async ({ page }) => {
   await openPlanner(page);
   await limitBudget(page, 900e6);
   await drawRoute(page);
   await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
-  const built = await money(page);
+  expect(await buildAll(page)).toBe(true);
 
   await limitBudget(page, 1000);
   // Dragging the last node far away makes the route much longer; the drop is what counts.
@@ -168,16 +202,12 @@ test('an edit the budget cannot pay for is undone, and a reset leaves what is bu
   expect(lengths.after).toBeCloseTo(lengths.before, 6);
   await expect(page.locator('.toast-error', { hasText: 'Izmjena je poništena' })).toBeVisible();
 
-  // The route is charged in full again by a fresh budget object, then the reset forgives it.
-  await limitBudget(page, 900e6);
-  await page.evaluate(() => { buildLedger.setPaid(project.tracks[0], project.tracks[0].cost); updateProjectSummary(); setSidebarOpen(true); setSidebarMode('fund'); });
-  expect((await money(page)).buildSpendEur).toBeGreaterThan(built.buildSpendEur / 2);
-  await page.locator('[data-fund-action="reset-budget"]').click();
+  await page.evaluate(() => { setSidebarOpen(true); setSidebarMode('play'); });
+  await page.locator('.b-fund-footer-actions [data-fund-action="start-budget"]').click();
   await page.locator('#confirmModalOk').click();
-  await page.evaluate(() => updateProjectSummary());
-  const reset = await money(page);
-  expect(reset.buildSpendEur).toBe(0);
-  expect(Math.abs(reset.cashEur - 20e6)).toBeLessThan(3e6);
+  await expect.poll(async () => (await money(page)).buildSpendEur).toBe(0);
+  expect((await money(page)).cashEur).toBe(20e6);
+  expect(await page.evaluate(() => hasPlannedParts())).toBe(true);
 });
 
 test('passing time can be saved, but a hidden tab does not skip years', async ({ page }) => {
@@ -185,10 +215,12 @@ test('passing time can be saved, but a hidden tab does not skip years', async ({
   await limitBudget(page, 900e6);
   await drawRoute(page);
   const days = () => page.evaluate(() => cityFinance.getState().simDaysElapsed);
+  await page.evaluate(() => { simClock.playYears(); simClock.setPaused(false); });
   const before = await days();
   await page.evaluate(() => { lastAccumulationTimestamp -= 600000; });
   await page.waitForTimeout(1200);
   expect(await days() - before).toBeLessThan(20);
+  await page.evaluate(() => simClock.setPaused(true));
 
   await page.evaluate(() => { projectDirty = false; savedBudgetDay = cityFinance.getState().simDaysElapsed; saveBtn.disabled = true; });
   expect(await page.evaluate(() => hasUnsavedWork())).toBe(false);
@@ -200,9 +232,10 @@ test('passing time can be saved, but a hidden tab does not skip years', async ({
 test('the replay shows a route only from the day it was built, and lets nothing be edited', async ({ page }) => {
   await openPlanner(page);
   await limitBudget(page, 900e6);
-  await page.evaluate(() => { gameCalendar.setPaused(true); advanceGame(100); });
+  await page.evaluate(() => advanceGame(100));
   await drawRoute(page);
-  await page.evaluate(() => { advanceGame(100); setSidebarOpen(true); setSidebarMode('fund'); });
+  expect(await buildAll(page)).toBe(true);
+  await page.evaluate(() => { advanceGame(100); setSidebarOpen(true); setSidebarMode('play'); });
   await page.locator('[data-fund-action="replay"]').click();
   await expect(page.locator('#gameReplay')).toBeVisible();
   const at = day => page.evaluate(value => {
@@ -223,12 +256,13 @@ test('the replay shows a route only from the day it was built, and lets nothing 
 test('a fast calendar hides vehicles, and a changed setting takes the game off the ranking', async ({ page }) => {
   await openPlanner(page);
   await limitBudget(page, 900e6);
-  await page.evaluate(() => { setSidebarOpen(true); setSidebarMode('fund'); });
+  await page.evaluate(() => { setSidebarOpen(true); setSidebarMode('play'); });
   await expect(page.locator('body')).not.toHaveClass(/are-vehicles-hidden/);
-  await page.locator('[data-fund-speed="3"]').click();
+  await page.locator('[data-fund-action="play-pause"]').click();
+  await page.locator('[data-fund-speed]', { hasText: '20 s' }).click();
   await expect(page.locator('body')).toHaveClass(/are-vehicles-hidden/);
   await expect(page.locator('#toggleGameVehicles')).toBeDisabled();
-  await page.locator('[data-fund-speed="0"]').click();
+  await page.locator('[data-fund-speed="1"]').click();
   await expect(page.locator('body')).not.toHaveClass(/are-vehicles-hidden/);
   await expect(page.locator('[data-fund-field="ranked"]')).toBeEmpty();
   await page.locator('.b-fund-params > summary').click();
@@ -242,19 +276,22 @@ test('a saved project opens with everything it was saved with', async ({ page })
   await limitBudget(page, 900e6);
   await drawRoute(page);
   await placeStation(page, 0, 0.3);
-  await placeStation(page, 0, 0.7);
+  await placeStation(page, 0, 0.4);
+  await placeStation(page, 0, 0.8);
+  await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
+  // One section is built, the rest stays a plan.
+  expect(await page.evaluate(() => buildSection(sectionOf(project.stations.slice(0, 2))))).toBe(true);
   await page.evaluate(() => {
     project.stations[1].name = 'Ilica';
     project.stations[1].autoNamed = false;
     cityFinance.takeLoan(10e6);
     markProjectDirty();
-    document.getElementById('toggleTimeFlow').click(); // stop the calendar
   });
   await expect.poll(() => page.evaluate(() => project.tracks.every(track => trackHasFreshAslProfile(track)))).toBe(true);
   const read = () => page.evaluate(() => JSON.parse(JSON.stringify(buildCanonicalProjectData())));
   const saved = await read();
-  expect(saved.game.built.tracks[0].paidEur).toBeGreaterThan(0);
-  expect(saved.stations.map(station => station.autoNamed)).toEqual([true, false]);
+  expect(saved.game.built.tracks.map(built => built && built.paidEur > 0)).toEqual([null, true, null]);
+  expect(saved.stations.map(station => station.autoNamed)).toEqual([true, false, true]);
 
   await serveProject(page, { ...savedProject(88), project_data: saved, computed_data: null });
   await page.goto('/transit.html?project=88&lang=hr');
@@ -262,6 +299,7 @@ test('a saved project opens with everything it was saved with', async ({ page })
   await expect.poll(() => page.evaluate(() => String(savedProjectId))).toBe('88');
   await expect.poll(() => page.evaluate(() => projectDirty)).toBe(false);
   expect(await read()).toEqual(saved);
+  expect(await page.evaluate(() => project.tracks.map(track => track.layer.getElement().classList.contains('is-planned')))).toEqual([true, false, true]);
 });
 
 test('a walking area the server could not give shows a dash, and can be asked for again', async ({ page }) => {

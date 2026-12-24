@@ -6,6 +6,7 @@
 :root {
     --ugt-plan-building: #7c3aed;
     --ugt-plan-works: #d97706;
+    --planned-track: #1d4ed8;
     --ugt-plan-green: #16a34a;
     --ugt-plan-paved: #94a3b8;
     --ugt-plan-water: #0ea5e9;
@@ -61,6 +62,7 @@
 /* Dark theme variables (automatic OS preference OR explicit data-theme="dark") */
 :root[data-resolved-theme="dark"] {
     color-scheme: dark;
+    --planned-track: #60a5fa;
     --surface-page: #0b1220;
     --surface-panel: rgba(15, 23, 42, 0.96);
     --surface-card: #162033;
@@ -278,11 +280,6 @@
 }
 :root[data-resolved-theme="dark"] #controls .compact-toggle-track::after {
     background: #f8fafc;
-}
-:root[data-resolved-theme="dark"] #controls button.b-sim-toggle[aria-pressed="false"] {
-    background: var(--surface-control);
-    color: var(--text-muted);
-    border-color: var(--border-default);
 }
 :root[data-resolved-theme="dark"] #controls .b-commands button,
 :root[data-resolved-theme="dark"] #controls #shareProject,
@@ -785,7 +782,7 @@
     color: var(--text-secondary);
 }
 
-/* ── Top-level sidebar 3-tab navigation (Design | Fund | Settings) ──────── */
+/* ── Top-level sidebar 3-tab navigation (Draw | Play | Settings) ──────── */
 #controls .sidebar-action-row {
     gap: 6px;
     padding: 6px 10px 8px;
@@ -883,7 +880,7 @@
     text-align: center;
 }
 
-/* ── Sidebar Fund & Settings panels (shared light + dark via semantic tokens) */
+/* ── Sidebar Play & Settings panels (shared light + dark via semantic tokens) */
 #controls .b-fund-panel,
 #controls .b-settings-panel {
     display: flex;
@@ -915,12 +912,6 @@
     flex-direction: column;
     gap: 10px;
     transition: opacity 0.16s ease, filter 0.16s ease;
-}
-#controls .b-fund-body.is-disabled {
-    opacity: 0.42;
-    filter: grayscale(0.55);
-    pointer-events: none;
-    user-select: none;
 }
 #controls .b-fund-hero {
     display: flex;
@@ -1115,19 +1106,16 @@
 }
 #controls .b-fund-calendar {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 6px 8px;
-    font-size: 12.5px;
-    color: var(--b-gray);
-}
-#controls .b-fund-calendar > .b-fund-btn {
-    grid-column: 1 / -1;
+    gap: 6px;
 }
 #controls .b-fund-speeds {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(4, auto);
     gap: 4px;
+}
+#controls .b-fund-speeds .b-fund-btn {
+    padding-inline: 4px;
+    white-space: nowrap;
 }
 #controls .b-fund-btn[aria-pressed="true"] {
     background: var(--b-ice);
@@ -1222,7 +1210,7 @@
     gap: 6px;
 }
 
-/* Parcel Valuation sheet controls (Fund mode map click) */
+/* Parcel Valuation sheet controls (Play tab map click) */
 .sel-parcel-badge {
     display: inline-flex;
     align-items: center;
@@ -1591,7 +1579,17 @@
     fill-opacity: 0.85;
 }
 
+/* What is drawn but not built yet in a game with a budget. */
+.is-planned {
+    opacity: 0.6;
+}
+path.is-planned {
+    stroke: var(--planned-track);
+    stroke-dasharray: 9 8;
+    opacity: 0.85;
+}
 /* What was not there yet on the day the replay shows, and vehicles while the calendar runs too fast for them. */
+.is-plan-hidden .is-planned,
 .is-not-built,
 .are-vehicles-hidden .train-marker,
 .is-replaying .demand-label-icon,
@@ -1619,8 +1617,8 @@
     fill: var(--fund-parcel-acquired);
 }
 
-/* The replay's timeline, over the lower edge of the map. */
-.game-replay {
+/* A card over the lower edge of the map: the replay's timeline and the chosen section. */
+.map-card {
     position: fixed;
     left: 50%;
     bottom: calc(20px + env(safe-area-inset-bottom, 0px));
@@ -1639,10 +1637,10 @@
     font-size: 13px;
     font-variant-numeric: tabular-nums;
 }
-.game-replay[hidden] {
+.map-card[hidden] {
     display: none;
 }
-.game-replay-top,
+.map-card-top,
 .game-replay-time,
 .game-replay-figures {
     display: flex;
@@ -1656,11 +1654,12 @@
 .game-replay-figures strong {
     color: var(--b-ink);
 }
-.game-replay-top span {
+.map-card-top span,
+.section-card .map-card-top strong {
     flex: 1;
     white-space: nowrap;
 }
-.game-replay-close {
+.map-card-btn {
     width: auto;
     flex: none;
     margin: 0;
@@ -1703,4 +1702,80 @@
     min-height: 1.4em;
     margin: 0;
     color: var(--b-gray);
+}
+
+.map-card-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.map-card-btn.is-primary {
+    background: var(--b-blue);
+    border-color: var(--b-blue);
+    color: #fff;
+}
+.map-card-btn[hidden] {
+    display: none;
+}
+.map-card-note {
+    margin: 0;
+    color: var(--b-gray);
+}
+.map-card-note:empty {
+    display: none;
+}
+
+/* Messages stand above the open card instead of over its buttons. */
+body.is-choosing-section .toast-container {
+    top: calc(20px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+}
+
+/* The section chosen on the map, and what it costs. */
+.section-card {
+    width: min(400px, calc(100vw - 24px));
+}
+.section-figures {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+}
+.section-figures[hidden] {
+    display: none;
+}
+.section-figures div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+.section-figures dt {
+    color: var(--b-gray);
+}
+.section-figures dd {
+    margin: 0;
+    font-weight: 600;
+}
+.section-figures .is-total {
+    border-top: 1px solid var(--border-default);
+    padding-top: 4px;
+}
+.section-highlight-edge {
+    stroke: #fff;
+    stroke-width: 13px;
+}
+.section-highlight {
+    stroke: #f59e0b;
+    stroke-width: 8px;
+}
+.is-section-station {
+    outline: 4px solid #f59e0b;
+    border-radius: 50%;
+}
+
+/* Parts of the Play tab shown only with, or only without, a budget. */
+#controls .b-fund-body[hidden],
+#controls .b-fund-card[hidden] {
+    display: none;
+}
+#controls .b-fund-btn.is-watch {
+    grid-column: 1 / -1;
 }

@@ -65,7 +65,7 @@ current project file, including unsaved edits, to the new tab over a one-use
 message port. UGT imports the tracks as local designs. The two tabs then
 work independently.
 
-**The budget game** in the Fund tab runs the project through years: fares and
+**The budget game** in the Play tab runs the project through years: fares and
 running costs, land sales, loans, expropriations, and published UGT plans that
 rise around the stations. UGT's `GET /plans/<cid>/effects` gives a plan's
 buildings, residents, jobs and cleared buildings by month, and no prices; the

@@ -1,6 +1,6 @@
 # The budget game
 
-The Fund tab plays a transit project through time: the lines earn and cost money, the city sells land,
+The Play tab plays a transit project through time: the lines earn and cost money, the city sells land,
 borrows and expropriates, and published UGT plans rise around the stations. This page says what each
 number is and where it comes from. The model is meant to compare projects, not to forecast a budget.
 
@@ -13,29 +13,49 @@ number is and where it comes from. The model is meant to compare projects, not t
 | `web/ugt-plan.js` | a UGT plan by month: what is built, what is cleared, what falls due |
 | `web/land-values.js` | what a plan's land is worth, from the land price service and the settings |
 | `web/game-save.js` | reading the game in a saved project, and its figures at any day |
-| `web/game-calendar.js` | the calendar's speed and whether vehicles are shown |
+| `web/sim-clock.js` | the one clock: play and pause, the speeds, and whether vehicles are shown |
+| `web/section-plan.js` | what a section of the network covers, where a track may be cut, what a stretch costs |
+| `web/planned-network.js`, `web/section-picker.js` | what is built and what is only planned, and choosing a section on the map |
 | `web/budget-game.js`, `web/game-replay.js` | the page: the project fed in, the answers on the map, the timeline |
 
 UGT gives only shapes, floor areas, people, jobs and months. All money is this planner's own estimate,
 and UGT has its own; the two share no prices.
 
+## Drawing and playing
+
+There is one mode. The Draw and Play tabs show different things about the same project, and drawing works
+in both. Without a budget money has no limit and everything drawn counts as built.
+
+"Play with a city budget" starts a new game on day 0. Everything drawn becomes a plan, dashed on the map: it
+costs nothing, brings nothing and carries no trains. Things drawn later start as a plan too. The player clicks
+the stations of a section, or a whole track, and builds it. The first section of a line comes with its first
+train. A line runs on the stretch with the most built stations.
+
+A section is cut from the track 5 m beyond the platforms at its ends, clear of curves and slopes between
+levels. A free end of up to 300 m is built with the last station. Cutting keeps the heights drawn and the
+ground samples, so the parts together cost what the whole did.
+
+The Draw tab prices a section the same way, with stations and without trains.
+
 ## Time
 
 A year has 365 days and twelve equal months. Fares, the city's transfer, running costs, loan
-instalments and what plans owe move once a month, so a game comes out the same at any speed. The
-calendar has its own speed, a year in 3 minutes to 5 seconds, while trains keep to the simulation
-clock. Below a minute per year vehicles are hidden and their passengers are not simulated. Fares do not
-depend on them: they come from the demand model and what each line's trains can carry.
+instalments and what plans owe move once a month, so a game comes out the same at any speed. One clock
+has two kinds of speed: at 1 to 360 times trains run through the day and the calendar stands still; at a
+year in 3 minutes to 5 seconds the calendar moves. Below a minute per year vehicles are hidden and their
+passengers are not simulated. Fares do not depend on them: they come from the demand model and what each
+line's trains can carry.
 
-The game starts when infinite money is first turned off. Time tried out before that is dropped.
+Starting a budget drops the time tried out before it. Going back to money without limit is possible, but
+that game is not ranked.
 
 ## The saved game
 
 `project_data.game` holds the opening balance, `entries` (one per sale, purchase and loan; building,
 charges and works once a month), `months` (fares, transfer, running costs, loan payments, residents,
-jobs, riders a day), the changed settings, the loans, the day and payment of everything on the map, and
-the UGT plans with the land prices they were played at. The balance is the sum of the first three, which
-the replay and the leaderboard both use. Planner 1.9.0 saved totals under `finance`; those open with
+jobs, riders a day), the changed settings, the loans, the day and payment of everything on the map
+(`null` for what is only planned), and the UGT plans with the land prices they were played at. The balance
+is the sum of the first three, which the replay and the leaderboard both use. Planner 1.9.0 saved totals under `finance`; those open with
 the same balance, sales and loans, and are not ranked when saved again, since their months are unknown.
 
 The "With a budget" leaderboard takes games played at the standard settings, with a budget all along,

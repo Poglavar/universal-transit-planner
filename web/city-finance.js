@@ -5,7 +5,7 @@
 //   - Money that flows by itself moves once a month, on the month's last day, however fast the calendar runs.
 //   - Amounts are whole euros. The balance may go below zero: running costs, loan payments and a plan's streets are
 //     still owed. Nothing new can be built until it is positive again.
-//   - With infinite money the calendar runs but no money moves.
+//   - With infinite money the calendar runs but no money moves. A game is started with start(), always from the first day.
 // Prices and rules come from game-params.js.
 (function initCityFinance(root, factory) {
     const api = factory(typeof require === 'function' ? require('./game-params.js') : root.__gameParams);
@@ -133,8 +133,8 @@
         return entry;
     }
 
-    function emptyState({ simulationActive = false, infiniteMoney = true, params = {} } = {}) {
-        return { version: 3, simulationActive: Boolean(simulationActive), infiniteMoney: infiniteMoney !== false, day: 0,
+    function emptyState({ infiniteMoney = true, params = {} } = {}) {
+        return { version: 3, infiniteMoney: infiniteMoney !== false, day: 0,
             openingEur: PARAMS.valueOf(params, 'openingEur'), params, entries: [], months: [], loans: [] };
     }
 
@@ -151,16 +151,16 @@
         const sumOf = items => items.reduce((total, item) => total + whole(item.eur), 0);
         const known = opening + sumOf(sold) + sumOf(taken) + sumOf(Object.values(sums).map(eur => ({ eur })));
         sums.loan = positive(raw.borrowedEur, loans.length || raw.debtServicePaidEur > 0 ? positive(finite(raw.cashEur, known) - known) : 0);
-        return { infiniteMoney: raw.infiniteMoney, simulationActive: raw.simulationActive, day, openingEur: opening,
+        return { infiniteMoney: raw.infiniteMoney, day, openingEur: opening,
             entries: [...sold, ...taken, ...Object.entries(sums).filter(([, eur]) => whole(eur)).map(([type, eur]) => ({ type, day, eur }))].sort((a, b) => a.day - b.day),
             months: Array.from({ length: Math.min(MAX_MONTHS, monthOf(day)) }, () => Array(MONTH_FIELDS).fill(0)),
             loans: loans.map(loan => ({ remainingEur: loan.remainingEur, rate: loan.interestRate, monthlyEur: positive(loan.annualPaymentEur) / 12 })) };
     }
 
-    function readState(saved, fallbackActive = false) {
-        if (!saved || typeof saved !== 'object') return emptyState({ simulationActive: fallbackActive });
+    function readState(saved) {
+        if (!saved || typeof saved !== 'object') return emptyState();
         const raw = saved.version === 3 ? saved : fromTotals(saved);
-        const state = emptyState({ simulationActive: raw.simulationActive ?? fallbackActive, infiniteMoney: raw.infiniteMoney, params: PARAMS.changed(raw.params) });
+        const state = emptyState({ infiniteMoney: raw.infiniteMoney, params: PARAMS.changed(raw.params) });
         state.openingEur = PARAMS.clamp('openingEur', finite(raw.openingEur, state.openingEur));
         state.months = (Array.isArray(raw.months) ? raw.months : []).slice(0, MAX_MONTHS)
             .map(month => Array.from({ length: MONTH_FIELDS }, (_, index) => positive(whole(Array.isArray(month) ? month[index] : 0))));
@@ -178,19 +178,24 @@
     // keeps the part of its price that was free (built with infinite money, or
     // already there when the project was opened), so whatever changes its price
     // later (a tunnel, an undo, a removal) moves only money the budget really paid.
-    // `day` is when it was first there. `today` gives the budget's day and `priceOf` an object's price in the game.
-    function createBuildLedger({ today = () => 0, priceOf: price = object => object.cost } = {}) {
+    // `day` is when it was first there: Infinity while it is only planned, and then it costs nothing yet. `today` gives
+    // the budget's day, `priceOf` an object's price in the game, and `bornPlanned` whether a new object is only a plan.
+    function createBuildLedger({ today = () => 0, priceOf: price = object => object.cost, bornPlanned = () => false } = {}) {
         const entries = new WeakMap();
         const priceOf = object => Math.max(0, Math.round(Number(price(object)) || 0));
         const entryOf = object => {
-            if (!entries.has(object)) entries.set(object, { freeEur: 0, paidEur: 0, day: today() });
+            if (!entries.has(object)) entries.set(object, { freeEur: 0, paidEur: 0, day: bornPlanned(object) ? Infinity : today() });
             return entries.get(object);
         };
+
+        const isBuilt = object => entryOf(object).day < Infinity;
+        const plan = object => { entries.set(object, { freeEur: 0, paidEur: 0, day: Infinity }); };
 
         // The total paid for these objects; objects no longer listed drop out of it.
         function settle(objects, { charge }) {
             let totalEur = 0;
             for (const object of objects) {
+                if (!isBuilt(object)) continue;
                 const entry = entryOf(object);
                 const price = priceOf(object);
                 if (charge) {
@@ -206,6 +211,7 @@
 
         // Another price for the same object changes nothing that was already paid.
         function setPaid(object, paidEur = entryOf(object).paidEur) {
+            if (!isBuilt(object)) return;
             const entry = entryOf(object);
             entry.paidEur = Math.max(0, Number(paidEur) || 0);
             entry.freeEur = priceOf(object) - entry.paidEur;
@@ -226,7 +232,7 @@
             entries.set(to, { ...entryOf(from) });
         }
 
-        return { settle, setPaid, split, carry, paidFor: object => entryOf(object).paidEur, dayOf: object => entryOf(object).day,
+        return { isBuilt, plan, settle, setPaid, split, carry, paidFor: object => entryOf(object).paidEur, dayOf: object => entryOf(object).day,
             setDay(object, day) { entryOf(object).day = positive(day); } };
     }
 
@@ -276,7 +282,7 @@
         }
 
         const param = key => PARAMS.valueOf(state.params, key);
-        const isBudgetConstrained = () => Boolean(state.simulationActive && !state.infiniteMoney);
+        const isBudgetConstrained = () => !state.infiniteMoney;
         const totalDebtEur = () => state.loans.reduce((sum, loan) => sum + loan.remainingEur, 0);
         const started = () => state.entries.length > 0 || state.months.length > 0;
 
@@ -309,7 +315,7 @@
             return {
                 ...totals, ...rest,
                 expropriations: expropriations.map(item => ({ ...item, status: isAcquired(item) ? 'completed' : 'pending' })),
-                version: state.version, openingEur: state.openingEur, simulationActive: state.simulationActive, infiniteMoney: state.infiniteMoney,
+                version: state.version, openingEur: state.openingEur, infiniteMoney: state.infiniteMoney,
                 simDaysElapsed: state.day, params: state.params, standard: isStandard(), started: started(),
                 entries: state.entries, months: state.months, loans: state.loans,
                 budgetConstrained: isBudgetConstrained(),
@@ -325,32 +331,27 @@
         const isStandard = () => !Object.keys(state.params).length && !state.entries.some(entry => entry.type === 'param')
             && state.months.every(month => month[1] > 0);
 
-        // Whether the simulation is running now is the page's business, not the saved game's.
-        const serialize = () => JSON.parse(JSON.stringify({ ...state, simulationActive: undefined, day: keptDay(state.day) }));
+        const serialize = () => JSON.parse(JSON.stringify({ ...state, day: keptDay(state.day) }));
 
         const hasSavedActivity = () => state.entries.some(entry => entry.eur) || state.infiniteMoney === false || Object.keys(state.params).length > 0;
 
-        function loadSnapshot(snapshot, { keepSimulationActive = false, emitChange = true } = {}) {
-            const active = keepSimulationActive ? state.simulationActive : false;
-            use(readState(snapshot, active));
-            if (keepSimulationActive) state.simulationActive = active;
-            if (emitChange) emit('load');
+        function loadSnapshot(snapshot) {
+            use(readState(snapshot));
+            emit('load');
             return getState();
         }
 
-        function setSimulationActive(enabled) {
-            if (state.simulationActive === Boolean(enabled)) return getState();
-            state.simulationActive = Boolean(enabled);
-            emit('mode');
+        // A new game: its first day, its opening budget and the settings as they are now.
+        function start() {
+            use(emptyState({ ...state, infiniteMoney: false }));
+            emit('start');
             return getState();
         }
 
-        function setInfiniteMoney(enabled) {
-            if (state.infiniteMoney === Boolean(enabled)) return getState();
-            state.infiniteMoney = Boolean(enabled);
-            // The game starts with its budget. Time spent trying things out before any money moved is not part of it.
-            if (!state.infiniteMoney && started() && state.entries.every(entry => !entry.eur)) use(emptyState(state));
-            emit('mode');
+        // Money is without limit again. What was sold and borrowed stays in the list.
+        function stop() {
+            state.infiniteMoney = true;
+            emit('stop');
             return getState();
         }
 
@@ -506,15 +507,8 @@
             return { ok: true, expropriation };
         }
 
-        // A new game with the same settings.
-        function reset() {
-            use(emptyState(state));
-            emit('reset');
-            return getState();
-        }
-
-        return { getState, serialize, hasSavedActivity, loadSnapshot, setSimulationActive, setInfiniteMoney, param, setParam, canAfford, setBuildSpend, advance,
-            takeLoan, repayLoan, isParcelSold, getParcelExpropriation, sellCityParcel, sellPlanPlots, startExpropriation, reset };
+        return { getState, serialize, hasSavedActivity, loadSnapshot, start, stop, param, setParam, canAfford, setBuildSpend, advance,
+            takeLoan, repayLoan, isParcelSold, getParcelExpropriation, sellCityParcel, sellPlanPlots, startExpropriation };
     }
 
     return Object.freeze({ DAYS_PER_YEAR, DAYS_PER_MONTH, EXPROPRIATION_DAYS, ENTRY_TOTALS, ANNUAL_OPERATING_COSTS, VEHICLE_PRICE_EUR,

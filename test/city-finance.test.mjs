@@ -11,21 +11,14 @@ vm.runInContext(await read('city-finance.js'), page);
 const finance = page.__cityFinance;
 const PARAMS = page.__gameParams;
 
-test('infiniteMoney defaults to ON (unconstrained) and budget constrains builds once Simulation is ON and infiniteMoney is OFF', () => {
+test('money is without limit until a budget is started', () => {
     const ctrl = finance.createController();
-    assert.equal(ctrl.getState().simulationActive, false);
     assert.equal(ctrl.getState().infiniteMoney, true);
     assert.equal(ctrl.getState().budgetConstrained, false);
+    assert.equal(ctrl.canAfford(500_000_000).ok, true);
+
+    ctrl.start();
     assert.equal(ctrl.getState().cashEur, 20_000_000);
-    assert.equal(ctrl.canAfford(500_000_000).ok, true);
-
-    // Simulation ON + Infinite money ON => still unconstrained
-    ctrl.setSimulationActive(true);
-    assert.equal(ctrl.getState().budgetConstrained, false);
-    assert.equal(ctrl.canAfford(500_000_000).ok, true);
-
-    // Turn Infinite money OFF => budget limit enforced
-    ctrl.setInfiniteMoney(false);
     assert.equal(ctrl.getState().budgetConstrained, true);
     assert.equal(ctrl.canAfford(15_000_000).ok, true);
     assert.equal(ctrl.canAfford(25_000_000).ok, false);
@@ -43,7 +36,7 @@ test('infiniteMoney defaults to ON (unconstrained) and budget constrains builds 
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // A running game with a real budget.
-const game = (saved = {}) => finance.createController({ version: 3, simulationActive: true, infiniteMoney: false, ...saved });
+const game = (saved = {}) => finance.createController({ version: 3, infiniteMoney: false, ...saved });
 const parcelOf = (id, more = {}) => ({ parcel_id: id, parcel_number: `${id}/1`, district: 'CENTAR', area_m2: 500, is_sellable: true, ...more });
 
 function site() {
@@ -82,23 +75,34 @@ test('a tunnel is paid for when it is made, so removing it earns nothing', () =>
 });
 
 test('what was built for free pays nothing out, only later paid work comes back', () => {
-    const { ctrl, built, cash, settle } = site();
+    const { ledger, built, cash, settle } = site();
     const track = { cost: 40e6 };
-    ctrl.setInfiniteMoney(true);
+    ledger.setPaid(track, 0);
     built.push(track); settle();
-    ctrl.setInfiniteMoney(false); settle();
     assert.equal(cash(), 200);
     track.cost = 60e6; settle();
     assert.equal(cash(), 180);
     built.pop(); settle();
     assert.equal(cash(), 200);
+});
 
-    const paused = { cost: 5e6 };
-    ctrl.setSimulationActive(false);
-    built.push(paused); settle();
-    ctrl.setSimulationActive(true); settle();
-    built.pop(); settle();
-    assert.equal(cash(), 200);
+test('a plan costs nothing until the day it is built', () => {
+    let today = 0, planning = true;
+    const ledger = finance.createBuildLedger({ today: () => today, bornPlanned: () => planning });
+    const settle = (...objects) => ledger.settle(objects, { charge: true });
+    const track = { cost: 30e6, lengthKm: 3 };
+    assert.equal(settle(track), 0);
+    ledger.setPaid(track); // unit prices changed while it was a plan
+    const [first, rest] = [{ cost: 10e6, lengthKm: 1 }, { cost: 20e6, lengthKm: 2 }];
+    ledger.split(track, [first, rest]);
+    today = 400; planning = false;
+    ledger.setDay(first, today);
+    assert.deepEqual([first, rest].map(ledger.isBuilt), [true, false]);
+    assert.equal(ledger.dayOf(first), 400);
+    assert.equal(settle(first, rest), 10e6);
+    ledger.plan(first); // a new game
+    assert.equal(settle(first, rest), 0);
+    assert.equal(settle({ cost: 1e6 }), 1e6);
 });
 
 test('a split route, new unit prices and a reopened project keep what was already paid', () => {
@@ -148,31 +152,32 @@ test('a game comes out the same however fast its calendar runs', () => {
     assert.ok(slow.entries.every(entry => Number.isInteger(entry.eur)) && slow.months.flat().every(Number.isInteger));
 });
 
-test('no money moves with infinite money, and what fell due then stays free', () => {
+test('no money moves with infinite money, and such a game is not ranked', () => {
     const ctrl = game();
     ctrl.takeLoan(1e6);
-    const { cashEur } = ctrl.setInfiniteMoney(true);
+    const { cashEur } = ctrl.stop();
     const owing = (...keys) => () => ({ annualFareEur: 7.3e6, annualOperatingCostEur: 90e6, residents: 500, bills: [{ type: 'works', plan: 'p', items: keys.map(key => ({ key, eur: 8e6 })) }] });
     ctrl.advance(366, owing('road'));
     assert.equal(ctrl.getState().cashEur, cashEur);
     assert.equal(ctrl.getState().currentYear, 2);
     assert.equal(ctrl.getState().months.at(-1)[4], 500);
-    ctrl.setInfiniteMoney(false);
-    ctrl.advance(31, owing('road', 'park'));
-    assert.equal(ctrl.getState().planWorksEur, 8e6);
     assert.equal(ctrl.getState().standard, false);
+    assert.equal(ctrl.getState().planWorksEur, 0);
 });
 
-test('a game starts with its budget, whatever was tried out before', () => {
-    const ctrl = finance.createController({ version: 3, simulationActive: true, infiniteMoney: true });
+test('a game starts on its first day with its opening budget, whatever came before', () => {
+    const ctrl = finance.createController();
+    ctrl.setParam('landPrice', 300);
     ctrl.advance(800, () => ({ bills: [{ type: 'works', plan: 'p', items: [{ key: 'road', eur: 8e6 }] }] }));
-    assert.equal(ctrl.hasSavedActivity(), false);
-    const { simDaysElapsed, cashEur, entries, standard } = ctrl.setInfiniteMoney(false);
-    assert.deepEqual([simDaysElapsed, cashEur, entries.length, standard], [0, 20e6, 0, true]);
+    const begins = () => {
+        const { simDaysElapsed, cashEur, entries, standard } = ctrl.start();
+        return [simDaysElapsed, cashEur, entries.length, standard];
+    };
+    assert.deepEqual(begins(), [0, 20e6, 0, false]);
+    ctrl.setParam('landPrice', 100);
     ctrl.advance(400);
-    ctrl.setInfiniteMoney(true);
     ctrl.takeLoan(1e6);
-    assert.ok(ctrl.setInfiniteMoney(false).simDaysElapsed >= 400);
+    assert.deepEqual(begins(), [0, 20e6, 0, true], 'and again');
 });
 
 test('a saved game is read field by field, whatever it contains', () => {
@@ -281,8 +286,7 @@ test('only a game at standard settings from its first day counts as standard', (
     ctrl.setParam('landPrice', 100);
     assert.equal(ctrl.getState().standard, false);
     assert.equal(finance.createController(plain(ctrl.serialize())).getState().standard, false);
-    ctrl.reset();
-    assert.equal(ctrl.getState().standard, true);
+    assert.equal(ctrl.start().standard, true);
 });
 
 test('nothing is recorded later than the day it happens', () => {

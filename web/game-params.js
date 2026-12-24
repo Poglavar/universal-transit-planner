@@ -1,4 +1,4 @@
-// Every price and rule of the budget game a player may change, in one list: the Fund tab makes its sliders from it and a
+// Every price and rule of the budget game a player may change, in one list: the Play tab makes its sliders from it and a
 // saved game keeps only what differs from it. A game played entirely at these defaults is a standard game, the only
 // kind the leaderboard ranks. Pure UMD module.
 (function initGameParams(root, factory) {

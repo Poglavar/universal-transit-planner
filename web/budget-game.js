@@ -6,22 +6,28 @@
 const gameParam = key => window.cityFinance?.param(key) ?? window.__gameParams.valueOf(null, key);
 const gameFactor = key => gameParam(key) / 100;
 const budgetDay = () => window.cityFinance?.getState().simDaysElapsed ?? 0;
+function gameDateLabel(day) {
+    const year = 1 + Math.floor(day / 365), month = 1 + Math.min(11, Math.floor(window.__cityFinance.monthOf(day) % 12));
+    return ui(`Year ${year}, month ${month}`, `${year}. godina, ${month}. mjesec`);
+}
 // The day the map shows: the replay's while it is open, else today.
 const shownDay = () => window.gameReplay?.day() ?? budgetDay();
 
 window.cityFinance = window.__cityFinance
-    ? window.__cityFinance.createController(null, { onChange: () => window.refreshFundPanel?.() })
+    ? window.__cityFinance.createController(null, { onChange: () => window.refreshPlayPanel?.() })
     : null;
 
 // ─── What the lines earn and cost ───────────────────────────────────────────
 function getNetworkAnnualOperatingCostEur() {
     if (!window.__cityFinance) return 0;
     return Math.round(gameFactor('runningCost') * window.__cityFinance.computeAnnualOperatingCostEur({
-        tracks: project.tracks, stations: project.stations, lines: project.lines,
+        tracks: project.tracks.filter(isBuilt), stations: openStations(), lines: project.lines,
     }));
 }
 
-const lineStops = line => (line.stationIds || []).map(id => _stationById.get(id)).filter(station => station && station.stationType !== 'depot');
+// Where a line's trains call: without its depots and without what is only planned.
+const lineStops = line => (line.stationIds || []).filter(id => line.run == null || line._stationSet?.has(id))
+    .map(id => _stationById.get(id)).filter(station => station && station.stationType !== 'depot');
 const isLineServed = line => (line.trains || []).length > 0 && lineStops(line).length > 1;
 
 // The riders the demand model sends out in a day, as far as each line's trains can carry them.
@@ -57,7 +63,7 @@ function networkMonth(day) {
     const ridersPerDay = getNetworkRidersPerDay();
     return {
         annualFareEur: ridersPerDay * 365 * gameParam('fareEur'), annualOperatingCostEur: getNetworkAnnualOperatingCostEur(), ridersPerDay,
-        residents: (lastCoverage?.uniquePopulation || 0) + sum('people'), jobs: (lastCoverage?.uniqueJobs || 0) + sum('jobs'),
+        residents: reachedToday().residents + sum('people'), jobs: reachedToday().jobs + sum('jobs'),
         bills: plans.flatMap(plan => window.UgtPlan.bills(plan.timeline, plan.cid, planMonth(plan, day))),
     };
 }
@@ -75,6 +81,9 @@ function advanceGame(days) {
         }
         setStatusMessage(ui(`${count} expropriation(s) completed — parcel acquired by city.`, `Dovršeno izvlaštenja: ${count} — čestica je sada gradska.`));
     }
+    // Time that has passed can be saved.
+    if (saveBtn.disabled && Date.now() >= saveDisabledUntil && saveModal.classList.contains('hidden')
+        && !modalConfirm.disabled && hasUnsavedWork()) saveBtn.disabled = false;
     return result;
 }
 
@@ -159,6 +168,8 @@ function lineFleet(line) {
 
 const buildLedger = window.__cityFinance?.createBuildLedger({
     today: budgetDay,
+    // In a game with a budget, drawing makes a plan. Trains are bought, and a transfer between built stations is built at once.
+    bornPlanned: object => isBudgetGame() && !object.isFleet && !(object.linkType && linkEnds(object).every(station => station && isBuilt(station))),
     priceOf: object => (object.isFleet ? object.cost : (object.cost || 0) * gameFactor('trackCost')),
 }) ?? null;
 
@@ -174,6 +185,8 @@ function syncTrainDays() {
     }
 }
 
+const openPlay = () => ({ label: ui('Open Play →', 'Otvori Igru →'), onClick: () => window.setSidebarMode?.('play') });
+
 // Brings the budget in line with what stands on the map. Runs with every project
 // summary, so building, undo, removal and a dearer alignment all count the same.
 let pendingBudgetCheck = null;
@@ -181,6 +194,7 @@ let paidRouteEdit = null; // the newest editing step the budget has accepted
 function settleBuildBudget() {
     if (!buildLedger || !window.cityFinance) return;
     syncTrainDays();
+    syncPlannedLook();
     const before = window.cityFinance.getState();
     const spentEur = window.cityFinance.setBuildSpend(
         buildLedger.settle(getBudgetObjects(), { charge: before.budgetConstrained }),
@@ -203,12 +217,11 @@ function checkBuildBudget() {
     const { cashEur } = window.cityFinance.getState();
     const unpaid = spentEur > 0 && cashEur < -1;
     const edit = routeEditUndoHistory.peek();
-    const openFund = { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') };
     if (unpaid && edit && edit !== paidRouteEdit && undoLastRouteEdit(edit, { quiet: true })) {
         setStatusMessage(ui(
             `Not enough budget: the change costs ${formatCost(spentEur)}, available ${formatCost(Math.max(0, cashBeforeEur))}. It was undone.`,
             `Nedovoljno sredstava: izmjena stoji ${formatCost(spentEur)}, raspoloživo ${formatCost(Math.max(0, cashBeforeEur))}. Izmjena je poništena.`,
-        ), true, openFund);
+        ), true, openPlay());
         return;
     }
     paidRouteEdit = edit;
@@ -216,7 +229,7 @@ function checkBuildBudget() {
         setStatusMessage(ui(
             'The budget is overdrawn. Nothing new can be built until it is positive again.',
             'Proračun je u minusu. Nova gradnja nije moguća dok ponovno ne bude u plusu.',
-        ), true, openFund);
+        ), true, openPlay());
     }
 }
 
@@ -226,20 +239,47 @@ function keepPaidBuildCosts(objects) {
     if (buildLedger) for (const object of objects) buildLedger.setPaid(object);
 }
 
-// Everything on the map counts as standing on the game's first day.
-function restartGameDays() {
-    for (const object of getBudgetObjects()) buildLedger.setDay(object, 0);
-    for (const line of project.lines) lineFleet(line).trainDays.fill(0);
+// Starts a game: its first day, its opening budget, and everything drawn is a plan to be built as money allows.
+async function startBudget() {
+    const { started, infiniteMoney } = window.cityFinance.getState();
+    const opening = formatCost(gameParam('openingEur'));
+    if (started && !infiniteMoney && !await askConfirm(ui(
+        `The balance returns to ${opening} in year 1, and everything drawn becomes a plan again. Loans, land sales, expropriations and all earnings are erased.`,
+        `Stanje se vraća na ${opening} u 1. godini, a sve nacrtano ponovno postaje plan. Brišu se krediti, prodaje zemljišta, izvlaštenja i sva zarada.`,
+    ), { title: ui('Start over?', 'Početi ispočetka?'), confirmLabel: ui('Start over', 'Počni ispočetka'), cancelLabel: ui('Cancel', 'Odustani') })) return false;
+    window.cityFinance.start();
+    for (const object of [...project.tracks, ...project.stations, ...project.transferLinks]) buildLedger.plan(object);
+    for (const line of project.lines) {
+        stopLineTrain(line);
+        lineFleet(line).trainDays = [];
+        buildLedger.setPaid(lineFleet(line), 0);
+    }
     for (const plan of ugtPlans) plan.startDay = 0;
-    savedBudgetDay = Math.min(savedBudgetDay, budgetDay());
+    savedBudgetDay = 0;
+    clearRouteEditUndoHistory();
+    window.simClock.playYears();
+    afterBuiltChange();
+    syncFinanceParcelOverlays();
+    markProjectDirty();
+    setStatusMessage(ui(`You have ${opening}. Choose a first section to build.`, `Imate ${opening}. Odaberite prvu dionicu za gradnju.`));
+    return true;
 }
 
-function setInfiniteMoney(enabled) {
-    const before = budgetDay();
-    window.cityFinance.setInfiniteMoney(enabled);
-    if (budgetDay() < before) restartGameDays();
-    syncUgtPlans();
-    markProjectDirty();
+// Back to money without limit: everything drawn stands, and the game is no longer ranked.
+async function stopBudget() {
+    if (!await askConfirm(ui(
+        'Everything drawn counts as built and money is no longer counted. This game leaves the ranking for good.',
+        'Sve nacrtano smatra se izgrađenim, a novac se više ne broji. Ova igra trajno izlazi s ljestvice.',
+    ), { title: ui('Play without a budget?', 'Igrati bez proračuna?'), confirmLabel: ui('Continue without it', 'Nastavi bez njega'), cancelLabel: ui('Cancel', 'Odustani') })) return false;
+    const idle = project.lines.filter(line => line.run === false);
+    window.cityFinance.stop();
+    for (const object of [...project.tracks, ...project.stations, ...project.transferLinks]) {
+        if (!isBuilt(object)) buildLedger.setDay(object, budgetDay());
+    }
+    afterBuiltChange();
+    for (const line of idle) if (!line.trains.length) addTrainToLine(line, line.stationStops[0]?.offsetMeters || 0);
+    updateProjectSummary();
+    return true;
 }
 
 function setGameParam(key, value) {
@@ -251,30 +291,11 @@ function setGameParam(key, value) {
     refreshSelectedObjectDetails();
 }
 
-// Starts the budget again. What stands on the map stays, already paid for, so the
-// new budget is neither charged for it nor refunded when it is removed.
-async function resetBuildBudget() {
-    if (!window.cityFinance) return;
-    const opening = formatCost(gameParam('openingEur'));
-    const confirmed = await askConfirm(ui(
-        `The balance returns to ${opening} in year 1. Loans, land sales, expropriations and all earnings are erased. Everything built stays on the map.`,
-        `Stanje se vraća na ${opening} u 1. godini. Brišu se krediti, prodaje zemljišta, izvlaštenja i sva zarada. Sve izgrađeno ostaje na karti.`,
-    ), {
-        title: ui('Reset the budget?', 'Resetirati proračun?'),
-        confirmLabel: ui('Reset', 'Resetiraj'),
-        cancelLabel: ui('Cancel', 'Odustani'),
-    });
-    if (!confirmed) return;
-    for (const object of getBudgetObjects()) buildLedger.setPaid(object, 0);
-    window.cityFinance.reset();
-    restartGameDays();
-    syncUgtPlans();
-    markProjectDirty();
-    syncFinanceParcelOverlays();
-    setStatusMessage(ui(`The build budget starts again at ${opening}.`, `Proračun ponovno počinje s ${opening}.`));
-}
-
 function buyTrain(line, offset) {
+    if (line.run === false) {
+        setStatusMessage(ui('Build a section of this line first.', 'Najprije izgradite dionicu ove linije.'), true);
+        return false;
+    }
     if (!canAffordTrain(line) || !addTrainToLine(line, offset)) return false;
     settleBuildBudget();
     // The author's own change of the fleet is a change of the proposal: Save must open.
@@ -291,28 +312,17 @@ function canAfford(costEur) {
     if (res.ok) return true;
     setStatusMessage(
         ui(
-            `Not enough budget (needs ${formatCost(res.requiredEur)}, available ${formatCost(res.availableEur)}). Sell city land or borrow in the Fund tab.`,
-            `Nedovoljno sredstava u proračunu (treba ${formatCost(res.requiredEur)}, raspoloživo ${formatCost(res.availableEur)}). Otvorite Financije.`,
+            `Not enough budget (needs ${formatCost(res.requiredEur)}, available ${formatCost(res.availableEur)}). Sell city land or borrow.`,
+            `Nedovoljno sredstava u proračunu (treba ${formatCost(res.requiredEur)}, raspoloživo ${formatCost(res.availableEur)}). Prodajte gradsko zemljište ili podignite kredit.`,
         ),
         true,
-        { label: ui('Open Fund →', 'Otvori Financije →'), onClick: () => window.setSidebarMode?.('fund') },
+        openPlay(),
     );
     return false;
 }
 const canAffordTrain = line => canAfford(trainPriceEur(line));
 // Tracks and stations, at the planner's own price for them.
 const canAffordBuild = costEur => canAfford(costEur * gameFactor('trackCost'));
-
-function estimateDraftTrackCost(gauge, latlngs, trackLevel) {
-    if (!Array.isArray(latlngs) || latlngs.length < 2) return 0;
-    const temp = {
-        gauge: normalizeGauge(gauge),
-        latlngs,
-        levels: latlngs.map(() => trackLevel),
-        trackCount: 2,
-    };
-    return Math.max(0, Number(computeTrackConstructionCost(temp)) || 0);
-}
 
 // Years of budget that passed since the project was opened or saved are unsaved
 // work, though nothing on the map changed. A few seconds of simulation are not.
@@ -375,7 +385,7 @@ async function openUgtPlan({ cid, startDay, land }) {
     // Known from the start, so a project saved before the answer arrives keeps its plan.
     const plan = { cid, startDay, land: window.LandValues.read(land), effects: null, buildingLayers: [], plotLayers: new Map(), layers: null };
     ugtPlans.push(plan);
-    window.refreshFundPanel?.();
+    window.refreshPlayPanel?.();
     try {
         const { effects, error } = await window.UgtPlan.load(ugtApiUrl(), cid);
         if (error) throw new Error(error);
@@ -386,7 +396,7 @@ async function openUgtPlan({ cid, startDay, land }) {
     } catch (error) {
         if (!ugtPlans.includes(plan)) return null;
         plan.error = error.message;
-        window.refreshFundPanel?.();
+        window.refreshPlayPanel?.();
         setStatusMessage(error.message === 'missing'
             ? ui('That UGT plan was not found. Publish it in UGT first.', 'Taj UGT plan nije pronađen. Prvo ga objavite u UGT-u.')
             : error.message === 'overlap'
@@ -439,7 +449,7 @@ function updatePlannedDemand(day) {
 // The plan's finished residents and jobs that the project's stations reach, each building once.
 function plannedReach(plan, day) {
     if (!plan.timeline) return { people: 0, jobs: 0 };
-    return window.UgtPlan.reachedByAny(plan.timeline, project.stations.map(station => station.catchmentPolygon).filter(Boolean), planMonth(plan, day), turf);
+    return window.UgtPlan.reachedByAny(plan.timeline, openStations().map(station => station.catchmentPolygon).filter(Boolean), planMonth(plan, day), turf);
 }
 
 const setPathClass = (layer, name, on) => layer.eachLayer(path => path.getElement()?.classList.toggle(name, on));
@@ -466,7 +476,7 @@ function syncUgtPlans() {
     for (const plan of ugtPlans) if (plan.effects) priceUgtPlan(plan);
     if (updatePlannedDemand(budgetDay()) && selectedObject?.type === 'station') refreshSelectedObjectDetails();
     drawUgtPlansAt(shownDay());
-    window.refreshFundPanel?.();
+    window.refreshPlayPanel?.();
 }
 
 function sellUgtPlots(plan, plots) {
@@ -550,7 +560,7 @@ window.ugtPlanView = {
 // ─── The game in a saved project (game-save.js) ─────────────────────────────
 function saveGame(stations) {
     if (!window.cityFinance || !(window.cityFinance.hasSavedActivity() || ugtPlans.length)) return null;
-    const built = object => ({ day: Math.floor(buildLedger.dayOf(object)), paidEur: Math.round(buildLedger.paidFor(object)) });
+    const built = object => (isBuilt(object) ? { day: Math.floor(buildLedger.dayOf(object)), paidEur: Math.round(buildLedger.paidFor(object)) } : null);
     syncTrainDays();
     return {
         ...window.cityFinance.serialize(),
@@ -569,8 +579,9 @@ function loadGame(game, tracks) {
     window.gameReplay?.close();
     const restore = (objects, saved) => objects.forEach((object, index) => {
         if (!object) return;
-        buildLedger.setPaid(object, saved?.[index]?.paidEur ?? 0);
+        if (saved?.[index] === null) return buildLedger.plan(object);
         buildLedger.setDay(object, saved?.[index]?.day ?? 0);
+        buildLedger.setPaid(object, saved?.[index]?.paidEur ?? 0);
     });
     restore(tracks, game?.built.tracks);
     restore(project.stations, game?.built.stations);
@@ -582,8 +593,9 @@ function loadGame(game, tracks) {
     // The saved cash already has the building taken off. Counting it from the objects keeps a budget
     // saved without their payments (planner 1.9.0 and before) from getting that money back.
     const buildSpendEur = buildLedger.settle(getBudgetObjects(), { charge: false });
-    window.cityFinance.loadSnapshot(game && { ...game, ...(game.version === 3 ? {} : { buildSpendEur }) }, { keepSimulationActive: true });
+    window.cityFinance.loadSnapshot(game && { ...game, ...(game.version === 3 ? {} : { buildSpendEur }) });
     savedBudgetDay = budgetDay();
+    if (hasPlannedParts()) afterBuiltChange();
     syncFinanceParcelOverlays();
     clearUgtPlans();
     for (const plan of game?.plans || []) void openUgtPlan(plan);

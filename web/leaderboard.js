@@ -1152,13 +1152,13 @@
         if (activeTab !== 'funded') return;
         previewQueue.reset();
         const rules = `<p class="board-rules">${ui(
-            'Projects paid for from the budget in the Fund tab, by the residents and jobs within a 10-minute walk. Those a UGT plan has built count too, if the project’s walking time is 10 minutes or less. Projects in debt come last, without a rank.',
-            'Projekti plaćeni iz proračuna u kartici Financije, prema stanovnicima i radnim mjestima do 10 minuta hoda. Broje se i oni koje je izgradio UGT plan, ako je vrijeme hodanja u projektu najviše 10 minuta. Projekti s dugom su na kraju, bez mjesta.',
+            'Projects built in a game with a city budget, by the residents and jobs within a 10-minute walk. Those a UGT plan has built count too, if the project’s walking time is 10 minutes or less. Projects in debt come last, without a rank.',
+            'Projekti izgrađeni u igri s gradskim proračunom, prema stanovnicima i radnim mjestima do 10 minuta hoda. Broje se i oni koje je izgradio UGT plan, ako je vrijeme hodanja u projektu najviše 10 minuta. Projekti s dugom su na kraju, bez mjesta.',
         )}</p>`;
         if (fundedProjects.length === 0) {
             contentDiv.innerHTML = `${rules}<div class="empty">${ui(
-                'No project has been paid for from a budget yet. Turn off Infinite money in the Fund tab before you build.',
-                'Još nema projekta plaćenog iz proračuna. Prije gradnje isključite Neograničen proračun u kartici Financije.',
+                'No project has been built with a budget yet. Start one in the Play tab of the planner.',
+                'Još nema projekta izgrađenog s proračunom. Počnite ga u kartici Igra u planeru.',
             )}</div>`;
             return;
         }

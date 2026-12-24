@@ -396,11 +396,9 @@ test.describe('contextual map-click editing', () => {
     await expect(page.locator('#group-doseg .b-reach-summary-spinner')).toBeVisible();
 
     // Other sections of the side panel remain enabled and interactive while Doseg recalculates.
-    const simToggle = page.locator('#toggleTimeFlow');
-    const beforeSim = await simToggle.isChecked();
-    await expect(simToggle).toBeEnabled();
-    await page.locator('label[for="toggleTimeFlow"]').click();
-    expect(await simToggle.isChecked()).toBe(!beforeSim);
+    await page.locator('#tabPlay').click();
+    await expect(page.locator('[data-fund-action="play-pause"]')).toBeEnabled();
+    await page.locator('#tabDraw').click();
 
     releaseCatchment();
     await expect(page.locator('#walkMinutes')).toBeEnabled();
@@ -507,7 +505,7 @@ test.describe('contextual map-click editing', () => {
     await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
     await expect.poll(async () => (await plannerState(page)).stations.length).toBe(3);
 
-    // Close any open route dialog, start Simulation so the floating .sim-panel clock is visible,
+    // Close any open route dialog, start time in the floating .sim-panel clock,
     // then verify clicking a station opens #selectionSheet and hides .sim-panel cleanly.
     await page.keyboard.press('Escape');
     await expect(sheet(page)).toBeHidden();
