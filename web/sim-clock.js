@@ -187,7 +187,7 @@
     function updatePanel() {
         const play = control('toggleSimPlayPause');
         if (!play) return;
-        control('simSpeedLabel').textContent = speedLabel();
+        control('simSpeedLabel').textContent = speedLabel().replace('/', '\n/'); // two short lines in a quarter of the row
         control('simSpeedDown').disabled = speedIndex === 0;
         control('simSpeedUp').disabled = speedIndex === SPEEDS.length - 1;
         play.querySelector('path').setAttribute('d', paused ? ICONS.play : ICONS.pause);
