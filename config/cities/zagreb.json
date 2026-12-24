@@ -193,6 +193,12 @@
       "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/"
     },
     {
+      "name": "Overture Maps Foundation",
+      "url": "https://docs.overturemaps.org/attribution/",
+      "license": "ODbL 1.0",
+      "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/"
+    },
+    {
       "name": "Državna geodetska uprava",
       "url": "https://dgu.gov.hr/"
     },

@@ -3268,7 +3268,7 @@ function loadReferenceRailCrossingFeatures() {
     return referenceRailCrossingFeaturesPromise;
 }
 
-// The roads and railways around a track and what they ask of its heights
+// The roads, railways and water around a track and what they ask of its heights
 // (clearance-requirements.js): the strip's crossing dots, the crossings the
 // grade solver must pass over or under, and the bridges/tunnels the track runs
 // along. Fetched before a solve and cached per geometry. Roads are asked for in
@@ -3280,18 +3280,45 @@ const CLEARANCE_EVIDENCE_PIECE_M = 2000;
 const CLEARANCE_EVIDENCE_MARGIN_DEG = 0.0005;   // ~50 m around each piece
 const CLEARANCE_EVIDENCE_TIMEOUT_MS = 12_000;
 
+function clearanceEvidenceBbox(points) {
+    let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
+    for (const [lat, lng] of points) {
+        minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
+        minLng = Math.min(minLng, lng); maxLng = Math.max(maxLng, lng);
+    }
+    const m = CLEARANCE_EVIDENCE_MARGIN_DEG;
+    return `${minLng - m},${minLat - m},${maxLng + m},${maxLat + m}`;
+}
+
+// The rivers and lakes around the track. A service without water data answers 404: that is no water, not a failure.
+const WATER_EVIDENCE_PIECE_M = 5000;
+async function fetchWaterAlongTrack(track) {
+    const pieces = window.__clearanceRequirements.roadQueryPieces(track.latlngs, trackVertexChainages(track), WATER_EVIDENCE_PIECE_M);
+    const byId = new Map();
+    let complete = true;
+    for (const points of pieces) {
+        try {
+            const resp = await fetch(`${API_BASE_URL}/water?bbox=${encodeURIComponent(clearanceEvidenceBbox(points))}`,
+                { signal: AbortSignal.timeout(CLEARANCE_EVIDENCE_TIMEOUT_MS) });
+            if (resp.status === 404) break;
+            if (!resp.ok) throw new Error(`water ${resp.status}`);
+            const { features, metadata } = await resp.json();
+            for (const feature of features) byId.set(feature.properties?.id ?? byId.size, feature);
+            if (metadata?.truncated) complete = false;
+        } catch (err) {
+            console.warn('[water] clearance evidence piece failed:', err?.message || err);
+            complete = false;
+        }
+    }
+    return { waters: [...byId.values()], complete };
+}
+
 async function fetchRoadsAlongTrack(track) {
     const pieces = window.__clearanceRequirements.roadQueryPieces(
         track.latlngs, trackVertexChainages(track), CLEARANCE_EVIDENCE_PIECE_M,
     );
     async function readPiece(points) {
-        let minLat = Infinity, minLng = Infinity, maxLat = -Infinity, maxLng = -Infinity;
-        for (const [lat, lng] of points) {
-            minLat = Math.min(minLat, lat); maxLat = Math.max(maxLat, lat);
-            minLng = Math.min(minLng, lng); maxLng = Math.max(maxLng, lng);
-        }
-        const m = CLEARANCE_EVIDENCE_MARGIN_DEG;
-        const bbox = `${minLng - m},${minLat - m},${maxLng + m},${maxLat + m}`;
+        const bbox = clearanceEvidenceBbox(points);
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), CLEARANCE_EVIDENCE_TIMEOUT_MS);
         try {
@@ -3349,8 +3376,9 @@ function ensureTrackClearanceEvidence(track) {
     if (trackClearanceEvidence(track)?.complete) return Promise.resolve(track._clearanceEvidence);
     if (track._clearanceEvidenceLoad?.geomHash === geomHash) return track._clearanceEvidenceLoad.promise;
     const promise = (async () => {
-        const [roadAnswer, railAnswer] = await Promise.all([
+        const [roadAnswer, waterAnswer, railAnswer] = await Promise.all([
             fetchRoadsAlongTrack(track),
+            fetchWaterAlongTrack(track),
             loadReferenceRailCrossingFeatures(),
         ]);
         if (currentTrackGeomHash(track) !== geomHash) return null;
@@ -3358,6 +3386,7 @@ function ensureTrackClearanceEvidence(track) {
             chainagesM: trackVertexChainages(track),
             roads: roadAnswer.roads,
             rails: railAnswer.features,
+            waters: waterAnswer.waters,
         });
         // The strip's dots: sized by class, one per physical rail crossing.
         const dots = found.crossings.map((crossing) => ({
@@ -3373,7 +3402,7 @@ function ensureTrackClearanceEvidence(track) {
         }));
         const evidence = {
             geomHash,
-            complete: roadAnswer.complete && railAnswer.complete,
+            complete: roadAnswer.complete && waterAnswer.complete && railAnswer.complete,
             crossings: window.__roadCrossing.clusterRailCrossings(dots),
             requirements: found.requirements,
             structureConstraints: found.structureConstraints,

@@ -44,6 +44,7 @@ async function mockPlannerApi(page) {
   }));
   // No named road nearby: stations get their generic serial name.
   await page.route('**/api/roads?*', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }));
+  await page.route('**/api/water?*', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }));
 }
 
 async function openPlanner(page) {

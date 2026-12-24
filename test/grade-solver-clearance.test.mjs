@@ -109,6 +109,18 @@ test('a main railway crossed on flat ground is passed with 8 m rail-to-rail', ()
     assert.equal(solved.violations.length, 0, JSON.stringify(solved.violations));
 });
 
+test('a river is bridged from bank to bank, clear of the water all the way', () => {
+    // Banks at 113 m, water at 109 m between 400 and 520 m.
+    const terrain = flat(1000).map(({ dM }) => ({ dM, elevAslM: dM > 400 && dM < 520 ? 109 : 113 }));
+    const dMs = [400, 420, 440, 460, 480, 500, 520];
+    const requirement = { id: 'water-1', kind: 'water', dMs, mode: 'over-or-under', label: 'prijelaz preko vode',
+        over: { minM: 5, targetM: 6 }, under: { maxM: -8, targetM: -9 } };
+    const solved = solver.solveGradeProfile(terrain, { maxGradePct: 6, clearanceRequirements: [requirement] });
+    for (const clearance of clearancesAt(solved.steps, terrain, dMs)) assert.ok(clearance >= 5 - 0.1, `clearance ${clearance}`);
+    assert.deepEqual([...new Set(regimesAt(solved.steps, dMs))], ['viaduct']);
+    assert.equal(solved.violations.length, 0, JSON.stringify(solved.violations));
+});
+
 test('a crossing inside a station that holds the ground is reported as unmet', () => {
     const terrain = flat(1000);
     const requirement = {

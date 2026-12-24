@@ -57,6 +57,15 @@ freshness hash.
 See [terrain-providers.md](terrain-providers.md) for the detailed metadata and
 vertical-reference requirements.
 
+## Rivers and lakes
+
+Track heights come from the ground, which over a river is the water itself. The planner asks
+`GET <planner API base>/water?bbox=west,south,east,north` for a GeoJSON `FeatureCollection` of water
+polygons, whole rather than cut at the box, each with a `properties.id`. A track then goes over or under
+every water at least 10 m wide, from bank to bank, and pays for that bridge or tunnel. A 404 means the
+deployment has no water data, and tracks cross water on the ground. Any other error leaves the track's
+crossings marked as not checked. Credit the source in the city manifest's `attributions`.
+
 ## Land prices
 
 What land costs is one question asked of one service, so a city can bring its own. The planner posts to
