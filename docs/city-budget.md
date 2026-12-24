@@ -116,7 +116,8 @@ the same balance, sales and loans, and are not ranked when saved again, since th
 The "With a budget" leaderboard takes games played at the standard settings, with a budget all along,
 that paid for at least 90 % of the tracks and stations at standard prices. The server
 adds the record up again and refuses one that does not match. It cannot check fares and running costs.
-Its standard values repeat those of `game-params.js`: change both together.
+Its standard values are those of `game-params.js`, of which the API ships a copy: after changing them, run
+`scripts/sync-transit-pricing.mjs` in the API and release it with the planner, or new games are not ranked.
 
 ## Land prices
 
