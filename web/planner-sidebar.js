@@ -640,11 +640,14 @@
   const planCards = new Map();
   let planChoicesShown = null;
   // Published plans in view or close by, nearest first; a search looks through all of them.
+  let planSizes = new Map();
   function renderPlanChoices() {
+    // The list changes order when the sizes arrive, but never under the pointer.
+    if (planSizes.size === 0 && !planChoices.matches(':hover, :focus-within')) planSizes = window.ugtPlanView.published().sizes;
     const { plans, failed } = window.ugtPlanView.published();
     const search = planSearch.value.trim();
-    const choices = plans ? window.UgtPlan.choices(plans, { search, centre: map.getCenter(), inView: at => map.getBounds().contains(at), taken: window.ugtPlanView.list().map(plan => plan.cid) }) : [];
-    const items = choices.map(({ cid, title, distanceM }) => `<li><span>${escapeHtml(title)}<small>${I18N.formatDecimal(distanceM / 1000, 1)} ${ui('km from the map centre', 'km od sredine karte')}</small></span><button type="button" class="b-fund-btn" data-plan-add="${cid}" aria-label="${escapeHtml(ui(`Add ${title}`, `Dodaj ${title}`))}">${ui('Add', 'Dodaj')}</button></li>`).join('');
+    const choices = plans ? window.UgtPlan.choices(plans, { search, centre: map.getCenter(), inView: at => map.getBounds().contains(at), taken: window.ugtPlanView.list().map(plan => plan.cid), sizes: planSizes }) : [];
+    const items = choices.map(({ cid, title, distanceM, size }) => `<li><span>${escapeHtml(title)}<small>${size ? `${ui(`${formatNumber(size.people)} residents, ${formatNumber(size.jobs)} jobs`, `${formatNumber(size.people)} stan., ${formatNumber(size.jobs)} r. mj.`)} · ` : ''}${I18N.formatDecimal(distanceM / 1000, 1)} ${ui('km from the map centre', 'km od sredine karte')}</small></span><button type="button" class="b-fund-btn" data-plan-add="${cid}" aria-label="${escapeHtml(ui(`Add ${title}`, `Dodaj ${title}`))}">${ui('Add', 'Dodaj')}</button></li>`).join('');
     if (items !== planChoicesShown) planChoices.innerHTML = planChoicesShown = items;
     planChoices.hidden = !choices.length;
     text(planCard.querySelector('[data-plan-choices-note]'), failed ? ui('The list of plans could not be loaded.', 'Popis planova nije učitan.')

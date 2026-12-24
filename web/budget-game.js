@@ -30,20 +30,23 @@ const lineStops = line => (line.stationIds || []).filter(id => line.run == null 
     .map(id => _stationById.get(id)).filter(station => station && station.stationType !== 'depot');
 const isLineServed = line => (line.trains || []).length > 0 && lineStops(line).length > 1;
 
-// The riders the demand model sends out in a day, as far as each line's trains can carry them.
+// The riders the lines draw in a day, as far as each line's trains can carry them.
 const SERVICE_HOURS_PER_DAY = 18;
 // Over a whole day, both ways, trains run far from full.
 const AVERAGE_TRAIN_LOAD = 0.25;
 function getNetworkRidersPerDay() {
     if (typeof PassengerDemand === 'undefined') return 0;
+    const served = project.lines.filter(isLineServed);
+    const joined = PassengerDemand.joinedStations(served.map(lineStops), project.transferLinks.filter(isBuilt).map(linkEnds));
+    const distanceM = (a, b) => map.distance(a.latlng, b.latlng);
     const counted = new Set();
     let ridersPerDay = 0;
-    for (const line of project.lines.filter(isLineServed)) {
+    for (const line of served) {
         const stops = lineStops(line), gauge = normalizeGauge(line.gauge);
         const oneWayHours = getLineLengthKm(line) / LINE_SPEED_KMH[gauge] + stops.length * getLineStopDwellSeconds(line) / 3600;
         if (!(oneWayHours > 0)) continue;
         const places = line.trains.length * TRAIN_CAPACITY[gauge] * AVERAGE_TRAIN_LOAD * SERVICE_HOURS_PER_DAY / oneWayHours;
-        const riders = stops.filter(station => !counted.has(station)).reduce((sum, station) => sum + PassengerDemand.dailyDepartures(station), 0);
+        const riders = stops.filter(station => !counted.has(station)).reduce((sum, station) => sum + PassengerDemand.dailyRiders(station, joined.get(station), distanceM), 0);
         stops.forEach(station => counted.add(station));
         ridersPerDay += Math.min(riders, places);
     }
@@ -526,12 +529,18 @@ function ugtPlanSummary(plan) {
         works: bill('works', 'costEur', paid?.worksEur), purchase: bill('purchase', 'purchaseEur', paid?.purchaseEur) };
 }
 
-// The plans published in UGT for this city, asked for once, when the panel first shows them.
+// The plans published in UGT for this city, asked for once, when the panel first shows them. Their sizes follow.
 let publishedUgtPlans = null;
 function publishedPlans() {
     if (!publishedUgtPlans) {
-        publishedUgtPlans = { plans: null, failed: false };
-        window.UgtPlan.published(ugtApiUrl(), CITY_CONFIG.id).then(plans => { publishedUgtPlans.plans = plans; }, error => {
+        publishedUgtPlans = { plans: null, sizes: new Map(), failed: false };
+        window.UgtPlan.published(ugtApiUrl(), CITY_CONFIG.id).then(plans => {
+            publishedUgtPlans.plans = plans;
+            void window.UgtPlan.sizes(ugtApiUrl(), plans).then(sizes => {
+                publishedUgtPlans.sizes = sizes;
+                window.refreshPlayPanel?.();
+            });
+        }, error => {
             console.warn('[ugt] published plans:', error.message);
             publishedUgtPlans.failed = true;
         }).finally(() => window.refreshPlayPanel?.());

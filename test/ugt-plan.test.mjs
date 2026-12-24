@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import * as turf from '@turf/turf';
 import '../web/ugt-plan.js';
 
-const { cidOf, load, published, choices, cityPlots, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
+const { cidOf, load, published, sizes, choices, cityPlots, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
 const CID = 'bafkreidtlz224gw5vcjptgk4txkb532fkfhwmj4nwweon2eiing26bn7hy';
 const square = (x, y, size) => turf.polygon([[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]).geometry;
 const effects = {
@@ -60,6 +60,25 @@ test('the plan\'s residents and jobs travel like today\'s', async () => {
     const today = dailyDepartures({ catchmentPopulation: 1000, catchmentJobs: 200 });
     assert.equal(dailyDepartures({ catchmentPopulation: 600, catchmentJobs: 150, plannedPopulation: 400, plannedJobs: 50 }), today);
     assert.equal(dailyDepartures({ catchmentPopulation: 5, catchmentJobs: 0, plannedPopulation: -9 }), 0);
+});
+
+test('people ride only as far as the lines take them', async () => {
+    const source = await readFile(new URL('../web/passenger-demand.js', import.meta.url), 'utf8');
+    const { dailyDepartures, dailyRiders, joinedStations } = vm.runInNewContext(`${source};PassengerDemand`);
+    const line = metres => metres.map(at => ({ at, catchmentPopulation: 9000, catchmentJobs: 3000 }));
+    const share = (stations, links = []) => {
+        const joined = joinedStations(Array.isArray(stations[0]) ? stations : [stations], links), all = [...joined.keys()];
+        const total = give => all.reduce((sum, station) => sum + give(station), 0);
+        return total(station => dailyRiders(station, joined.get(station), (a, b) => Math.abs(a.at - b.at))) / total(dailyDepartures);
+    };
+    const long = line([0, 700, 1400, 2100, 2800, 3500, 4200, 4900, 5600, 6300]);
+    assert.ok(share(long) > 0.75 && share(long) < 0.95, `a whole line carries most: ${share(long)}`);
+    assert.ok(share(long.slice(0, 2)) < 0.2, `two stops within a walk carry few: ${share(long.slice(0, 2))}`);
+    assert.ok(share(long.slice(0, 5)) < share(long), 'every section makes the rest worth more');
+    const [north, south] = [long.slice(0, 5), long.slice(5)];
+    assert.ok(share([north, south], [[north[4], south[0]]]) > share([north, south]), 'a transfer joins two lines');
+    assert.equal(joinedStations([north], [[north[0], south[0]]]).has(south[0]), false, 'a link to a station without trains joins nothing');
+    assert.equal(share(line([0])), 0);
 });
 
 const plot = (key, geometry, land) => ({ key, geometry, areaM2: Math.round(turf.area(turf.feature(geometry))), land });
@@ -160,4 +179,17 @@ test('plans in view or close by are offered nearest first, and a search finds th
     assert.deepEqual(offered({ inView: () => true }), ['nearer', 'near', 'far']);
     assert.deepEqual(offered({ taken: ['nearer'] }), ['near']);
     assert.deepEqual(offered({ search: 'poljana cicka' }), ['far']);
+});
+
+test('the largest plans are offered first once their sizes are known', async () => {
+    const plans = [{ cid: 'a', title: 'House', at: [45.8, 16] }, { cid: 'b', title: 'Quarter', at: [45.81, 16] }, { cid: 'c', title: 'Lost', at: [45.8, 16.001] }];
+    const answers = { a: { people: 12, jobs: 3 }, b: { people: 2300, jobs: 669, clearedPeople: 50 } };
+    const known = await sizes('https://ugt.test/', plans, async url => {
+        const cid = url.split('/').at(-2);
+        return answers[cid] ? { ok: true, status: 200, json: async () => ({ planCid: cid, buildings: [], totals: answers[cid] }) } : { ok: false, status: 503 };
+    });
+    assert.deepEqual([...known], [['a', { people: 12, jobs: 3 }], ['b', { people: 2250, jobs: 669 }]]);
+    const offered = given => choices(plans, { centre: { lat: 45.8, lng: 16 }, inView: () => true, sizes: given }).map(plan => plan.cid);
+    assert.deepEqual(offered(known), ['b', 'a', 'c']);
+    assert.deepEqual(offered(undefined), ['a', 'c', 'b']);
 });

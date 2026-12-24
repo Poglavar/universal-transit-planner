@@ -52,6 +52,30 @@ const PassengerDemand = (() => {
             + jobsOf(station) * DAILY_PEAK_HOURS.job) * TRIP_RATE_PER_HOUR;
     }
 
+    // How many of those departures the lines can carry. A trip needs somewhere to go: the more residents and jobs a
+    // station is joined to, the more of its people ride, and half do once it reaches HALF_RIDE of them. A stop close by
+    // counts little, since most would walk there. docs/city-budget.md says how the two numbers were set.
+    const HALF_RIDE = 15_000;
+    const WALK_OR_RIDE_M = 1500;
+    const rideShare = metres => 1 - Math.exp(-((metres / WALK_OR_RIDE_M) ** 2));
+    function dailyRiders(station, joined, distanceM) {
+        const reached = joined.reduce((sum, other) => (other === station ? sum
+            : sum + (residentsOf(other) + jobsOf(other)) * rideShare(distanceM(station, other))), 0);
+        return dailyDepartures(station) * reached / (reached + HALF_RIDE);
+    }
+
+    // The stations joined into one network by lines and transfers: Map(station → all of them, itself included).
+    function joinedStations(lines, links) {
+        const groups = new Map();
+        const join = members => {
+            const group = new Set(members.flatMap(station => [...(groups.get(station) || [station])]));
+            for (const station of group) groups.set(station, group);
+        };
+        lines.filter(stops => stops.length).forEach(join);
+        links.filter(ends => ends.every(station => groups.has(station))).forEach(join);
+        return new Map([...groups].map(([station, group]) => [station, [...group]]));
+    }
+
     // Walking penalty for transferring between lines at a transfer station (minutes).
     const TRANSFER_WALK_MINUTES = 3;
 
@@ -320,5 +344,5 @@ const PassengerDemand = (() => {
         return result;
     }
 
-    return { compute, dailyDepartures, buildStationGraph, computeAllPairsShortestPaths, invalidateTopologyCache, invalidateGravityCache, TRANSFER_WALK_MINUTES };
+    return { compute, dailyDepartures, dailyRiders, joinedStations, buildStationGraph, computeAllPairsShortestPaths, invalidateTopologyCache, invalidateGravityCache, TRANSFER_WALK_MINUTES };
 })();

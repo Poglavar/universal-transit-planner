@@ -159,17 +159,32 @@
         return [...byTitle.values()];
     }
 
-    // Those to offer, nearest to the middle of the map first: the ones in view or close to it, or with a search every
-    // one whose name has all its words.
-    const NEARBY_M = 5000;
-    const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
-    function choices(plans, { search = '', centre, inView, taken = [] }) {
-        const words = plain(search).split(/\s+/).filter(Boolean);
-        const metres = ([lat, lng]) => Math.hypot(lat - centre.lat, (lng - centre.lng) * Math.cos(centre.lat * Math.PI / 180)) * 111320;
-        return plans.filter(({ cid }) => !taken.includes(cid)).map(plan => ({ ...plan, distanceM: metres(plan.at) }))
-            .filter(plan => (words.length ? words.every(word => plain(plan.title).includes(word)) : plan.distanceM <= NEARBY_M || inView(plan.at)))
-            .sort((a, b) => a.distanceM - b.distanceM);
+    // What each plan adds: Map(cid → { people, jobs }), without those that could not be read. A few at a time.
+    const SIZE_READERS = 4;
+    async function sizes(apiUrl, plans, fetchImpl) {
+        const known = new Map(), waiting = plans.map(({ cid }) => cid);
+        await Promise.all(Array.from({ length: SIZE_READERS }, async () => {
+            while (waiting.length) {
+                const cid = waiting.shift();
+                const { effects } = await load(apiUrl, cid, fetchImpl).catch(() => ({}));
+                if (effects) known.set(cid, { people: effects.totals.people - (effects.totals.clearedPeople || 0), jobs: effects.totals.jobs - (effects.totals.clearedJobs || 0) });
+            }
+        }));
+        return known;
     }
 
-    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, published, choices, cityPlots, overlapM2, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny });
+    // Those to offer: the ones in view or close to it, or with a search every one whose name has all its words. The
+    // largest come first, and without sizes the nearest to the middle of the map.
+    const NEARBY_M = 10_000;
+    const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+    function choices(plans, { search = '', centre, inView, taken = [], sizes: known = new Map() }) {
+        const words = plain(search).split(/\s+/).filter(Boolean);
+        const added = ({ size }) => (size ? size.people + size.jobs : 0);
+        const metres = ([lat, lng]) => Math.hypot(lat - centre.lat, (lng - centre.lng) * Math.cos(centre.lat * Math.PI / 180)) * 111320;
+        return plans.filter(({ cid }) => !taken.includes(cid)).map(plan => ({ ...plan, distanceM: metres(plan.at), size: known.get(plan.cid) || null }))
+            .filter(plan => (words.length ? words.every(word => plain(plan.title).includes(word)) : plan.distanceM <= NEARBY_M || inView(plan.at)))
+            .sort((a, b) => added(b) - added(a) || a.distanceM - b.distanceM);
+    }
+
+    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, published, sizes, choices, cityPlots, overlapM2, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny });
 })(globalThis);

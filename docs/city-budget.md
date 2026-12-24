@@ -49,6 +49,23 @@ line's trains can carry.
 Starting a budget drops the time tried out before it. Going back to money without limit is possible, but
 that game is not ranked.
 
+## Riders and fares
+
+A station's daily departures come from the residents and jobs in its walking area. How many of them ride
+depends on where the lines go from there: with R residents and jobs in the walking areas of the other
+stations joined to it by lines and transfers, the share is R / (R + 15,000). A stop nearby counts little,
+since most people would walk: 17 % of it at 650 m, 63 % at 1.5 km, 98 % at 3 km. Trains then carry what
+they have room for.
+
+So a first section of two stops earns little, and every section after it makes the earlier ones worth
+more. Both numbers are judgements, checked against one fact: Zagreb's trams carried
+[121.8 million passengers in 2024](https://www.zagreb.hr/userdocsimages/arhiva/statistika/2024/prijevoz%202024/Prijevoz%20I%20-%20XII.%202024_web.pdf)
+on about 66 km of street with tracks (OpenStreetMap), some 5,000 a day per km. A 6 km line across
+Zagreb comes out a little below that.
+
+People who can walk to several stations are counted at each, so stations set very close together earn
+too much. A new line is not joined to the existing trams.
+
 ## The saved game
 
 `project_data.game` holds the opening balance, `entries` (one per sale, purchase and loan; building,
@@ -124,5 +141,5 @@ A thing is settled once, at that month's price: moving a slider later neither bi
 ## Known limits
 
 Prices stay flat for the whole game, without inflation or renewal of trains and tracks. Any amount of
-land can be sold at once. Fares are not calibrated against ridership of existing lines. A city-owned
+land can be sold at once. A city-owned
 company counts as private where the land register lists it as a company.
