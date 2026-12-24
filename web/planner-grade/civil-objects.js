@@ -17,10 +17,12 @@
 // UMD: classic scripts get window.__civilObjects, node tests require() it.
 // Pure — no DOM, no fetch, no canvas.
 (function (root, factory) {
-    if (typeof module === 'object' && module.exports) module.exports = factory();
-    else root.__civilObjects = factory();
-}(typeof self !== 'undefined' ? self : this, function () {
+    if (typeof module === 'object' && module.exports) module.exports = factory(root);
+    else root.__civilObjects = factory(root);
+}(typeof self !== 'undefined' ? self : this, function (root) {
     'use strict';
+
+    const say = (en, hr) => (root.__transitI18n?.currentLanguage === 'en' ? en : hr);
 
     // Track within this of the terrain is sitting ON the ground, not in a cut
     // and not on fill. Same number as profile-strip.js EARTHWORKS_EPS_M (the
@@ -50,13 +52,13 @@
         'viaduct', 'fill', 'at-grade', 'cut', 'tunnel', 'station', 'transfer',
     ]);
     const OBJECT_LABELS = Object.freeze({
-        tunnel: 'Tunel',
-        cut: 'Usjek',
-        'at-grade': 'Ravni teren',
-        fill: 'Nasip',
-        viaduct: 'Vijadukt',
-        station: 'Stanica',
-        transfer: 'Presjedanje',
+        tunnel: say('Tunnel', 'Tunel'),
+        cut: say('Cutting', 'Usjek'),
+        'at-grade': say('At grade', 'Ravni teren'),
+        fill: say('Embankment', 'Nasip'),
+        viaduct: say('Viaduct', 'Vijadukt'),
+        station: say('Station', 'Stanica'),
+        transfer: say('Transfer', 'Presjedanje'),
     });
     const OBJECT_ICONS = Object.freeze({
         tunnel: '🚇',

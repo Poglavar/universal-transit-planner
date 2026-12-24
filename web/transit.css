@@ -3355,30 +3355,15 @@ body.objects-panel-open #toggleControls.floating {
 }
 #copyCivilObjectsLink[aria-disabled="true"] { color: #64748b; background: transparent; }
 
-/* :not(.collapsed) matters — without it this rule has the same specificity as
-   `#controls.collapsed { right: -120vw }` and, being later in the file, would
-   win and pin an intentionally-collapsed sidebar back on screen. (Measured:
-   opening the panel collapsed the sidebar and it stayed visible anyway.) */
-body.objects-panel-open #controls:not(.collapsed) {
-    right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 10px);
-}
 body.objects-panel-open .map-action-toolbar {
     right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 60px);
     max-width: calc(var(--visual-viewport-width, 100vw) - var(--objects-panel-width) - 76px);
-}
-/* Sidebar and panel open together: the toolbar clears both. */
-body.objects-panel-open.sidebar-open .map-action-toolbar {
-    right: calc(var(--visual-viewport-right) + var(--objects-panel-width) + 300px);
-    max-width: calc(var(--visual-viewport-width, 100vw) - var(--objects-panel-width) - 316px);
 }
 /* The elevation strip is a full-width bottom bar on desktop, so without this it
    runs underneath the panel (measured: ~450 px of it hidden at 1600 px wide).
    Narrowing it puts the two side by side, which is the point of a side panel. */
 body.objects-panel-open .elevation-dock {
     right: calc(var(--objects-panel-width) + 12px);
-}
-body.objects-panel-open.sidebar-open .elevation-dock {
-    right: calc(var(--objects-panel-width) + 302px);
 }
 
 @media (max-width: 768px) {

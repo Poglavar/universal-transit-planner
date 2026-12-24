@@ -916,9 +916,9 @@ function syncSidebarDom() {
 }
 
 function setSidebarOpen(open) {
-    // The phone menu fills the viewport. Leave the editor open beneath it.
-    if (open && mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
+    // The side panel and the structures list share the right side: one at a time.
     structuresHidSidebar = false;
+    if (open && isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
     sidebarOpen = open;
     // On mobile, opening the sidebar dismisses ordinary object details so the
     // two stacked panels do not fight for space. The exclusive edit mode keeps
@@ -2732,20 +2732,21 @@ function refreshTrackViews(track) {
 }
 
 // The route whose heights the dock shows: while editing, the route being
-// worked on; otherwise the selected route, until its strip is closed.
+// worked on; otherwise the selected route, until its strip is closed, or the
+// one the structures list was opened for.
 function elevationDockTargetTrack() {
     if (currentMode === 'edit') {
         const focused = typeof routeEditFocusTrack !== 'undefined' ? routeEditFocusTrack : null;
         return focused && project.tracks.includes(focused) ? focused : null;
     }
-    return selectedObject?.type === 'track' && selectedObject !== profileClosedFor ? selectedObject.ref : null;
+    if (selectedObject?.type === 'track') return selectedObject !== profileClosedFor ? selectedObject.ref : null;
+    return project.tracks.includes(structuresProfile?.track) ? structuresProfile.track : null;
 }
 
 // × on the strip. Selecting the route again, or working on it, brings it back.
 function closeElevationDock() {
-    if (structuresCameFrom) {
-        closeStructuresProfile();
-    } else if (currentMode === 'edit') {
+    structuresProfile = null;
+    if (currentMode === 'edit') {
         routeEditFocusTrack = null;
         refreshRouteEditMidpointHandles();
         refreshWorkBar();
@@ -3522,7 +3523,7 @@ function updateElevationDock() {
     dock.classList.toggle('is-editable', editable);
     const editHeightsBtn = dock.querySelector('.elevation-dock-edit');
     if (editHeightsBtn) {
-        editHeightsBtn.hidden = editable || !track || !isEditingUnlocked();
+        editHeightsBtn.hidden = editable || !track || !projectLifecyclePolicy().canEdit;
         editHeightsBtn.onclick = () => startHeightEditing(track);
     }
     const fresh = track && trackHasFreshAslProfile(track) && track.verticalProfile;
@@ -4024,34 +4025,37 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
     }
 }
 
-// What the structures list replaced when it opened a route's heights for
-// editing, so closing the list puts it back. Null when it opened nothing.
-let structuresCameFrom = null;
+// The route whose heights the structures list shows, and the route that was
+// selected before it opened. Null when the list brought no heights.
+let structuresProfile = null;
 let structuresHidSidebar = false;   // the list closed the open side panel
 
 function closeStructuresProfile() {
-    const before = structuresCameFrom;
-    structuresCameFrom = null;
-    if (!before || currentMode !== 'edit') return;
-    if (before.unlocked) setMode('explore');
-    else setEditUnlocked(false);
-    closeSelectionDisplay();
-    if (project.tracks.includes(before.track)) selectObject('track', before.track.id, before.track);
+    const shown = structuresProfile;
+    structuresProfile = null;
+    if (!shown) return;
+    if (currentMode === 'explore' && !selectedObject && project.tracks.includes(shown.before)) {
+        selectObject('track', shown.before.id, shown.before);
+    } else {
+        updateElevationDock();
+    }
 }
 
-// The sidebar shortcut and shared links open the same view. Keep the active
-// editing session when reopening the panel from the sidebar.
+// The button on a route's row and shared links open the same view: the list,
+// and that route's heights to look at. "Uredi visine" there starts editing; an
+// edit already under way goes on.
 function openStructuresWithProfile(track) {
     hidePlannerCabHint();
-    if (currentMode === 'edit' && elevationDockTargetTrack() === track) {
-        setElevationDockExpanded(true);
-    } else {
-        const before = structuresCameFrom || (currentMode === 'edit' ? null : {
-            unlocked: editUnlocked,
-            track: selectedObject?.type === 'track' ? selectedObject.ref : null,
-        });
+    if (currentMode === 'edit') {
         startHeightEditing(track);
-        structuresCameFrom = before;
+    } else {
+        const before = structuresProfile ? structuresProfile.before
+            : selectedObject?.type === 'track' ? selectedObject.ref : null;
+        if (currentMode !== 'explore') setMode('explore');
+        deselectObject();
+        structuresProfile = { track, before };
+        setElevationDockExpanded(true);
+        updateElevationDock();
     }
     openCivilObjectsPanel();
     requestAnimationFrame(() => {
@@ -4074,8 +4078,8 @@ function openCivilObjectsPanel() {
     // it for that space steps out of the way: the sidebar collapses, the map
     // tools fold back behind their drawing button, and the selection sheet minimises
     // to its ⓘ chip. All three are the app's own existing "get small" gestures
-    // rather than a fourth kind of hiding, so one click brings any of them back
-    // with the panel still open.
+    // rather than a fourth kind of hiding, so one click brings any of them back.
+    // The sidebar takes the panel's place when it does.
     const hidSidebar = structuresHidSidebar || (sidebarOpen && !mobileSidebarMedia.matches);
     setSidebarOpen(false);
     structuresHidSidebar = hidSidebar;
@@ -5205,7 +5209,6 @@ function setMode(mode) {
     }
     const previousMode = currentMode;
     if (previousMode === 'edit' && mode !== 'edit') {
-        structuresCameFrom = null;
         clearFreshVertex({ rerender: false });
         removeVertexHandles();
         removePreviewVertex();

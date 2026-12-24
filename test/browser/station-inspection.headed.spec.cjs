@@ -22,14 +22,14 @@ async function openSaved(page, query) {
 }
 
 for (const width of [1280, 390]) {
-  test('structures link reopens the second editable profile at ' + width + ' px', async ({ page }) => {
+  test('structures link reopens the second profile, to look at first, at ' + width + ' px', async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: async url => { window.copiedUrl = url; } },
     }));
     await openSaved(page, '&structures=2');
     const panel = page.locator('#civilObjectsPanel');
-    const dock = page.locator('#elevationDock.is-editable');
+    const dock = page.locator('#elevationDock');
     const copy = page.locator('#copyCivilObjectsLink');
     const close = page.locator('#closeCivilObjects');
     const menu = page.locator('#toggleControls.floating');
@@ -48,14 +48,19 @@ for (const width of [1280, 390]) {
     await copy.click();
     const url = new URL(await page.evaluate(() => window.copiedUrl));
     expect(Object.fromEntries(url.searchParams)).toEqual({ project: '88', lang: 'hr', structures: '2' });
+    expect(await page.evaluate(() => [currentMode, isEditingUnlocked()])).toEqual(['explore', false]);
+    await menu.click(); // the side panel and the list: one at a time
+    await expect(panel).toBeHidden();
+    await expect(dock).toBeHidden();
+    await expect(page.locator('body')).toHaveClass(/sidebar-open/);
+    await page.goto(url.href);
+    await expect(dock).toBeVisible();
     await close.click();
     await expect(panel).toBeHidden();
     await expect(page.locator('#elevationDock')).toBeHidden(); // the list brought it, so it goes with it
     expect(await page.evaluate(() => currentMode)).toBe('explore');
     if (width > 768) {
-      // The side panel it closed is back. With a track selected and the panel
-      // closed, the panel's rows must not pull the page sideways.
-      await expect(page.locator('body')).toHaveClass(/sidebar-open/);
+      // With a track selected and the side panel closed, its rows must not pull the page sideways.
       expect(await page.evaluate(() => {
         setSidebarOpen(false);
         selectObject('track', project.tracks[0].id, project.tracks[0]);
@@ -68,15 +73,18 @@ for (const width of [1280, 390]) {
     await expect(panel).toBeVisible();
     await expect(dock).toBeVisible();
     expect(await page.evaluate(() => elevationDockTargetTrack() === project.tracks[1])).toBe(true);
+    await page.locator('.elevation-dock-edit').click();
+    expect(await page.evaluate(() => [currentMode, elevationDockTargetTrack() === project.tracks[1]])).toEqual(['edit', true]);
+    await expect(page.locator('#elevationDock.is-editable')).toBeVisible();
     if (width > 768) {
       await expect.poll(() => page.evaluate(() => {
         const point = map.latLngToContainerPoint(L.latLngBounds(project.tracks[1].latlngs).getCenter());
         return point.y < document.getElementById('elevationDock').getBoundingClientRect().top;
       })).toBe(true);
-      await menu.click();
-      const sidebar = page.locator('#controls');
-      await expect(sidebar).not.toHaveClass(/collapsed/);
-      expect(await mid(sidebar.locator('#toggleControls'))).toBe(await mid(close));
+    } else {
+      // The list ends above the profile and leaves its × free.
+      const list = await panel.boundingBox();
+      expect(list.y + list.height).toBeLessThanOrEqual((await dock.boundingBox()).y);
     }
   });
 }
@@ -218,7 +226,7 @@ test('shared prices reopen without changing the saved project or local prices', 
   const url = await page.evaluate(() => window.copiedUrl);
   expect(url).toContain('%7Cstation%7C');
   expect(url).toContain('1%7Cat-grade=12000000');
-  const expected = await page.locator('#sumCost').innerText();
+  const expected = await page.locator('#sumCost').textContent();
   await edit(station, '9');
   await page.goto(url);
   await expect(station).toHaveAttribute('data-cost', '7500000');
@@ -231,7 +239,7 @@ test('shared prices reopen without changing the saved project or local prices', 
   expect(await page.evaluate(() => sharedPrices.overrides)).toEqual({ [key]: 7500000, '1|at-grade': 12000000 });
   await expect(station).toHaveAttribute('data-key', key);
   await expect(station).toHaveAttribute('data-cost', '7500000');
-  await expect(page.locator('#elevationDock.is-editable')).toBeVisible();
+  await expect(page.locator('#elevationDock')).toBeVisible();
   expect(await page.evaluate(() => project.stations[0].cost)).toBe(7500000);
   await expect(page.locator('#sumCost')).toHaveText(expected);
   await edit(station, '8');
