@@ -35,28 +35,38 @@ for (const width of [1280, 390]) {
     const menu = page.locator('#toggleControls.floating');
     await expect(panel).toBeVisible();
     await expect(dock).toBeVisible();
-    await expect(menu).toBeVisible();
-    await expect.poll(async () => (await menu.boundingBox()).x + (await menu.boundingBox()).width)
-      .toBeLessThan((await panel.boundingBox()).x);
+    await expect(menu).toBeHidden(); // the list closes with its own ×
     expect((await copy.boundingBox()).x).toBeLessThan((await close.boundingBox()).x);
     const mid = async button => button.evaluate(el => {
       const { top, height } = el.getBoundingClientRect();
       return top + height / 2;
     });
-    expect(await mid(copy)).toBe(await mid(menu));
-    expect(await mid(close)).toBe(await mid(menu));
+    expect(await mid(copy)).toBe(await mid(close));
     await copy.click();
     const url = new URL(await page.evaluate(() => window.copiedUrl));
     expect(Object.fromEntries(url.searchParams)).toEqual({ project: '88', lang: 'hr', structures: '2' });
     expect(await page.evaluate(() => [currentMode, isEditingUnlocked()])).toEqual(['explore', false]);
-    await menu.click(); // the side panel and the list: one at a time
-    await expect(panel).toBeHidden();
-    await expect(dock).toBeHidden();
-    await expect(page.locator('body')).toHaveClass(/sidebar-open/);
-    await page.goto(url.href);
-    await expect(dock).toBeVisible();
+    const elevation = page.locator('#showStructuresProfile');
+    await expect(elevation).toBeHidden();
+    if (width <= 768) {
+      // Half the screen each, edge to edge; a tapped row swaps the heights for the map.
+      const half = { x: 0, width, height: 422 };
+      expect(await panel.boundingBox()).toEqual({ ...half, y: 0 });
+      expect(await dock.boundingBox()).toEqual({ ...half, y: 422 });
+      await panel.locator('.civil-objects-table-objects tbody tr').first().click();
+      await expect(dock).toBeHidden();
+      await elevation.click();
+      await expect(dock).toBeVisible();
+      await expect(elevation).toBeHidden();
+    }
     await close.click();
     await expect(panel).toBeHidden();
+    // Its × gives back what it covered: the side panel, or the map and the menu button.
+    if (width > 768) await expect(page.locator('body')).toHaveClass(/sidebar-open/);
+    else await expect(menu).toBeVisible();
+    await page.evaluate(() => { openTrackList('structures'); setSidebarOpen(true); }); // one at a time
+    await expect(panel).toBeHidden();
+    await page.evaluate(() => setSidebarOpen(false));
     await expect(page.locator('#elevationDock')).toBeHidden(); // the list brought it, so it goes with it
     expect(await page.evaluate(() => currentMode)).toBe('explore');
     if (width > 768) {
@@ -81,13 +91,29 @@ for (const width of [1280, 390]) {
         const point = map.latLngToContainerPoint(L.latLngBounds(project.tracks[1].latlngs).getCenter());
         return point.y < document.getElementById('elevationDock').getBoundingClientRect().top;
       })).toBe(true);
-    } else {
-      // The list ends above the profile and leaves its × free.
-      const list = await panel.boundingBox();
-      expect(list.y + list.height).toBeLessThanOrEqual((await dock.boundingBox()).y);
     }
   });
 }
+
+test('chainage opens like the structures: beside the heights, with a link of its own', async ({ page }) => {
+  await openSaved(page, '&chainage=2');
+  const panel = page.locator('#civilObjectsPanel');
+  const rows = panel.locator('.lcd-row');
+  await expect(rows.first()).toBeVisible();
+  await expect(page.locator('#civilObjectsTitle')).toHaveText('Stacionaža');
+  await expect(page.locator('#elevationDock')).toBeVisible();
+  expect(await page.evaluate(() => [currentMode, elevationDockTargetTrack() === project.tracks[1]])).toEqual(['explore', true]);
+  await rows.first().click();
+  await expect(page.locator('.civil-objects-locate-flash')).toHaveCount(1);
+  await page.locator('#closeCivilObjects').click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('#elevationDock')).toBeHidden();
+  expect(new URL(page.url()).searchParams.has('chainage')).toBe(false);
+  await page.locator('[data-track-tool=structures]').first().click();
+  await expect(page.locator('#civilObjectsTitle')).toHaveText('Objekti na mreži');
+  await expect(rows).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get('structures')).toBe('1');
+});
 
 test('legend lives in Map symbols accordion and switches Structure, Grade, and flip direction', async ({ page }) => {
   await openPlanner(page);
@@ -280,6 +306,10 @@ test.describe('phone controls', () => {
     await expect(unlockBtn).toBeVisible();
     await unlockBtn.tap();
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(true);
+    // The track's card starts at the top of the screen, and closes with its own ×.
+    await expect(menu).toBeHidden();
+    expect((await page.locator('#selectionSheet').boundingBox()).y).toBe(0);
+    await page.locator('#selectionSheet .popup-close').tap();
     if (await menu.getAttribute('aria-expanded') === 'false') await menu.tap();
     await expect(page.locator('.sidebar-tab').first()).toBeVisible();
     await page.locator('.sidebar-tab').first().scrollIntoViewIfNeeded();

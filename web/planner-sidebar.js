@@ -937,7 +937,7 @@
         renderFundPanel();
       }
     } else if (action === 'open-objects') {
-      openSidebarStructures();
+      openTrackList('structures');
     } else if (action === 'start-budget') {
       void startBudget().then(syncPlayLayers);
     } else if (action === 'stop-budget') {

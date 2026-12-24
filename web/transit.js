@@ -889,6 +889,7 @@ function syncViewportChrome() {
     // the scale and the legend ride above it instead of under it.
     const dockElement = document.getElementById('elevationDock');
     const dockVisible = dockElement && !dockElement.classList.contains('hidden');
+    document.getElementById('showStructuresProfile').hidden = Boolean(dockVisible);
     const dockHeight = dockVisible ? dockElement.getBoundingClientRect().height : 0;
     rootStyle.setProperty('--elevation-dock-height', `${Math.round(dockHeight)}px`);
 }
@@ -2740,12 +2741,12 @@ function elevationDockTargetTrack() {
         return focused && project.tracks.includes(focused) ? focused : null;
     }
     if (selectedObject?.type === 'track') return selectedObject !== profileClosedFor ? selectedObject.ref : null;
-    return project.tracks.includes(structuresProfile?.track) ? structuresProfile.track : null;
+    return !structuresProfile?.hidden && project.tracks.includes(structuresProfile?.track) ? structuresProfile.track : null;
 }
 
 // × on the strip. Selecting the route again, or working on it, brings it back.
 function closeElevationDock() {
-    structuresProfile = null;
+    if (structuresProfile) structuresProfile = { track: structuresProfile.track, before: null, hidden: true };
     if (currentMode === 'edit') {
         routeEditFocusTrack = null;
         refreshRouteEditMidpointHandles();
@@ -3518,7 +3519,10 @@ function updateElevationDock() {
     // it is recomputed after the strip has appeared or gone.
     queueMicrotask(syncViewportChrome);
     const track = elevationDockTargetTrack();
-    if (track && isCivilObjectsPanelOpen()) syncCivilObjectsLink();
+    if (track && isCivilObjectsPanelOpen()) {
+        syncCivilObjectsLink();
+        if (trackList === 'chainage' && renderedChainage?.track !== track) renderCivilObjectsPanel();
+    }
     const editable = currentMode === 'edit' || (isEditingUnlocked() && Boolean(track));
     dock.classList.toggle('is-editable', editable);
     const editHeightsBtn = dock.querySelector('.elevation-dock-edit');
@@ -3901,9 +3905,22 @@ function toggleCivilObjectsSort(key) {
     renderCivilObjectsPanel();
 }
 
+// The panel holds one of two lists about the tracks: their structures, or the
+// chainage of one of them. Everything around the list is the same for both.
+let trackList = 'structures';
+
 function renderCivilObjectsPanel() {
     const content = document.getElementById('civilObjectsContent');
     if (!content || !window.__civilObjectsView) return;
+    const chainage = trackList === 'chainage';
+    document.getElementById('civilObjectsTitle').textContent = chainage
+        ? ui('Chainage', 'Stacionaža') : ui('Structures on the network', 'Objekti na mreži');
+    document.getElementById('civilObjectsHint').textContent = chainage
+        ? ui('Click a row to see that section on the map.', 'Kliknite redak da dionicu vidite na karti.')
+        : ui('Click a column heading to sort, or a row to locate the structure on the map.',
+            'Kliknite zaglavlje stupca za sortiranje, a redak da ga pokažete na karti.');
+    if (chainage) return void renderChainage(content);
+    renderedChainage = null;
     const overrides = currentObjectCostOverrides();
     const detailed = collectProjectCivilObjects();
     const entries = civilObjectsEntries(detailed);
@@ -3986,10 +4003,14 @@ function fitCivilObjectBounds(bounds, animate) {
     const size = map.getSize();
     const dock = document.getElementById('elevationDock');
     const side = sidebarOpen ? controlsDiv : document.getElementById('civilObjectsPanel');
-    const right = mobileSidebarMedia.matches ? 0 : size.x - side.getBoundingClientRect().left;
-    const bottom = dock.classList.contains('hidden') ? 0 : size.y - dock.getBoundingClientRect().top;
+    const { left, width, bottom: sideBottom } = side.getBoundingClientRect();
+    // On a phone the list lies across the top half, and the heights cover the
+    // half where the map shows once they are closed.
+    const across = width > size.x * 0.9;
+    const right = across ? 0 : size.x - left;
+    const bottom = across || dock.classList.contains('hidden') ? 0 : size.y - dock.getBoundingClientRect().top;
     map.fitBounds(bounds, {
-        paddingTopLeft: [32, 54],
+        paddingTopLeft: [32, across ? sideBottom + 40 : 54],
         paddingBottomRight: [Math.min(size.x - 100, right + 32), Math.min(size.y - 100, bottom + 32)],
         maxZoom: 16,
         animate,
@@ -4002,10 +4023,18 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
     const rendered = civilObjectsRendered[entryIndex];
     const object = rendered?.entry?.objects?.[objectIndex];
     if (!rendered?.track || !object) return;
-    const latlngs = civilObjectLatLngs(rendered.track, object);
+    showStretchOnMap(rendered.track, object);
+}
+
+// `stretch`: { dM0, dM1 } along the track.
+function showStretchOnMap(track, stretch) {
+    const latlngs = civilObjectLatLngs(track, stretch);
     if (latlngs.length < 2) return;
 
     clearCivilObjectLocate();
+    // A phone has room for the list and one more: the map, to see this on.
+    if (mobileSidebarMedia.matches && elevationDockTargetTrack()) closeElevationDock();
+    if (structuresProfile?.hidden) structuresProfile.track = track;
     const bounds = L.latLngBounds(latlngs.map(point => L.latLng(point[0], point[1])));
     fitCivilObjectBounds(bounds, true);
     civilObjectLocateLayer = L.polyline(latlngs, {
@@ -4025,8 +4054,9 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
     }
 }
 
-// The route whose heights the structures list shows, and the route that was
-// selected before it opened. Null when the list brought no heights.
+// The route whose heights the list shows, and the route that was
+// selected before it opened; `hidden` once × has closed them. Null when the
+// list brought no heights.
 let structuresProfile = null;
 let structuresHidSidebar = false;   // the list closed the open side panel
 
@@ -4044,7 +4074,7 @@ function closeStructuresProfile() {
 // The button on a route's row and shared links open the same view: the list,
 // and that route's heights to look at. "Uredi visine" there starts editing; an
 // edit already under way goes on.
-function openStructuresWithProfile(track) {
+function openListWithProfile(list, track) {
     hidePlannerCabHint();
     if (currentMode === 'edit') {
         startHeightEditing(track);
@@ -4057,7 +4087,7 @@ function openStructuresWithProfile(track) {
         setElevationDockExpanded(true);
         updateElevationDock();
     }
-    openCivilObjectsPanel();
+    openCivilObjectsPanel(list);
     requestAnimationFrame(() => {
         if (isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
             fitCivilObjectBounds(L.latLngBounds(track.latlngs), false);
@@ -4065,13 +4095,18 @@ function openStructuresWithProfile(track) {
     });
 }
 
-function openSidebarStructures(track = chainageTrack() || project.tracks[0]) {
-    if (!CAPABILITIES.terrain || !project.tracks.length) return;
-    if (hasDraftLine()) return setStatusMessage(I18N.t('finishTrackHint'));
-    openStructuresWithProfile(track);
+// The list's own button for the heights, there while they are closed.
+function showStructuresProfile() {
+    openListWithProfile(trackList, structuresProfile?.track || chainageTrack() || project.tracks[0]);
 }
 
-function openCivilObjectsPanel() {
+function openTrackList(list, track = chainageTrack() || project.tracks[0]) {
+    if (!CAPABILITIES.terrain || !project.tracks.length) return;
+    if (hasDraftLine()) return setStatusMessage(I18N.t('finishTrackHint'));
+    openListWithProfile(list, track);
+}
+
+function openCivilObjectsPanel(list = 'structures') {
     const panel = document.getElementById('civilObjectsPanel');
     if (!panel) return;
     // The panel takes the right third, so everything that would end up fighting
@@ -4087,6 +4122,7 @@ function openCivilObjectsPanel() {
     // discard a track being drawn — so a draft in progress keeps them open. A
     // read-only list must not throw away work to make room for itself.
     if (mapActionsOpen && currentMode === 'explore' && !trackElectrificationEditor) setMapActionsOpen(false);
+    trackList = list;
     renderCivilObjectsPanel();
     panel.classList.remove('hidden');
     document.body.classList.add('objects-panel-open');
@@ -13679,7 +13715,7 @@ function chainageAreaBbox(segments, padDeg = 0.05) {
         .map(value => value.toFixed(5)).join(',');
 }
 
-// A missing side file is a thinner table, never a broken dialog: level crossings
+// A missing side file is a thinner table, never a broken one: level crossings
 // only exist for the areas that have been extracted.
 async function fetchJsonOrNull(url) {
     try {
@@ -13702,13 +13738,11 @@ function chainageTrack() {
     return solved.find(trackHasFreshAslProfile) || solved[0];
 }
 
-async function openChainageDialog(track = chainageTrack()) {
+// One track's chainage as a table, or the reason there is none.
+async function chainageTable(track) {
     const api = window.__lineChainage;
-    const dialog = window.__lineChainageDialog;
-    if (!api || !dialog || !track) return;
     if (!trackHasFreshAslProfile(track)) {
-        setStatusMessage(ui('Wait for the selected track’s profile to update.', 'Pričekajte da se ažurira visinski profil odabrane trase.'), true);
-        return;
+        return { message: I18N.t(track._verticalProfileFailed ? 'profileFailedShort' : 'profileComputingShort') };
     }
     try {
         const reference = projectIsReference() && !!track.reference;
@@ -13728,9 +13762,8 @@ async function openChainageDialog(track = chainageTrack()) {
             trackName: ui('Track', 'Trasa') + ' ' + track.id, stationMarks,
         });
         if (!seed) {
-            setStatusMessage(ui('Check the selected track’s geometry and elevation samples.',
-                'Provjerite geometriju i visinske podatke odabrane trase.'), true);
-            return;
+            return { message: ui('Check the selected track’s geometry and elevation samples.',
+                'Provjerite geometriju i visinske podatke odabrane trase.') };
         }
         const input = { segments: [seed] };
         if (reference) {
@@ -13747,14 +13780,34 @@ async function openChainageDialog(track = chainageTrack()) {
         }
         const line = api.buildLineChainage(input);
         if (!line?.sections?.length) {
-            setStatusMessage(ui('No station pairs found on this track.', 'Na ovoj trasi nema dovoljno stanica za prikaz dionica.'), true);
-            return;
+            return { message: ui('No station pairs found on this track.', 'Na ovoj trasi nema dovoljno stanica za prikaz dionica.') };
         }
-        dialog.open(line, { title: ui('Chainage', 'Stacionaža'), proposal: !reference });
+        return { line, html: window.__lineChainageTable.tableHtml(line, { proposal: !reference }) };
     } catch (error) {
         console.error('[chainage] failed:', error);
-        setStatusMessage(ui('Chainage calculation failed.', 'Izračun stacionaže nije uspio.'), true);
+        return { message: ui('Chainage calculation failed.', 'Izračun stacionaže nije uspio.') };
     }
+}
+
+// The chainage on show: { track, line }. The track is set at once, so an answer
+// that comes after another track was chosen is dropped.
+let renderedChainage = null;
+
+async function renderChainage(content) {
+    const track = elevationDockTargetTrack() || structuresProfile?.track || chainageTrack();
+    if (!track) return;
+    const shown = renderedChainage = { track, line: null };
+    const { line, html, message } = await chainageTable(track);
+    if (renderedChainage !== shown) return;
+    shown.line = line;
+    if (html) content.innerHTML = html;
+    else content.textContent = message;
+    window.__civilObjectsView.attach(content, {
+        onLocate: (entry, index) => {
+            const section = shown.line?.sections[index];
+            if (section) showStretchOnMap(track, { dM0: section.fromM, dM1: section.toM });
+        },
+    });
 }
 
 // The structures and the chainage of a track, on its row in the sidebar and on the row of a line that keeps to it.
@@ -13776,8 +13829,7 @@ for (const list of [linesListContent, routesListContent]) {
         const button = event.target.closest('[data-track-tool]');
         const track = button && project.tracks.find(item => item.id === Number(button.dataset.toolTrackId));
         if (!track || blockSidebarRouteActionDuringEdit()) return;
-        if (button.dataset.trackTool === 'structures') openSidebarStructures(track);
-        else void openChainageDialog(track);
+        openTrackList(button.dataset.trackTool, track);
     });
 }
 
@@ -17407,10 +17459,12 @@ function syncCivilObjectsLink() {
     if (open && available) {
         const number = project.tracks.indexOf(elevationDockTargetTrack()) + 1;
         // The bill stays open when the profile is hidden. Keep its last track.
-        url.searchParams.set('structures', number || url.searchParams.get('structures') || 1);
+        url.searchParams.set(trackList, number || url.searchParams.get(trackList) || 1);
+        url.searchParams.delete(trackList === 'chainage' ? 'structures' : 'chainage');
         if (sharedPrices) url.hash = window.__structureLink.snapshot(sharedPrices, PRICING_API.DEFAULT_PRICING);
     } else {
         url.searchParams.delete('structures');
+        url.searchParams.delete('chainage');
         if (url.hash.startsWith('#prices=')) url.hash = '';
     }
     if (url.href !== window.location.href) history.replaceState(history.state, '', url);
@@ -17553,6 +17607,7 @@ document.getElementById('discardDraftClose').onclick = () => closeDiscardDraftMo
 clearGameLogBtn.onclick = () => { gameLog.length = 0; renderGameLog(); };
 gameLogModal.onclick = (e) => { if (e.target === gameLogModal) closeGameLog(); };
 document.querySelector('.elevation-dock-close').onclick = () => closeElevationDock();
+document.getElementById('showStructuresProfile').onclick = showStructuresProfile;
 document.getElementById('closeCivilObjects').onclick = () => closeCivilObjectsPanel();
 // "Nastavi crtati" means it: a drawing paused by Esc picks up again.
 discardDraftCancelBtn.onclick = () => {
@@ -17961,8 +18016,8 @@ document.getElementById('copyCivilObjectsLink').onclick = () => {
     }
     const url = new URL(getShareProjectUrl());
     syncCivilObjectsLink();
-    url.searchParams.set('structures', new URLSearchParams(location.search).get('structures') || '1');
-    url.hash = structurePriceHash();
+    url.searchParams.set(trackList, new URLSearchParams(location.search).get(trackList) || '1');
+    if (trackList === 'structures') url.hash = structurePriceHash();
     return copyProjectLink(url.href);
 };
 
@@ -18118,7 +18173,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         if (!saved) saved = { project_data: data, metrics_status: 'ready' };
         invalidateObjectCostOverrides();
         const incoming = new URL(location.href);
-        const position = incoming.searchParams.get('structures');
+        const position = incoming.searchParams.get('structures') || incoming.searchParams.get('chainage');
         sharedPrices = projectId && incoming.searchParams.get('project') === String(projectId)
             && /^[1-9]\d*$/.test(position) && data.tracks[Number(position) - 1]
             ? window.__structureLink.decode(incoming.hash, PRICING_API.DEFAULT_PRICING) : null;
@@ -18778,11 +18833,12 @@ const initialProjectLoadPromise = (async () => {
     }
     // A plain ?project= link lands on the 2D map: every 3D deep link returned
     // above, so whoever gets here can be told how to ride what just loaded.
-    const structures = urlParams.get('structures');
-    const track = loaded && CAPABILITIES.terrain && /^[1-9]\d*$/.test(structures)
-        && project.tracks[Number(structures) - 1];
+    const list = urlParams.has('chainage') ? 'chainage' : 'structures';
+    const position = urlParams.get(list);
+    const track = loaded && CAPABILITIES.terrain && /^[1-9]\d*$/.test(position)
+        && project.tracks[Number(position) - 1];
     if (track) {
-        openStructuresWithProfile(track);
+        openListWithProfile(list, track);
     } else if (loadProjectId) {
         showPlannerCabHint();
     }

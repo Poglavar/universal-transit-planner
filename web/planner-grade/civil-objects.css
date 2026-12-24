@@ -135,13 +135,14 @@
     .civil-objects-panel .civil-objects-table-objects tbody td:nth-child(4) { white-space: normal; }
     .civil-objects-panel .civil-objects-table-objects th { padding-inline: 0; }
 }
-/* A phone keeps a narrow strip of map to the left for the menu button.
-   The table scrolls above the profile, so both remain available. */
+/* On a phone the list takes half the screen, edge to edge. The other half is
+   the profile, or the map once the profile is closed (planner-sidebar.css). */
 @media (max-width: 768px) {
     .civil-objects-panel {
-        top: var(--visual-viewport-top);
+        width: auto;
+        left: 0;
+        bottom: 50dvh;
         padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 0;
-        bottom: min(60dvh, calc(var(--elevation-dock-height, 0px) + 48px));
     }
     .civil-objects-panel-header h3 { font-size: 0.9rem; }
     .civil-objects-panel-header .popup-controls { align-self: flex-start; }

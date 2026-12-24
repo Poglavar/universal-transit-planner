@@ -27,12 +27,12 @@ function fixture() {
         setMode(mode) { scope.currentMode=mode; calls.push(['mode',mode]); },
         deselectObject() { scope.selectedObject=null; },
         selectObject(type,id,ref) { scope.selectedObject={type,id,ref}; calls.push(['select',id]); },
-        openCivilObjectsPanel() { scope.open=true; calls.push('panel'); },
+        openCivilObjectsPanel(list) { scope.open=true; scope.list=list; calls.push('panel'); },
         isCivilObjectsPanelOpen: () => scope.open, L: { latLngBounds: ll => ll },
         fitCivilObjectBounds: bounds => calls.push(['fit',bounds]),
         requestAnimationFrame: callback => { scope.frame = callback; },
     };
-    vm.runInNewContext(['elevationDockTargetTrack','chainageTrack','closeStructuresProfile','openStructuresWithProfile','openSidebarStructures']
+    vm.runInNewContext(['elevationDockTargetTrack','chainageTrack','closeStructuresProfile','openListWithProfile','openTrackList']
         .map(fn).join('\n'),scope);
     return { scope, calls, solved, other };
 }
@@ -40,11 +40,11 @@ function fixture() {
 test('the sidebar and shared links open the same structures and elevation view', () => {
     const sidebar = source('planner-sidebar.js');
     assert.match(sidebar, /files\.prepend\(viewer,\s*ugt\)/);
-    assert.match(transit, /dataset\.trackTool === 'structures'\) openSidebarStructures\(track\);\s+else void openChainageDialog\(track\);/);
-    const deepLink=transit.slice(transit.indexOf("const structures = urlParams.get('structures')"));
-    assert.match(deepLink,/openStructuresWithProfile\(track\)/);
+assert.match(transit, /openTrackList\(button\.dataset\.trackTool, track\);/);
+    const deepLink=transit.slice(transit.indexOf("const list = urlParams.has('chainage')"));
+    assert.match(deepLink,/openListWithProfile\(list, track\)/);
     const {scope,calls,solved}=fixture();
-    scope.openSidebarStructures();
+    scope.openTrackList('structures');
     scope.frame();
     assert.equal(scope.elevationDockTargetTrack(),solved);
     assert.equal(scope.currentMode,'explore','looking at structures does not start editing');
@@ -54,7 +54,7 @@ test('the sidebar and shared links open the same structures and elevation view',
 test('selected track wins on a multi-track project, and closing early cancels auto-fit', () => {
     const {scope,calls,other}=fixture();
     scope.sidebarSelectedId={type:'track',id:other.id};
-    scope.openSidebarStructures();
+    scope.openTrackList('structures');
     assert.equal(scope.elevationDockTargetTrack(),other);
     scope.open=false;
     scope.frame();
@@ -63,14 +63,24 @@ test('selected track wins on a multi-track project, and closing early cancels au
 
 test('the button on a row opens the structures of that track', () => {
     const {scope,other}=fixture();
-    scope.openSidebarStructures(other);
+    scope.openTrackList('structures',other);
     assert.equal(scope.elevationDockTargetTrack(),other);
+    assert.equal(scope.list,'structures');
+});
+
+test('chainage opens the same way, in the same panel', () => {
+    const {scope,calls,other}=fixture();
+    scope.openTrackList('chainage',other);
+    assert.equal(scope.list,'chainage');
+    assert.equal(scope.elevationDockTargetTrack(),other);
+    assert.equal(scope.currentMode,'explore');
+    assert.deepEqual(calls,['panel']);
 });
 
 test('an active edit goes on, with the heights of the chosen track', () => {
     const {scope,calls,other}=fixture();
     scope.currentMode='edit';
-    scope.openSidebarStructures(other);
+    scope.openTrackList('structures',other);
     scope.frame();
     assert.deepEqual(calls,[['edit',other.id],'panel',['fit',other.latlngs]]);
     calls.length=0;
@@ -82,19 +92,19 @@ test('an active edit goes on, with the heights of the chosen track', () => {
 test('an unfinished track is preserved and an empty project opens nothing', () => {
     const {scope,calls}=fixture();
     scope.hasDraftLine=()=>true;
-    scope.openSidebarStructures();
+    scope.openTrackList('structures');
     assert.deepEqual(calls,['finishTrackHint']);
     scope.hasDraftLine=()=>false;
     scope.project.tracks=[];
-    scope.openSidebarStructures();
+    scope.openTrackList('structures');
     assert.deepEqual(calls,['finishTrackHint']);
 });
 
 test('closing the structures hides their heights and selects the earlier track again', () => {
     const {scope,calls,solved,other}=fixture();
     scope.selectedObject={type:'track',id:solved.id,ref:solved};
-    scope.openSidebarStructures(other);
-    scope.openSidebarStructures(other);
+    scope.openTrackList('structures',other);
+    scope.openTrackList('structures',other);
     calls.length=0;
     scope.closeStructuresProfile();
     assert.deepEqual(calls,[['select',solved.id]]);
@@ -106,7 +116,7 @@ test('closing the structures hides their heights and selects the earlier track a
 
 test('editing begun from the heights stays when the list closes', () => {
     const {scope,calls,other}=fixture();
-    scope.openSidebarStructures(other);
+    scope.openTrackList('structures',other);
     scope.startHeightEditing(other); scope.currentMode='edit';
     calls.length=0;
     scope.closeStructuresProfile();
