@@ -44,7 +44,10 @@ for (const width of [1280, 390]) {
     expect(await mid(copy)).toBe(await mid(close));
     await copy.click();
     const url = new URL(await page.evaluate(() => window.copiedUrl));
-    expect(Object.fromEntries(url.searchParams)).toEqual({ project: '88', lang: 'hr', structures: '2' });
+    const { lat, lon, zoom, ...rest } = Object.fromEntries(url.searchParams);
+    expect(rest).toEqual({ project: '88', lang: 'hr', structures: '2' });
+    const shown = await page.evaluate(() => [map.getCenter().lat, map.getCenter().lng, map.getZoom()]);
+    [lat, lon, zoom].forEach((value, i) => expect(Number(value)).toBeCloseTo(shown[i], 1));
     expect(await page.evaluate(() => [currentMode, isEditingUnlocked()])).toEqual(['explore', false]);
     const elevation = page.locator('#showStructuresProfile');
     await expect(elevation).toBeHidden();

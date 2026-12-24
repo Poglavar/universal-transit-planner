@@ -47,6 +47,9 @@ function ensureBasemapLayer() {
         attribution: basemap.attribution
             || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         crossOrigin: true,
+        // Leaflet stops at 18 by default, while the overlays let the map go to 19:
+        // without this the streets vanish on the last zoom step under an overlay.
+        maxZoom: 19,
     }).addTo(map);
     return basemapLayer;
 }
@@ -4075,7 +4078,7 @@ function closeStructuresProfile() {
 // The button on a route's row and shared links open the same view: the list,
 // and that route's heights to look at. "Uredi visine" there starts editing; an
 // edit already under way goes on.
-function openListWithProfile(list, track) {
+function openListWithProfile(list, track, fit = true) {
     hidePlannerCabHint();
     if (currentMode === 'edit') {
         startHeightEditing(track);
@@ -4090,7 +4093,7 @@ function openListWithProfile(list, track) {
     }
     openCivilObjectsPanel(list);
     requestAnimationFrame(() => {
-        if (isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
+        if (fit && isCivilObjectsPanelOpen() && elevationDockTargetTrack() === track) {
             fitCivilObjectBounds(L.latLngBounds(track.latlngs), false);
         }
     });
@@ -10685,6 +10688,7 @@ function startFreshProjectInLocation(locId) {
     const params = new URLSearchParams(window.location.search);
     params.delete('project');            // a new project, not the shared one
     params.delete('loc');
+    for (const name of PLANNER_LOCATION_API.MAP_VIEW_PARAMS) params.delete(name);
     const center = PLANNER_LOCATION_API.locationCenter(window.__locationRegistry, locId);
     if (center) {
         params.set('lat', center.lat.toFixed(6));
@@ -14414,7 +14418,7 @@ function plannerCabTrackElevationProps(line = null) {
 
 function buildPlannerCabShareUrl(train, line) {
     if (!savedProjectId || projectDirty || !train || !line) return '';
-    const projectUrl = getShareProjectUrl();
+    const projectUrl = getShareProjectUrl({ mapView: false });
     if (!projectUrl) return '';
     const url = new URL(projectUrl);
     url.searchParams.set('st3d', 'planner-cab');
@@ -17407,10 +17411,36 @@ function syncMapLayersToUrl() {
 }
 window.syncMapLayersToUrl = syncMapLayersToUrl;
 
+function currentMapView() {
+    const { lat, lng } = map.getCenter();
+    return { lat, lon: lng, zoom: map.getZoom() };
+}
+
+// The address always holds the view on screen, so copying it brings anyone to the
+// same place. In a 3D link lat and lon are where the walker stands: left alone.
+function syncMapViewToUrl() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('st3d')) return;
+    PLANNER_LOCATION_API.setMapView(url, currentMapView());
+    if (url.href !== window.location.href) history.replaceState(history.state, '', url);
+    if (!sharePopup.classList.contains('hidden')) shareLinkInput.value = getShareProjectUrl();
+}
+
+// Browsers limit how often a page may rewrite its address, so wait for the map to
+// rest. A project still loading has yet to choose its view.
+let mapViewUrlTimer = null;
+map.on('moveend', () => {
+    clearTimeout(mapViewUrlTimer);
+    mapViewUrlTimer = setTimeout(() => initialProjectLoadPromise.finally(syncMapViewToUrl), 250);
+});
+
 function preserveWorldParams(urlString) {
     const live = new URLSearchParams(window.location.search);
     const url = new URL(urlString, window.location.href);
-    for (const param of WORLD_URL_PARAMS) {
+    // A 3D link says where it starts itself; the 2D view is no part of it.
+    const params = url.searchParams.has('st3d') ? WORLD_URL_PARAMS
+        : [...WORLD_URL_PARAMS, ...PLANNER_LOCATION_API.MAP_VIEW_PARAMS];
+    for (const param of params) {
         if (live.has(param) && !url.searchParams.has(param)) {
             url.searchParams.set(param, live.get(param));
         }
@@ -17418,7 +17448,7 @@ function preserveWorldParams(urlString) {
     return url.toString();
 }
 
-function getShareProjectUrl() {
+function getShareProjectUrl({ mapView = true } = {}) {
     if (!savedProjectId) return '';
 
     const pathname = String(window.location.pathname || '');
@@ -17444,6 +17474,7 @@ function getShareProjectUrl() {
     if ((heatmaps.residents?.enabled || heatmaps.jobs?.enabled) && densityDisplayMode && densityDisplayMode !== 'heatmap') {
         url.searchParams.set('density', densityDisplayMode);
     }
+    if (mapView) PLANNER_LOCATION_API.setMapView(url, currentMapView());
     return url.toString();
 }
 
@@ -18006,6 +18037,17 @@ async function copyProjectLink(url) {
     }
 }
 
+// The link button at the top of the sidebar: this project (or the empty map) as
+// it is on screen now. False when there is something a link could not carry.
+function copyCurrentViewLink() {
+    if (projectDirty) {
+        setStatusMessage('Nespremljene promjene — spremi projekt za dijeljenje.');
+        return false;
+    }
+    syncMapViewToUrl();
+    return copyProjectLink(getShareProjectUrl() || window.location.href);
+}
+
 copyShareLinkBtn.onclick = async () => {
     if (await copyProjectLink(shareLinkInput.value)) closeSharePopup();
 };
@@ -18560,8 +18602,10 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Existing saved projects open in read-only Browse mode until the user
         // clicks ✎; an empty project opens with editing enabled.
         setEditUnlocked(project.tracks.length === 0, { clearHistory: true });
-        // Fit map to project bounds
-        if (project.tracks.length > 0) {
+        // Fit map to project bounds, unless the link asked for its own view
+        const keepView = linkedMapView && (options.automatic || String(projectId) === loadProjectId);
+        linkedMapView = null;
+        if (project.tracks.length > 0 && !keepView) {
             const allPoints = project.tracks.flatMap(t => t.latlngs);
             const bounds = L.latLngBounds(allPoints);
             // Finish this fit synchronously for a structures link. Otherwise
@@ -18633,6 +18677,9 @@ const station3DLinkMode = station3DSessionLink.mode;
 // A redirect can be pending while the old document finishes parsing.
 const explorerRedirectRequested = !!window.__plannerSessionLinks.legacyExplorerRedirect(window.location.href);
 const loadProjectId = urlParams.get('project');
+// Used once, by the project this page opens with; one opened later is shown whole.
+let linkedMapView = station3DDeepLinkBoot ? null : PLANNER_LOCATION_API.mapViewFromUrl(window.location.search);
+const openedWithMapView = Boolean(linkedMapView);
 // ?new=1 forces a blank planner: without it, a project-less load falls back to
 // the top leaderboard project (a landing demo), which would hijack "start a new
 // project here" back into someone else's project.
@@ -18642,12 +18689,15 @@ if (blankProjectRequested && ugtPlanFromUrl) window.addEventListener('load', () 
 const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === 'live-network';
 // Coordinates are the canonical opening view. `loc` is accepted once for old
 // links, then removed after the page's synchronous boot so legacy lazy-load
-// policy can still see it. A loaded project re-fits to its own tracks after.
+// policy can still see it. Without a zoom, a loaded project re-fits to its own
+// tracks after.
 {
     const initialLat = Number.parseFloat(urlParams.get('lat'));
     const initialLon = Number.parseFloat(urlParams.get('lon'));
     const requestedLoc = (urlParams.get('loc') || '').trim().toLowerCase();
-    if (Number.isFinite(initialLat) && Number.isFinite(initialLon)) {
+    if (linkedMapView) {
+        map.setView([linkedMapView.lat, linkedMapView.lon], linkedMapView.zoom, { animate: false });
+    } else if (Number.isFinite(initialLat) && Number.isFinite(initialLon)) {
         map.setView([initialLat, initialLon], 13);
     } else if (window.__locationRegistry?.isKnown(requestedLoc)) {
         centerMapOnLocation(requestedLoc);
@@ -18839,7 +18889,7 @@ const initialProjectLoadPromise = (async () => {
     const track = loaded && CAPABILITIES.terrain && /^[1-9]\d*$/.test(position)
         && project.tracks[Number(position) - 1];
     if (track) {
-        openListWithProfile(list, track);
+        openListWithProfile(list, track, !openedWithMapView);
     } else if (loadProjectId) {
         showPlannerCabHint();
     }

@@ -42,7 +42,7 @@ test('the sidebar and shared links open the same structures and elevation view',
     assert.match(sidebar, /files\.prepend\(viewer,\s*ugt\)/);
 assert.match(transit, /openTrackList\(button\.dataset\.trackTool, track\);/);
     const deepLink=transit.slice(transit.indexOf("const list = urlParams.has('chainage')"));
-    assert.match(deepLink,/openListWithProfile\(list, track\)/);
+    assert.match(deepLink,/openListWithProfile\(list, track, !openedWithMapView\)/);
     const {scope,calls,solved}=fixture();
     scope.openTrackList('structures');
     scope.frame();

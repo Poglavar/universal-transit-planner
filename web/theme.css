@@ -229,12 +229,12 @@
     border-color: var(--border-subtle);
     color: var(--text-primary);
 }
-:root[data-resolved-theme="dark"] #controls .b-sound,
+:root[data-resolved-theme="dark"] #controls .b-head-btn,
 :root[data-resolved-theme="dark"] #controls #toggleControls {
     background: var(--surface-control);
     color: var(--text-secondary);
 }
-:root[data-resolved-theme="dark"] #controls .b-sound:hover,
+:root[data-resolved-theme="dark"] #controls .b-head-btn:hover,
 :root[data-resolved-theme="dark"] #controls #toggleControls:hover {
     background: var(--surface-control-hover);
     color: var(--text-primary);

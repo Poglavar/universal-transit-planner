@@ -15,6 +15,8 @@
   const svg = {
     volume:'M11 5 6 9H3v6h3l5 4ZM15 9q3 3 0 6M18 5q7 7 0 14',
     mute:'M11 5 6 9H3v6h3l5 4ZM16 10l5 5m0-5-5 5',
+    link:'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19',
+    check:'m5 13 4 4L19 7',
     layers:'m2 8 10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5',
     doseg:'M12 21a9 9 0 1 1 9-9 9 9 0 0 1-9 9ZM12 17a5 5 0 1 1 5-5 5 5 0 0 1-5 5ZM12 11v2m-1-1h2',
     train:'M6 17h12a2 2 0 0 0 2-2V6a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v9a2 2 0 0 0 2 2ZM4 10h16M8 14h.1M16 14h.1M8 17l-3 4m11-4 3 4M12 3v7',
@@ -25,7 +27,7 @@
   if(UI_LANGUAGE==='en') q('.share-popup-help').textContent='Capture the current map view for sharing in messages and on forums.';
   const lang = q('.language-switch');
   const top = q('.nav-row');
-  const sound = make('button','b-sound');
+  const sound = make('button','b-head-btn b-sound');
   sound.id='togglePlannerSound';
   sound.type='button';
   function paintSound() {
@@ -43,6 +45,18 @@
     catch { /* The preference still applies for this session. */ }
     paintSound();
     sync();
+  };
+  const linkBtn = make('button','b-head-btn',icon(svg.link));
+  linkBtn.id = 'copyViewLink';
+  linkBtn.type = 'button';
+  linkBtn.title = ui('Copy a link to this view','Kopiraj link na ovaj prikaz');
+  linkBtn.setAttribute('aria-label',linkBtn.title);
+  let copiedTimer;
+  linkBtn.onclick = async () => {
+    if (!await copyCurrentViewLink()) return;
+    linkBtn.innerHTML = icon(svg.check);
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => { linkBtn.innerHTML = icon(svg.link); }, 1500);
   };
   const head = q('.sidebar-header');
   const nav = q('.sidebar-action-row');
@@ -73,7 +87,7 @@
   // Three clearly separated top-level sidebar tabs: Draw | Play | ⚙
   nav.replaceChildren(drawBtn, playBtn, settingsBtn);
   lang.prepend(lang.querySelector('[data-language=hr]'));
-  top.prepend(head, sound);
+  top.prepend(head, linkBtn, sound);
 
   const list = id('linesList');
   const projectBox = id('projectSummary');
