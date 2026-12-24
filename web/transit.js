@@ -9,6 +9,9 @@ const TRASH_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/>
 </svg>`;
+const rowIcon = path => TRASH_ICON.replace(/<path d="[^"]*"/, `<path d="${path}"`);
+const STRUCTURES_ICON = rowIcon('M2 6h20v3H2ZM4 9v10M12 9v10M20 9v10M4 15a4 4 0 0 1 8 0a4 4 0 0 1 8 0'); // a viaduct
+const CHAINAGE_ICON = rowIcon('M2 8h20v8H2ZM6 8v4M10 8v3M14 8v4M18 8v3'); // a ruler
 document.getElementById('simSpeedDown').setAttribute('aria-label', ui('Slow down simulation', 'Uspori simulaciju'));
 document.getElementById('simSpeedUp').setAttribute('aria-label', ui('Speed up simulation', 'Ubrzaj simulaciju'));
 const DEFAULT_MAP_CENTER = Array.isArray(CITY_CONFIG.center) ? CITY_CONFIG.center : [0, 0];
@@ -666,12 +669,6 @@ let densityAreaBoxes = []; // the extent of each area, as map bounds
 let densityAreasPromise = null;
 let densityAreasFailed = false;
 const toggleMapActionsBtn = document.getElementById('toggleMapActions');
-const toggleRailStationsBtn = document.getElementById('toggleRailStations');
-const toggleRailStationsText = document.getElementById('toggleRailStationsText');
-const toggleReferenceRailProjectsBtn = document.getElementById('toggleReferenceRailProjects');
-const toggleReferenceRailProjectsText = document.getElementById('toggleReferenceRailProjectsText');
-const toggleTramStopsBtn = document.getElementById('toggleTramStops');
-const toggleTramStopsText = document.getElementById('toggleTramStopsText');
 const toggleTerrainMapInput = document.getElementById('toggleTerrainMap');
 const toggleTerrainMapText = document.getElementById('toggleTerrainMapText');
 const terrainMapLegend = document.getElementById('terrainMapLegend');
@@ -692,7 +689,6 @@ const toastContainer = document.getElementById('toastContainer');
 const gameLogModal = document.getElementById('gameLogModal');
 const gameLogContent = document.getElementById('gameLogContent');
 const openGameLogBtn = document.getElementById('openGameLog');
-const openChainageBtn = document.getElementById('openChainage');
 const openReliefViewerBtn = document.getElementById('openReliefViewer');
 const closeGameLogBtn = document.getElementById('closeGameLog');
 const clearGameLogBtn = document.getElementById('clearGameLog');
@@ -1570,7 +1566,7 @@ function invalidateTrackHashMemo(track = null) {
 function setTrackVerticalProfile(track, profile) {
     track.verticalProfile = profile;
     invalidateTrackHashMemo(track);
-    refreshChainageButton();
+    refreshChainageButtons();
 }
 
 function currentTrackGeomHash(track) {
@@ -4033,10 +4029,10 @@ function openStructuresWithProfile(track) {
     });
 }
 
-function openSidebarStructures() {
+function openSidebarStructures(track = chainageTrack() || project.tracks[0]) {
     if (!CAPABILITIES.terrain || !project.tracks.length) return;
     if (hasDraftLine()) return setStatusMessage(I18N.t('finishTrackHint'));
-    openStructuresWithProfile(chainageTrack() || project.tracks[0]);
+    openStructuresWithProfile(track);
 }
 
 function openCivilObjectsPanel() {
@@ -9986,34 +9982,41 @@ function refreshVisibleHeatmaps() {
     }, 140);
 }
 
-function updateRailStationsButton() {
-    toggleRailStationsBtn.checked = railStationsVisible;
-    toggleRailStationsBtn.disabled = railStationsLoading;
-    const label = toggleRailStationsBtn.closest('label');
-    label?.classList.toggle('is-loading', railStationsLoading);
-    label?.setAttribute('aria-busy', String(railStationsLoading));
-    toggleRailStationsText.textContent = ui('Legacy rail', 'Postojeća željeznica');
-}
+// ─── The trams and trains that run today ────────────────────────────────────
+// Each network is shown at one of three levels: 0 hidden, 1 its tracks, 2 also its stops and moving vehicles.
+let tramTracksVisible = false;
+const EXISTING_NETWORKS = {
+    tram: { level: () => (tramStopsVisible ? 2 : tramTracksVisible ? 1 : 0), loading: () => tramStopsLoading },
+    rail: { level: () => (railStationsVisible ? 2 : referenceRailVisible ? 1 : 0), loading: () => railStationsLoading || referenceRailLoading },
+};
+const refreshExistingNetworks = () => window.refreshExistingNetworks?.();
 
-function updateReferenceRailProjectsButton() {
-    if (!toggleReferenceRailProjectsBtn) return;
-    toggleReferenceRailProjectsBtn.checked = referenceRailVisible;
-    toggleReferenceRailProjectsBtn.disabled = referenceRailLoading;
-    const label = toggleReferenceRailProjectsBtn.closest('label');
-    label?.classList.toggle('is-loading', referenceRailLoading);
-    label?.setAttribute('aria-busy', String(referenceRailLoading));
-    if (toggleReferenceRailProjectsText) {
-        toggleReferenceRailProjectsText.textContent = ui('Rail tracks', 'Željezničke pruge');
+async function setExistingNetwork(name, level) {
+    if (EXISTING_NETWORKS[name].loading()) return;
+    if (name === 'tram') {
+        if ((level === 2) !== tramStopsVisible) await toggleTramStops();
+        if ((level > 0) !== tramTracksVisible) await setTramTrackVisibility(level > 0);
+    } else {
+        if ((level === 2) !== railStationsVisible) await toggleRailStations();
+        if ((level > 0) !== referenceRailVisible) await toggleReferenceRailProjects();
     }
 }
 
-function updateTramStopsButton() {
-    toggleTramStopsBtn.checked = tramStopsVisible;
-    toggleTramStopsBtn.disabled = tramStopsLoading;
-    const label = toggleTramStopsBtn.closest('label');
-    label?.classList.toggle('is-loading', tramStopsLoading);
-    label?.setAttribute('aria-busy', String(tramStopsLoading));
-    toggleTramStopsText.textContent = ui('Legacy tram', 'Postojeći tramvaj');
+async function setTramTrackVisibility(value, { syncUrl = true } = {}) {
+    if (!CAPABILITIES.referenceTransit) return;
+    const show = visible => {
+        tramTracksVisible = visible;
+        refreshExistingNetworks();
+        if (syncUrl) syncMapLayersToUrl();
+    };
+    show(value);
+    try {
+        const sim = await waitForTramSimApi();
+        if (tramTracksVisible === value) sim.setTrackVisibility(value);
+    } catch {
+        show(false);
+        setStatusMessage(ui('Tram tracks unavailable.', 'Tramvajske pruge nisu dostupne.'), true);
+    }
 }
 
 function updateTerrainMapButton() {
@@ -10190,7 +10193,7 @@ function clearRailStationsLayer() {
     }
     railStationsVisible = false;
     railStationsLoading = false;
-    updateRailStationsButton();
+    refreshExistingNetworks();
 }
 
 function clearTramStopsLayer() {
@@ -10199,7 +10202,7 @@ function clearTramStopsLayer() {
     }
     tramStopsVisible = false;
     tramStopsLoading = false;
-    updateTramStopsButton();
+    refreshExistingNetworks();
 }
 
 function createReferenceStopsLayer(stops, markerClassName, markerHtml, fallbackTitle) {
@@ -10289,7 +10292,7 @@ async function toggleRailStations() {
     }
 
     railStationsLoading = true;
-    updateRailStationsButton();
+    refreshExistingNetworks();
 
     try {
         const simulationAvailable = supportsReferenceSimulation(getProjectLocationId(), 'rail');
@@ -10303,7 +10306,7 @@ async function toggleRailStations() {
         }
         railStationsVisible = true;
         if (window.railwaySim) window.railwaySim.setEnabled(simulationAvailable);
-        if (simulationAvailable && !referenceRailVisible && !referenceRailLoading) void toggleReferenceRailProjects({keepView:true});
+        if (simulationAvailable && !referenceRailVisible && !referenceRailLoading) void toggleReferenceRailProjects();
         setStatusMessage(stations.length > 0
             ? ui(`Showing ${formatNumber(stations.length)} existing railway stations.`, `Prikazano ${formatNumber(stations.length)} postojećih željezničkih stanica.`)
             : ui('Showing railway traffic.', 'Prikazan je željeznički promet.'));
@@ -10312,28 +10315,28 @@ async function toggleRailStations() {
         setStatusMessage('Učitavanje željezničkih stanica nije uspjelo.', true);
     } finally {
         railStationsLoading = false;
-        updateRailStationsButton();
+        refreshExistingNetworks();
     }
 }
 
-async function toggleReferenceRailProjects({keepView=false} = {}) {
+async function toggleReferenceRailProjects() {
     if (referenceRailLoading) return;
     if (referenceRailVisible) {
         referenceRailVisible = false;
         rememberReferenceRailVisible(false);
         lastReferenceRailSnap = null;
         await refreshReferenceRailMapLayer();
-        updateReferenceRailProjectsButton();
+        refreshExistingNetworks();
         syncMapActionButtons();
         syncMapLayersToUrl();
-        setStatusMessage('Ostale pruge su skrivene na karti i u 3D prikazu.');
+        setStatusMessage(ui('Existing railways are hidden on the map and in 3D.', 'Postojeće pruge skrivene su na karti i u 3D prikazu.'));
         return;
     }
 
     referenceRailLoading = true;
     referenceRailVisible = true;
     rememberReferenceRailVisible(true);
-    updateReferenceRailProjectsButton();
+    refreshExistingNetworks();
     syncMapLayersToUrl();
     try {
         const count = await refreshReferenceRailMapLayer();
@@ -10343,18 +10346,17 @@ async function toggleReferenceRailProjects({keepView=false} = {}) {
         if (currentMode === 'drawLine' || currentMode === 'edit') {
             void ensureReferenceRailSnapGeometry();
         }
-        if (!keepView) fitMapToConnectedReferenceRailContext();
         setStatusMessage(count > 0
-            ? ui(`Showing ${formatNumber(count)} sections of other projects on the map and in 3D.`, `Prikazano ${formatNumber(count)} dionica drugih projekata na karti i u 3D prikazu.`)
-            : ui('No other railway projects are prepared for this area.', 'Za ovo područje nema pripremljenih drugih željezničkih projekata.'));
+            ? ui(`Showing existing railways on the map and in 3D (${formatNumber(count)} sections).`, `Postojeće pruge prikazane su na karti i u 3D prikazu (dionica: ${formatNumber(count)}).`)
+            : ui('There are no existing railways here.', 'Ovdje nema postojećih pruga.'));
     } catch (error) {
         console.error('Reference rail projects load error:', error);
         referenceRailVisible = false;
         await refreshReferenceRailMapLayer();
-        setStatusMessage('Učitavanje drugih željezničkih projekata nije uspjelo.', true);
+        setStatusMessage(ui('The existing railways could not be loaded.', 'Postojeće pruge nisu učitane.'), true);
     } finally {
         referenceRailLoading = false;
-        updateReferenceRailProjectsButton();
+        refreshExistingNetworks();
         syncMapActionButtons();
         syncMapLayersToUrl();
     }
@@ -10369,7 +10371,7 @@ async function toggleTramStops() {
     }
 
     tramStopsLoading = true;
-    updateTramStopsButton();
+    refreshExistingNetworks();
 
     try {
         if (!TRAM_STOPS_URL) throw new Error('No reference-transit stop dataset is configured.');
@@ -10380,14 +10382,14 @@ async function toggleTramStops() {
         tramStopsLayer.addTo(map);
         tramStopsVisible = true;
         if (window.tramSim) window.tramSim.setEnabled(true);
-        window.setTramTrackVisibility?.(true);
+        void setTramTrackVisibility(true);
         setStatusMessage(`Prikazano ${formatNumber(stops.length)} postojećih tramvajskih stanica.`);
     } catch (error) {
         console.error('Tram stops load error:', error);
         setStatusMessage('Učitavanje tramvajskih stanica nije uspjelo.', true);
     } finally {
         tramStopsLoading = false;
-        updateTramStopsButton();
+        refreshExistingNetworks();
     }
 }
 
@@ -10912,13 +10914,6 @@ async function applySharedTram3DLink(options = {}) {
 for (const [field,state] of Object.entries(heatmaps)) {
     state.input.onchange=()=>toggleHeatmap(field);
 }
-toggleRailStationsBtn.onchange = () => { toggleRailStations(); };
-if (toggleReferenceRailProjectsBtn) {
-    toggleReferenceRailProjectsBtn.onchange = () => {
-        toggleReferenceRailProjects();
-    };
-}
-toggleTramStopsBtn.onchange = () => { toggleTramStops(); };
 if (toggleTerrainMapInput) {
     toggleTerrainMapInput.onchange = () => {
         closeSidebarOnMobile();
@@ -10965,8 +10960,6 @@ if (INITIAL_MAP_LAYERS_FROM_URL) {
     }
 }
 updateHeatmapButtons();
-updateRailStationsButton();
-updateTramStopsButton();
 updateTerrainMapButton();
 updateParcelDevelopabilityButton();
 updatePublicLandButton();
@@ -13667,16 +13660,14 @@ function chainageTrack() {
     return solved.find(trackHasFreshAslProfile) || solved[0];
 }
 
-async function openChainageDialog() {
+async function openChainageDialog(track = chainageTrack()) {
     const api = window.__lineChainage;
     const dialog = window.__lineChainageDialog;
-    const track = chainageTrack();
     if (!api || !dialog || !track) return;
     if (!trackHasFreshAslProfile(track)) {
         setStatusMessage(ui('Wait for the selected track’s profile to update.', 'Pričekajte da se ažurira visinski profil odabrane trase.'), true);
         return;
     }
-    setPopupButtonBusy(openChainageBtn, ui('Calculating…', 'Računam…'));
     try {
         const reference = projectIsReference() && !!track.reference;
         const lengthM = trackVertexChainages(track).at(-1);
@@ -13721,13 +13712,31 @@ async function openChainageDialog() {
     } catch (error) {
         console.error('[chainage] failed:', error);
         setStatusMessage(ui('Chainage calculation failed.', 'Izračun stacionaže nije uspio.'), true);
-    } finally {
-        clearPopupButtonBusy(openChainageBtn);
     }
 }
 
-function refreshChainageButton() {
-    openChainageBtn?.classList.toggle('hidden', !project.tracks.some(track => track.verticalProfile?.elevAslM?.length >= 2));
+// The structures and the chainage of a track, on its row in the sidebar and on the row of a line that keeps to it.
+// Chainage needs the track's heights, which come later than the row.
+const hasChainage = track => track.verticalProfile?.elevAslM?.length >= 2;
+function trackToolButtons(track) {
+    if (!track || !CAPABILITIES.terrain) return '';
+    const button = (tool, icon, name, hidden = false) => `<button class="row-tool-btn" type="button" data-track-tool="${tool}" data-tool-track-id="${track.id}" title="${name}" aria-label="${name}"${hidden ? ' hidden' : ''}>${icon}</button>`;
+    return button('structures', STRUCTURES_ICON, ui('Structures and heights', 'Objekti i visine'))
+        + button('chainage', CHAINAGE_ICON, ui('Chainage', 'Stacionaža'), !hasChainage(track));
+}
+function refreshChainageButtons() {
+    for (const button of document.querySelectorAll('[data-track-tool="chainage"]')) {
+        button.hidden = !project.tracks.some(track => track.id === Number(button.dataset.toolTrackId) && hasChainage(track));
+    }
+}
+for (const list of [linesListContent, routesListContent]) {
+    list?.addEventListener('click', event => {
+        const button = event.target.closest('[data-track-tool]');
+        const track = button && project.tracks.find(item => item.id === Number(button.dataset.toolTrackId));
+        if (!track || blockSidebarRouteActionDuringEdit()) return;
+        if (button.dataset.trackTool === 'structures') openSidebarStructures(track);
+        else void openChainageDialog(track);
+    });
 }
 
 // The 3D viewer for the proposal as it stands: the first of the city's viewers
@@ -13860,31 +13869,6 @@ async function refreshReferenceRailMapLayer() {
     ).addTo(map);
     syncRailSimulationGeometry();
     return collection.features.length;
-}
-
-function fitMapToConnectedReferenceRailContext() {
-    const api = window.__railReferenceProjects;
-    const collection = referenceRailMapRequest?.collection;
-    if (!api?.connectedContext || !collection?.features?.length) return 0;
-    const context = api.connectedContext(collection, project.tracks, { toleranceM: 150 });
-    if (!context?.connectedFeatureCount) return 0;
-    const bounds = L.latLngBounds(
-        [context.south, context.west],
-        [context.north, context.east],
-    );
-    if (!bounds.isValid() || map.getBounds().contains(bounds)) {
-        return context.connectedFeatureCount;
-    }
-    map.fitBounds(bounds, {
-        animate: true,
-        maxZoom: map.getZoom(),
-        paddingTopLeft: [24, 24],
-        paddingBottomRight: [
-            sidebarOpen && !mobileSidebarMedia.matches ? 310 : 24,
-            24,
-        ],
-    });
-    return context.connectedFeatureCount;
 }
 
 // Builds the combined rail-feature list passed to walk mode so the 3D scene
@@ -16732,7 +16716,6 @@ function flyToLine(line) {
 }
 
 function updateTracksListUI() {
-    refreshChainageButton();
     // Station placement and network editing need a route to work on.
     syncMapActionButtons();
     // Rebuilding the list DOM destroys any hovered row before its mouseleave
@@ -16758,6 +16741,7 @@ function updateTracksListUI() {
                 <span class="line-item-type"><span class="line-item-swatch" style="background:#6b7280"></span>${trackLabel} · ${typeName}</span>
                 <span class="line-item-meta">${I18N.formatDecimal(track.lengthKm, 1)} km &middot; ${formatCost(track.cost)} &middot; ${linesInfo}</span>
             </div>
+            ${trackToolButtons(track)}
             ${isEditingUnlocked() ? `<button class="delete-btn" data-del-track-id="${track.id}" title="${I18N.t('deleteTrackConfirm')}" aria-label="${I18N.t('deleteTrackConfirm')}">${TRASH_ICON}</button>` : ''}
         </div>`;
     }).join('');
@@ -16776,7 +16760,7 @@ function updateTracksListUI() {
             removeSidebarHighlight();
         });
         item.addEventListener('click', (e) => {
-            if (e.target.closest('.delete-btn')) return;
+            if (e.target.closest('button')) return;
             if (blockSidebarRouteActionDuringEdit()) return;
             removeSidebarHighlight();
             if (mobileSidebarMedia.matches) setSidebarOpen(false);
@@ -16815,12 +16799,14 @@ function updateRoutesListUI() {
         const trainCount = line.trains ? line.trains.length : 0;
         const depot = line.depotStationId ? _stationById.get(line.depotStationId) : null;
         const depotName = depot ? getStationDisplayName(depot) : '';
+        const lineTracks = getTracksUsedByLine(line);
         const isActive = sidebarSelectedId?.type === 'line' && sidebarSelectedId?.id === line.id;
         return `<div class="line-item${isActive ? ' active' : ''}" data-line-id="${line.id}">
             <div class="line-item-info">
                 <span class="line-item-type"><span class="line-item-swatch" style="background:${color}"></span>${ui('Line', 'Linija')} ${line.number}</span>
                 <span class="line-item-meta">${stationCount} ${ui('stations', 'stanica')} &middot; ${trainCount} ${ui('vehicles', 'vlak.')} ${depotName ? '&middot; ' + escapeHtml(depotName) : ''}</span>
             </div>
+            ${lineTracks.length === 1 ? trackToolButtons(lineTracks[0]) : ''}
             ${isEditingUnlocked() ? `<button class="delete-btn" data-del-line-id="${line.id}" title="${I18N.t('deleteLineConfirm')}" aria-label="${I18N.t('deleteLineConfirm')}">${TRASH_ICON}</button>` : ''}
         </div>`;
     }).join('');
@@ -16840,7 +16826,7 @@ function updateRoutesListUI() {
             removeSidebarHighlight();
         });
         item.addEventListener('click', (e) => {
-            if (e.target.closest('.delete-btn')) return;
+            if (e.target.closest('button')) return;
             if (blockSidebarRouteActionDuringEdit()) return;
             removeSidebarHighlight();
             if (mobileSidebarMedia.matches) setSidebarOpen(false);
@@ -17289,13 +17275,12 @@ function getDefaultMapLayerState() {
 }
 
 function getCurrentMapLayerState() {
-    const tramInput = document.getElementById('toggleTramTracks');
     return {
         residents: Boolean(heatmaps.residents?.enabled),
         jobs: Boolean(heatmaps.jobs?.enabled),
         developability: Boolean(parcelDevelopabilityVisible),
         public: Boolean(publicLandVisible),
-        tram: Boolean(tramInput?.checked),
+        tram: tramTracksVisible,
         rail: Boolean(referenceRailVisible),
         relief: Boolean(terrainMapVisible),
         distances: Boolean(toggleStationDistancesInput?.checked),
@@ -17518,7 +17503,6 @@ openInfoModalBtn.onclick = () => openInfoModal();
 closeInfoModalBtn.onclick = () => closeInfoModal();
 infoModal.onclick = (e) => { if (e.target === infoModal) closeInfoModal(); };
 openGameLogBtn.onclick = () => openGameLog();
-if (openChainageBtn) openChainageBtn.onclick = () => openChainageDialog();
 closeGameLogBtn.onclick = () => closeGameLog();
 // The shared header's × does what Esc does (transit.css, "Popup chrome").
 document.getElementById('sharePopupClose').onclick = () => closeSharePopup();
@@ -17637,7 +17621,7 @@ document.addEventListener('keydown', (e) => {
         return;
     }
 
-    // Map shortcuts: T toggles tram stops, R toggles reference rail, K rides the
+    // Map shortcuts: T toggles today's trams, R today's railways, K rides the
     // cab. Skip when the user is typing into a field, has a modifier held, or
     // any modal is open.
     const target = e.target;
@@ -17651,14 +17635,10 @@ document.addEventListener('keydown', (e) => {
     if (aModalOpen) return;
 
     const key = e.key.toLowerCase();
-    if (key === 't' && toggleTramStopsBtn && !toggleTramStopsBtn.disabled) {
+    const network = { t: 'tram', r: 'rail' }[key];
+    if (network && CAPABILITIES[network === 'tram' ? 'referenceTransit' : 'referenceRail']) {
         e.preventDefault();
-        toggleTramStopsBtn.checked = !toggleTramStopsBtn.checked;
-        toggleTramStopsBtn.dispatchEvent(new Event('change'));
-    } else if (key === 'r' && toggleReferenceRailProjectsBtn && !toggleReferenceRailProjectsBtn.disabled) {
-        e.preventDefault();
-        toggleReferenceRailProjectsBtn.checked = !toggleReferenceRailProjectsBtn.checked;
-        toggleReferenceRailProjectsBtn.dispatchEvent(new Event('change'));
+        void setExistingNetwork(network, EXISTING_NETWORKS[network].level() ? 0 : network === 'tram' ? 2 : 1);
     } else if (key === 'k') {
         // Same entry point as the "U kabinu" button, so the two can never drift
         // apart — including its profile/terrain pre-step, which re-enters this
@@ -18116,7 +18096,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // The project may have switched the location (or is the first thing that
         // establishes it), so the existing-rail context is drawn from here on.
         refreshReferenceRailMapLayer();
-        refreshChainageButton();
+        refreshChainageButtons();
         const savedMetricsStatus = saved.metrics_status || saved?.computed_data?.metrics_status || 'ready';
         const savedMetricsPending = savedMetricsStatus === 'pending' || savedMetricsStatus === 'processing';
         const storedWalkTime = loadPersistedWalkTime();
@@ -18539,7 +18519,7 @@ async function loadSavedProject(projectId, importedData = null, options = {}) {
         // Here rather than beside the other post-load refreshes: this runs on every
         // load path, and the button's precondition — a saved project carrying a
         // solved profile — is only settled once the load has finished.
-        refreshChainageButton();
+        refreshChainageButtons();
         // Standing geometry warnings are derived, never stored, so a reopened
         // project has to rediscover its own red stretches.
         scheduleTrackProblemOutlines();
@@ -18597,7 +18577,7 @@ const liveNetworkSceneRequested = !loadProjectId && urlParams.get('scene') === '
             setPublicLandVisible(true, { syncUrl: false });
         }
     }
-    refreshChainageButton();
+    refreshChainageButtons();
     if (urlParams.has('loc')) {
         window.addEventListener('load', () => {
             const canonical = PLANNER_LOCATION_API.withoutLegacyLocation(window.location.href);

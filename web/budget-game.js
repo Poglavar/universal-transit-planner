@@ -526,13 +526,25 @@ function ugtPlanSummary(plan) {
         works: bill('works', 'costEur', paid?.worksEur), purchase: bill('purchase', 'purchaseEur', paid?.purchaseEur) };
 }
 
+// The plans published in UGT for this city, asked for once, when the panel first shows them.
+let publishedUgtPlans = null;
+function publishedPlans() {
+    if (!publishedUgtPlans) {
+        publishedUgtPlans = { plans: null, failed: false };
+        window.UgtPlan.published(ugtApiUrl(), CITY_CONFIG.id).then(plans => { publishedUgtPlans.plans = plans; }, error => {
+            console.warn('[ugt] published plans:', error.message);
+            publishedUgtPlans.failed = true;
+        }).finally(() => window.refreshPlayPanel?.());
+    }
+    return publishedUgtPlans;
+}
+
 const ugtPlanOf = cid => ugtPlans.find(plan => plan.cid === cid);
 window.ugtPlanView = {
     available: () => Boolean(ugtApiUrl()),
-    async add(link) {
-        const cid = window.UgtPlan.cidOf(link);
-        const refusal = !cid ? ui('Paste the link of a published UGT plan.', 'Zalijepite poveznicu objavljenog UGT plana.')
-            : ugtPlanOf(cid) ? ui('That plan is already in the project.', 'Taj je plan već u projektu.')
+    published: publishedPlans,
+    async add(cid) {
+        const refusal = ugtPlanOf(cid) ? ui('That plan is already in the project.', 'Taj je plan već u projektu.')
                 : ugtPlans.length >= window.__gameSave.MAX_PLANS ? ui('This project has as many plans as it can hold.', 'Projekt već ima najveći broj planova.') : null;
         if (refusal) {
             setStatusMessage(refusal, true);

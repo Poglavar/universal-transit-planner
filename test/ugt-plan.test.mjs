@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import * as turf from '@turf/turf';
 import '../web/ugt-plan.js';
 
-const { cidOf, load, cityPlots, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
+const { cidOf, load, published, choices, cityPlots, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny } = globalThis.UgtPlan;
 const CID = 'bafkreidtlz224gw5vcjptgk4txkb532fkfhwmj4nwweon2eiing26bn7hy';
 const square = (x, y, size) => turf.polygon([[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]).geometry;
 const effects = {
@@ -130,4 +130,34 @@ test('two plans on the same land are told apart from neighbours', () => {
     assert.equal(overlap(at(0), at(0.0005), turf), true);
     assert.equal(overlap(at(0), at(0.001), turf), false);
     assert.equal(overlap(at(0), at(3), turf), false);
+});
+
+test('published plans are read page by page, the latest of each name', async () => {
+    const plan = (cid, title, at) => ({ cid, title, content: { view: { at } } });
+    const pages = {
+        0: { plans: [plan('new', 'Borovje', '45.79,16.01,17'), plan('x', 'No place', undefined)], nextOffset: 50 },
+        50: { plans: [plan('old', 'Borovje', '45.7,16,17'), plan('t', 'Travno', '45.77,15.99,17')], nextOffset: null },
+    };
+    const asked = [];
+    const plans = await published('https://ugt.test/', 'zagreb', async url => {
+        const query = new URL(url).searchParams;
+        asked.push(`${query.get('city')} ${query.get('offset')}`);
+        return { ok: true, json: async () => pages[query.get('offset')] };
+    });
+    assert.deepEqual(asked, ['zagreb 0', 'zagreb 50']);
+    assert.deepEqual(plans, [{ cid: 'new', title: 'Borovje', at: [45.79, 16.01] }, { cid: 't', title: 'Travno', at: [45.77, 15.99] }]);
+    await assert.rejects(published('https://ugt.test/', 'zagreb', async () => ({ ok: false, status: 503 })));
+});
+
+test('plans in view or close by are offered nearest first, and a search finds the rest', () => {
+    const plans = [
+        { cid: 'far', title: 'Čička Poljana', at: [45.6, 16.2] },
+        { cid: 'near', title: 'Borovje – jug', at: [45.801, 16] },
+        { cid: 'nearer', title: 'Trnje', at: [45.8, 16] },
+    ];
+    const offered = options => choices(plans, { centre: { lat: 45.8, lng: 16 }, inView: () => false, ...options }).map(plan => plan.cid);
+    assert.deepEqual(offered({}), ['nearer', 'near']);
+    assert.deepEqual(offered({ inView: () => true }), ['nearer', 'near', 'far']);
+    assert.deepEqual(offered({ taken: ['nearer'] }), ['near']);
+    assert.deepEqual(offered({ search: 'poljana cicka' }), ['far']);
 });

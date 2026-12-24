@@ -415,7 +415,6 @@
         'Završi liniju': 'Finish the line',
         'Stanovnici': 'Population',
         'Radna mjesta': 'Jobs',
-        'Ostale pruge': 'Other railways',
         'Vlak': 'Rail',
         'Tramvaj': 'Tram',
         'Reljef': 'Terrain',
@@ -610,7 +609,6 @@
         'Učitavanje reljefne podloge nije uspjelo.': 'Terrain layer could not be loaded.',
         'Reljefna podloga uključena — klik na kartu prikazuje nadmorsku visinu.': 'Terrain layer enabled — click the map to inspect elevation.',
         'Učitavanje željezničkih stanica nije uspjelo.': 'Railway stations could not be loaded.',
-        'Ostale pruge su skrivene na karti i u 3D prikazu.': 'Other railways are hidden on the map and in 3D.',
         'Učitavanje drugih željezničkih projekata nije uspjelo.': 'Other railway projects could not be loaded.',
         'Učitavanje tramvajskih stanica nije uspjelo.': 'Tram stops could not be loaded.',
         'Odabir raspona je poništen.': 'Range selection cancelled.',
@@ -849,7 +847,7 @@
                 .replace(/^(Stanica na terenu|Podzemna stanica|Kompaktna natkrivena stanica|Stanica u otvorenom usjeku|Nadzemna stanica na vijaduktu)(?= · )/, label => ENGLISH_TEXT[label])
                 .replace(/^Trasa (\d+)/, 'Track $1')
                 .replace(/^Linija (\d+)/, 'Line $1')
-                .replace(/^Stanica (\d+)/, 'Station $1')
+                .replace(/(^| – )Stanica (?=\d)/g, '$1Station ')
                 .replace(/^Objekti — (.+)$/, 'Structures — $1')
                 .replace(/^Ukupno (\d+) objek(?:t|ta|ata)$/, 'Total $1 structures')
                 .replace(/^(\d+) objek(?:t|ta|ata)$/, '$1 structures')

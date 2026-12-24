@@ -1085,12 +1085,39 @@
     line-height: 1.4;
     color: var(--b-gray);
 }
-#controls .b-fund-plan-form {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+#controls .b-fund-plan-choices {
+    display: grid;
+    gap: 2px;
+    max-height: 232px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
 }
-#controls .b-fund-plan-form input {
+#controls .b-fund-plan-choices[hidden] {
+    display: none;
+}
+#controls .b-fund-plan-choices li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 0;
+    font-size: 13px;
+    line-height: 1.3;
+}
+#controls .b-fund-plan-choices li + li {
+    border-top: 1px solid var(--border-default);
+}
+#controls .b-fund-plan-choices small {
+    display: block;
+    color: var(--b-gray);
+}
+#controls .b-fund-plan-choices .b-fund-btn {
+    flex: none;
+    width: auto;
+}
+#controls .b-fund-plan-search {
     width: 100%;
     box-sizing: border-box;
     padding: 7px 9px;
@@ -1130,10 +1157,22 @@
     display: none;
 }
 #controls .b-fund-params > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--b-hit);
     cursor: pointer;
+    list-style: none;
 }
-#controls .b-fund-params:not([open]) > summary {
-    margin: 0;
+#controls .b-fund-params > summary::-webkit-details-marker {
+    display: none;
+}
+#controls .b-fund-params > summary:hover {
+    color: var(--b-blue);
+}
+#controls .b-fund-params > summary svg {
+    flex: none;
+    color: var(--b-gray);
 }
 #controls .b-fund-param-group {
     display: grid;
@@ -1776,6 +1815,38 @@ body.is-choosing-section .toast-container {
 #controls .b-fund-card[hidden] {
     display: none;
 }
-#controls .b-fund-btn.is-watch {
-    grid-column: 1 / -1;
+
+/* The trams and trains that run today. */
+#controls .b-networks {
+    display: grid;
+    gap: 8px;
+    padding: 6px 0;
+}
+#controls .b-network-row {
+    display: grid;
+    grid-template-columns: 66px minmax(0, 1fr);
+    align-items: center;
+}
+
+/* What opens from a track's or a line's row. */
+#controls .row-tool-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: var(--b-hit);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--b-gray);
+}
+#controls .row-tool-btn:hover {
+    background: var(--b-ice);
+    color: var(--b-blue);
+}
+#controls .row-tool-btn[hidden] {
+    display: none;
 }

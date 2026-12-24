@@ -3244,7 +3244,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 }
 .lcd-modal {
     position: relative;
-    background: #fff;
+    background: var(--surface-card);
+    color: var(--text-primary);
     border-radius: 8px;
     box-shadow: 0 18px 50px rgba(15, 23, 42, 0.35);
     max-width: min(1320px, 100%);
@@ -3267,23 +3268,23 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     font-size: 1.5rem;
     line-height: 1;
     cursor: pointer;
-    color: #64748b;
+    color: var(--text-muted);
 }
 button.lcd-close:hover:not(:disabled) {
-    background: #e2e8f0;
-    color: #0f172a;
+    background: var(--surface-control-hover);
+    color: var(--text-primary);
 }
 .lcd-head { padding-right: 32px; }
 .lcd-title { display: flex; flex-direction: column; gap: 2px; }
 .lcd-title strong { font-size: 1.05rem; }
-.lcd-title span { font-size: 0.82rem; color: #475569; }
-.lcd-from { font-size: 0.76rem; color: #78716c; margin-top: 4px; }
+.lcd-title span { font-size: 0.82rem; color: var(--text-secondary); }
+.lcd-from { font-size: 0.76rem; color: var(--text-muted); margin-top: 4px; }
 .lcd-electrification-runs {
     display: flex;
     align-items: center;
     gap: 6px;
     margin-top: 4px;
-    color: #854d0e;
+    color: var(--status-warning);
     font-size: 0.76rem;
 }
 .lcd-electrification-runs > span {
@@ -3302,7 +3303,7 @@ button.lcd-close:hover:not(:disabled) {
     z-index: 2;
 }
 .lcd-table th,
-.lcd-table td { padding: 4px 8px; border-bottom: 1px solid #e2e8f0; text-align: right; }
+.lcd-table td { padding: 4px 8px; border-bottom: 1px solid var(--border-default); text-align: right; }
 .lcd-table thead th {
     background: #1e293b;
     color: #f8fafc;
@@ -3314,20 +3315,20 @@ button.lcd-close:hover:not(:disabled) {
 .lcd-table td.lcd-official {
     /* The published columns are visually separated from ours, so nobody reads a
        computed figure as an official one. */
-    background: #f1f5f9;
+    background: var(--surface-control);
 }
 .lcd-table thead th.lcd-official-group { background: #334155; }
 .lcd-name, .lcd-structures { text-align: left !important; white-space: nowrap; }
-.lcd-structures { color: #57534e; font-size: 0.76rem; }
-.lcd-electrification { white-space: nowrap; color: #64748b; }
-.lcd-electrification.lcd-electrified { color: #854d0e; font-weight: 600; }
+.lcd-structures { color: var(--text-secondary); font-size: 0.76rem; }
+.lcd-electrification { white-space: nowrap; color: var(--text-muted); }
+.lcd-electrification.lcd-electrified { color: var(--status-warning); font-weight: 600; }
 .lcd-num { font-variant-numeric: tabular-nums; }
-.lcd-missing { color: #94a3b8; }
-.lcd-inherited { color: #0284c7; font-weight: 700; }
-.lcd-row:hover td { background: #f8fafc; }
-.lcd-row:hover td.lcd-official { background: #e2e8f0; }
-.lcd-note { font-size: 0.72rem; color: #64748b; margin: 10px 2px 0; line-height: 1.45; }
-.lcd-warn { color: #b45309; font-weight: 600; }
+.lcd-missing { color: var(--text-muted); }
+.lcd-inherited { color: var(--accent-primary); font-weight: 700; }
+.lcd-row:hover td { background: var(--surface-subtle); }
+.lcd-row:hover td.lcd-official { background: var(--surface-control-hover); }
+.lcd-note { font-size: 0.72rem; color: var(--text-muted); margin: 10px 2px 0; line-height: 1.45; }
+.lcd-warn { color: var(--status-warning); font-weight: 600; }
 @media (max-width: 640px) {
     .lcd-modal { padding: 14px 10px 10px; max-height: 96vh; }
     .lcd-table { font-size: 0.74rem; }

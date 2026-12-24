@@ -48,7 +48,6 @@
   const nav = q('.sidebar-action-row');
   const helpBtn = id('openInfoModal');
   const logBtn = id('openGameLog');
-  const chain = id('openChainage');
   const leaderboardLink = id('leaderboardNavLink');
 
   const drawBtn = make('button', 'b-mode-tab', ui('Draw', 'Crtanje'));
@@ -135,29 +134,30 @@
   const reach=group('doseg',ui('Catchment','Doseg'));
   const layers=group('layers',ui('Map layers','Slojevi karte'));
   const symbols=group('symbols',ui('Map symbols','Oznake na karti'));
-  const railLabel=row('toggleReferenceRailProjects');
-  const tramLabel=railLabel.cloneNode(true);
-  tramLabel.htmlFor='toggleTramTracks';
-  const tram=tramLabel.querySelector('input');
-  tram.id='toggleTramTracks';
-  tram.checked=false;
-  tramLabel.querySelector('.compact-toggle-label').id='toggleTramTracksText';
-  tramLabel.querySelector('.compact-toggle-label').textContent=ui('Tram tracks','Tramvajske pruge');
-  tramLabel.dataset.requiresCapability='referenceTransit';
-  tramLabel.title=ui('OpenStreetMap tram tracks','Tramvajske pruge iz OpenStreetMapa');
-  railLabel.title=ui('Reference tracks for maps, 3D views and connections','Postojeće pruge na karti i u 3D prikazu, uključujući spojeve s projektom');
-  const networks=make('div','b-networks','<strong>'+ui('Existing tracks','Postojeće pruge')+'</strong>');
+  // The trams and trains that run today: one control for each network, in place of a switch for its tracks and another
+  // for its stops and vehicles.
+  const NETWORKS=[['tram',CAPABILITIES.referenceTransit,ui('Trams','Tramvaji'),ui('With trams','S vozilima')],['rail',CAPABILITIES.referenceRail,ui('Trains','Vlakovi'),ui('With trains','S vozilima')]].filter(([,available])=>available);
+  const networks=make('div','b-networks',`<strong>${ui('Running today','Postojeći promet')}</strong>`+NETWORKS.map(([name,,label,vehicles])=>`<div class="b-network-row"><span>${label}</span><div class="b-symbols-segmented" role="group" aria-label="${label}" data-network="${name}">${[ui('Off','Skriveno'),ui('Tracks','Pruge'),vehicles].map((option,level)=>`<button type="button" data-level="${level}">${option}</button>`).join('')}</div></div>`).join(''));
+  networks.id='existingNetworks';
+  networks.title=ui('The city’s existing tracks, or its tracks, stops and vehicles on the move','Postojeće pruge u gradu ili pruge, stanice i vozila u vožnji');
+  networks.hidden=!NETWORKS.length;
+  networks.onclick=event=>{
+    const button=event.target.closest('[data-level]');
+    if (button) void setExistingNetwork(button.closest('[data-network]').dataset.network, Number(button.dataset.level));
+  };
+  function renderNetworks() {
+    for (const button of networks.querySelectorAll('[data-level]')) {
+      const network=EXISTING_NETWORKS[button.closest('[data-network]').dataset.network];
+      button.setAttribute('aria-pressed',String(network.level()===Number(button.dataset.level)));
+      button.disabled=network.loading();
+    }
+  }
   groups.doseg.details.hidden = !CAPABILITIES.routing;
-  tramLabel.classList.toggle('capability-unavailable', !CAPABILITIES.referenceTransit);
-  tramLabel.hidden = !CAPABILITIES.referenceTransit;
-  tram.disabled = !CAPABILITIES.referenceTransit;
-  networks.hidden = !CAPABILITIES.referenceTransit && !CAPABILITIES.referenceRail;
-  const ref = id('toggleReferenceRailProjects');
   const heat = q('.heatmap-buttons');
   id('b-heat-mix').textContent=ui('Overlap','Preklapanje slojeva');
   const terrain= q('.compact-toggle-row');
   const viewer=id('openReliefViewer');
-  layers.append(networks,tramLabel,railLabel,make('div','b-rule'),row('toggleTramStops'),row('toggleRailStations'),make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
+  layers.append(networks,make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
 
   // "Map symbols" (Oznake na karti): track legend (moved from lower-left map corner),
   // station icon size picker, and 3 selectable vehicle styles.
@@ -244,13 +244,6 @@
   actionGrid.id='projectActions';
   actionGrid.setAttribute('role','group');
   actionGrid.setAttribute('aria-label',ui('Project actions','Radnje na projektu'));
-  const objects=make('button','sidebar-secondary-btn',ui('Structures','Objekti'));
-  objects.id='openSidebarStructures';
-  objects.type='button';
-  objects.setAttribute('aria-controls','civilObjectsPanel');
-  objects.setAttribute('aria-expanded',String(isCivilObjectsPanelOpen()));
-  objects.title=ui('Open structures and the elevation editor','Otvori objekte na mreži i uređivač visina');
-  objects.onclick=openSidebarStructures;
   const sectionBtn=make('button','sidebar-secondary-btn',ui('Section cost','Cijena dionice'));
   sectionBtn.id='openSectionPicker';
   sectionBtn.type='button';
@@ -261,7 +254,7 @@
     if (mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) syncViewportChrome();
   }).observe(id('elevationDock'));
   files.prepend(viewer, ugt);
-  files.append(chain, objects, sectionBtn);
+  files.append(sectionBtn);
   actionGrid.append(files);
   settingsHead.append(actionGrid);
 
@@ -435,8 +428,7 @@
       <h4 class="b-settings-title" data-fund-field="date">—</h4>
       <div class="b-fund-calendar">
         <button type="button" class="b-fund-btn is-primary" data-fund-action="play-pause"></button>
-        <div class="b-fund-speeds" role="group" aria-label="${ui('Speed', 'Brzina')}">
-          <button type="button" class="b-fund-btn is-watch" data-fund-speed="1">${ui('Watch the trains', 'Gledaj vlakove')}</button>
+        <div class="b-fund-speeds" role="group" aria-label="${ui('How long a year takes', 'Trajanje jedne godine')}">
           ${window.simClock.SPEEDS.map(({ secondsPerYear }, index) => (secondsPerYear ? `<button type="button" class="b-fund-btn" data-fund-speed="${index}">${window.simClock.speedLabel(index)}</button>` : '')).join('')}
         </div>
       </div>
@@ -512,11 +504,10 @@
 
     <section class="b-fund-card" id="fundPlanCard" hidden>
       <h4 class="b-settings-title">${ui('Neighbourhood plans (UGT)', 'Planovi naselja (UGT)')}</h4>
-      <form class="b-fund-plan-form" data-plan-form>
-        <p class="b-fund-note">${ui('Add a published UGT plan. Its buildings rise as the years pass, and their residents and jobs join your stations.', 'Dodajte objavljeni UGT plan. Zgrade se grade kako prolaze godine, a njihovi stanovnici i radna mjesta dolaze na vaše stanice.')}</p>
-        <input type="text" name="plan" aria-label="${ui('Plan link', 'Poveznica plana')}" placeholder="urbangametheory.xyz/plans/…" autocomplete="off" required>
-        <button type="submit" class="b-fund-btn is-primary">${ui('Add plan', 'Dodaj plan')}</button>
-      </form>
+      <p class="b-fund-note">${ui('Add a plan near your stations. Its buildings rise as the years pass, and their residents and jobs become your riders.', 'Dodajte plan blizu svojih stanica. Zgrade se grade kako prolaze godine, a njihovi stanovnici i radna mjesta postaju vaši putnici.')}</p>
+      <input type="search" class="b-fund-plan-search" data-plan-search placeholder="${ui('Search all plans', 'Traži među svim planovima')}" aria-label="${ui('Search all plans', 'Traži među svim planovima')}" autocomplete="off">
+      <ul class="b-fund-plan-choices" data-plan-choices></ul>
+      <p class="b-fund-note" data-plan-choices-note role="status"></p>
     </section>
     <template id="fundPlanTemplate">
       <section class="b-fund-card b-fund-plan">
@@ -585,7 +576,7 @@
     </div>
 
       <details class="b-fund-card b-fund-params">
-        <summary class="b-settings-title">${ui('Prices and rules', 'Cijene i pravila')}</summary>
+        <summary><span class="b-label">${ui('Prices and rules', 'Cijene i pravila')}<small data-fund-field="paramState"></small></span>${icon(svg.down)}</summary>
         <p class="b-fund-note">${ui('A change applies from now on; what is already paid stays as it was. Only games played at the standard settings are ranked.', 'Promjena vrijedi od sada; plaćeno ostaje kako je bilo. Na ljestvicu ulaze samo igre odigrane na standardnim postavkama.')}</p>
         ${window.__gameParams.GROUPS.map(group => `<fieldset class="b-fund-param-group">
           <legend>${{ budget: ui('Budget', 'Proračun'), lines: ui('Lines', 'Linije'), land: ui('Land and buildings', 'Zemljište i zgrade') }[group]}</legend>
@@ -626,13 +617,34 @@
   fundPanel.querySelector('#toggleUnbuiltPlan').addEventListener('change', event => document.body.classList.toggle('is-plan-hidden', !event.target.checked));
 
   const planCard = fundPanel.querySelector('#fundPlanCard');
-  const planForm = planCard.querySelector('[data-plan-form]');
+  const planSearch = planCard.querySelector('[data-plan-search]');
+  const planChoices = planCard.querySelector('[data-plan-choices]');
   const planList = fundPanel.querySelector('[data-plan-list]');
   const planTemplate = fundPanel.querySelector('#fundPlanTemplate');
   const planCards = new Map();
-  planForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (await window.ugtPlanView.add(planForm.elements.plan.value)) planForm.reset();
+  let planChoicesShown = null;
+  // Published plans in view or close by, nearest first; a search looks through all of them.
+  function renderPlanChoices() {
+    const { plans, failed } = window.ugtPlanView.published();
+    const search = planSearch.value.trim();
+    const choices = plans ? window.UgtPlan.choices(plans, { search, centre: map.getCenter(), inView: at => map.getBounds().contains(at), taken: window.ugtPlanView.list().map(plan => plan.cid) }) : [];
+    const items = choices.map(({ cid, title, distanceM }) => `<li><span>${escapeHtml(title)}<small>${I18N.formatDecimal(distanceM / 1000, 1)} ${ui('km from the map centre', 'km od sredine karte')}</small></span><button type="button" class="b-fund-btn" data-plan-add="${cid}" aria-label="${escapeHtml(ui(`Add ${title}`, `Dodaj ${title}`))}">${ui('Add', 'Dodaj')}</button></li>`).join('');
+    if (items !== planChoicesShown) planChoices.innerHTML = planChoicesShown = items;
+    planChoices.hidden = !choices.length;
+    text(planCard.querySelector('[data-plan-choices-note]'), failed ? ui('The list of plans could not be loaded.', 'Popis planova nije učitan.')
+      : !plans ? ui('Loading plans…', 'Učitavanje planova…')
+        : choices.length ? '' : search ? ui('No plan by that name.', 'Nema plana s tim nazivom.')
+          : ui('No other plans near this part of the map. Move the map or search.', 'U ovom dijelu karte nema drugih planova. Pomaknite kartu ili upišite naziv.'));
+  }
+  planSearch.addEventListener('input', renderPlanChoices);
+  map.on('moveend', () => { if (!fundPanel.hidden && !planCard.hidden) renderPlanChoices(); });
+  planChoices.addEventListener('click', async event => {
+    const button = event.target.closest('[data-plan-add]');
+    if (!button) return;
+    button.disabled = true;
+    if (await window.ugtPlanView.add(button.dataset.planAdd)) planSearch.value = '';
+    button.disabled = false;
+    renderPlanChoices();
   });
   planList.addEventListener('click', event => {
     const action = event.target.closest('[data-plan-action]')?.dataset.planAction;
@@ -644,6 +656,7 @@
 
   function renderPlans() {
     planCard.hidden = !window.ugtPlanView.available();
+    if (!planCard.hidden) renderPlanChoices();
     const plans = window.ugtPlanView.list();
     const present = new Set(plans.map(plan => plan.cid));
     for (const [cid, card] of planCards) {
@@ -745,18 +758,20 @@
   const speedButtons = [...fundPanel.querySelectorAll('[data-fund-speed]')];
   function renderClock() {
     const { simClock: clock } = window, years = clock.showsDate();
-    for (const button of speedButtons) button.setAttribute('aria-pressed', String(years ? Number(button.dataset.fundSpeed) === clock.speed() : button.classList.contains('is-watch')));
-    text(fundPanel.querySelector('[data-fund-action="play-pause"]'), clock.isPaused() ? ui('Play', 'Pokreni') : ui('Pause', 'Pauziraj'));
+    for (const button of speedButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.fundSpeed) === clock.speed()));
+    text(fundPanel.querySelector('[data-fund-action="play-pause"]'), clock.isPaused() || !years ? ui('Let years pass', 'Neka godine teku') : ui('Pause', 'Pauziraj'));
     const vehicles = fundPanel.querySelector('#toggleGameVehicles');
     vehicles.disabled = !clock.vehiclesFit() && !clock.isPaused();
     vehicles.checked = clock.vehiclesShown();
-    text(fundPanel.querySelector('[data-fund-field="speedHint"]'), !years ? ui('The calendar stands still while you watch the trains.', 'Kalendar stoji dok gledate vlakove.')
+    text(fundPanel.querySelector('[data-fund-field="speedHint"]'), !years && !clock.isPaused() ? ui('Trains are running through a single day, so the date stands still.', 'Vlakovi voze kroz jedan dan, pa datum stoji.')
       : vehicles.disabled ? ui('Vehicles are hidden at this speed. Earnings do not depend on them.', 'Vozila su pri ovoj brzini skrivena. Prihodi ne ovise o njima.') : '');
   }
 
   function renderFundPanel() {
     renderPlans();
     renderClock();
+    const changed = window.__gameParams.LIST.filter(param => gameParam(param.key) !== param.value).length;
+    text(fundPanel.querySelector('[data-fund-field="paramState"]'), changed ? ui(`Changed: ${changed}`, `Promijenjeno: ${changed}`) : ui('Standard', 'Standardno'));
     const ctrl = window.cityFinance;
     if (!ctrl) return;
     const st = ctrl.getState();
@@ -897,7 +912,9 @@
       markProjectDirty();
       renderFundPanel();
     } else if (action === 'play-pause') {
-      window.simClock.setPaused(!window.simClock.isPaused());
+      const { simClock: clock } = window, passing = clock.showsDate() && !clock.isPaused();
+      clock.playYears();
+      clock.setPaused(passing);
     } else if (action === 'build-section') {
       window.sectionPicker.open();
     } else if (action === 'replay') {
@@ -1043,7 +1060,7 @@
 
   drawBtn.addEventListener('click', () => setSidebarMode('draw'));
   playBtn.addEventListener('click', () => setSidebarMode('play'));
-  settingsBtn.addEventListener('click', () => setSidebarMode(activeSidebarMode === 'settings' ? 'draw' : 'settings'));
+  settingsBtn.addEventListener('click', () => setSidebarMode('settings'));
 
   root.append(top,nav,main,fundPanel,settingsPanel,footer);
   q('.reference-toggle-group').remove();
@@ -1051,20 +1068,17 @@
   const on = key => id(key).checked;
   const join = items => items.filter(Boolean).join(' · ');
   function sync() {
-    objects.hidden=!CAPABILITIES.terrain || !project.tracks.length;
     sectionBtn.hidden=!project.tracks.length;
     renderEarnings();
-    const total = Number(tram.checked)+Number(ref.checked);
-    const network=total===2 ? ui('Rail and tram','Vlak i tramvaj') : tram.checked ? ui('Tram tracks','Tramvaj') : ref.checked ? ui('Rail tracks','Željeznica') : '';
-    const trackState=total===2?ui('Both networks','Obje mreže'):network;
+    renderNetworks();
+    const networkLevel=name=>NETWORKS.some(([key])=>key===name) ? EXISTING_NETWORKS[name].level() : 0;
     const activeLayers=[
       on('togglePopulationHeatmap') && ui('Residents','Stanovnici'),
       on('toggleJobsHeatmap') && ui('Jobs','Radna mjesta'),
       id('toggleParcelDevelopability')?.checked && ui('Developability','Razvojnost'),
       id('togglePublicLand')?.checked && ui('Public land','Javno zemljište'),
-      trackState,
-      on('toggleTramStops') && ui('Legacy tram','Postojeći tramvaj'),
-      on('toggleRailStations') && ui('Legacy rail','Postojeća željeznica'),
+      networkLevel('tram') && (networkLevel('tram')===2 ? ui('Trams','Tramvaji') : ui('Tram tracks','Tramvajske pruge')),
+      networkLevel('rail') && (networkLevel('rail')===2 ? ui('Trains','Vlakovi') : ui('Rail tracks','Željezničke pruge')),
       on('toggleTerrainMap') && ui('Terrain','Reljef'),
       on('toggleStationDistances') && ui('Spacing','Razmaci'),
       on('toggleDemandLabels') && ui('Demand labels','Brojke na karti')
@@ -1092,29 +1106,12 @@
     if(neat!==label.textContent) label.textContent=neat;
     label.hidden=!neat;
   }
-  window.setTramTrackVisibility = async (value, { syncUrl = true } = {}) => {
-    if (!CAPABILITIES.referenceTransit) return;
-    tram.checked = value;
-    sync();
-    if (syncUrl && typeof window.syncMapLayersToUrl === 'function') window.syncMapLayersToUrl();
-    try {
-      const sim = await waitForTramSimApi();
-      if (tram.checked === value) sim.setTrackVisibility(value);
-    } catch {
-      tram.checked = false;
-      sync();
-      if (syncUrl && typeof window.syncMapLayersToUrl === 'function') window.syncMapLayersToUrl();
-      setStatusMessage(ui('Tram tracks unavailable.', 'Tramvajske pruge nisu dostupne.'), true);
-    }
-  };
-  tram.onchange=()=>window.setTramTrackVisibility(tram.checked);
-  if (window.__initialMapLayersFromUrl?.tram && CAPABILITIES.referenceTransit) {
-    void window.setTramTrackVisibility(true, { syncUrl: false });
-  }
+  window.refreshExistingNetworks = sync;
+  if (window.__initialMapLayersFromUrl?.tram) void setTramTrackVisibility(true, { syncUrl: false });
   window.__mapLayersHydrated = true;
   root.addEventListener('change',()=>queueMicrotask(sync));
   const observer = new MutationObserver(sync);
-  for(const node of [list, grid,label, id('toggleReferenceRailProjectsText'),id('toggleTramStopsText'),id('toggleRailStationsText'),id('toggleTerrainMapText'),heat,id('loading'),trackLegendEl].filter(Boolean)){
+  for(const node of [list, grid,label, id('toggleTerrainMapText'),heat,id('loading'),trackLegendEl].filter(Boolean)){
     observer.observe(node,{childList:true,subtree:true,attributes:true,attributeFilter:['class','disabled']});
   }
   new MutationObserver(()=>{
@@ -1122,6 +1119,5 @@
     sync();
   }).observe(draw,{attributes:true,attributeFilter:['class']});
   for(const el of [projectBox,pointStats]) new MutationObserver(sync).observe(el,{attributes:true,attributeFilter:['class']});
-  updateReferenceRailProjectsButton();
   sync();
 })();

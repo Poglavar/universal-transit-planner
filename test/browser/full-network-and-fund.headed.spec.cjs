@@ -204,12 +204,13 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
     await expect(page.locator('.density-layer-group #densityModeControl')).toHaveCount(1);
     await expect(page.locator('.density-layer-group #togglePublicLand')).toHaveCount(0);
 
-    // Legacy tram / rail labels among the map layers
-    await expect(page.locator('#toggleTramStopsText')).toHaveText('Postojeći tramvaj');
-    await expect(page.locator('#toggleRailStationsText')).toHaveText('Postojeća željeznica');
+    // Today's trams and trains: one control each, off, tracks only, or with vehicles
+    await expect(page.locator('#existingNetworks [data-network]')).toHaveCount(2);
+    await expect(page.locator('[data-network="tram"] button')).toHaveText(['Skriveno', 'Pruge', 'S vozilima']);
 
     // Settings tab: orange Report an issue button and theme switch
     await page.locator('#openSettingsPanel').click();
+    await page.locator('#openSettingsPanel').click(); // a tab, so a second click stays
     const reportBg = await page.locator('#plannerFeedback').evaluate(el => getComputedStyle(el).backgroundColor);
     expect(reportBg).toBe('rgb(234, 88, 12)');
     await page.locator('#themeSwitch [data-theme-choice="dark"]').click();

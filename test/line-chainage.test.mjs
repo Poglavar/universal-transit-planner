@@ -94,7 +94,6 @@ test('the dialog uses the selected working profile and project stops without loa
             __lineChainage: api,
             __lineChainageDialog: { open(line, opts) { result = { line, opts }; } },
         },
-        openChainageBtn: {}, setPopupButtonBusy() {}, clearPopupButtonBusy() {},
         ui: (en, hr) => hr, projectIsReference: () => false,
         trackHasFreshAslProfile: t => t === track,
         elevationDockTargetTrack: () => track,
@@ -104,7 +103,7 @@ test('the dialog uses the selected working profile and project stops without loa
         fetchJsonOrNull: () => assert.fail('unexpected API request'),
     };
     const run = vm.runInNewContext(transit.slice(transit.indexOf('function chainageTrack()'),
-        transit.indexOf('function refreshChainageButton()')) + '\nopenChainageDialog', runtime);
+        transit.indexOf('// The structures and the chainage of a track, on its row')) + '\nopenChainageDialog', runtime);
     await run();
     assert.equal(result.opts.proposal, true);
     assert.equal(result.line.segments[0].name, 'Trasa 2');

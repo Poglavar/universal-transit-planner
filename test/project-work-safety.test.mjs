@@ -46,7 +46,7 @@ function loader(overrides = {}) {
         project: { tracks: [], stations: [] },
         loadingDiv: { classList: { add: () => events.push('hide spinner'), remove: noop } },
         setStatusMessage: (text, isError) => { if (isError) events.push(`error: ${text}`); },
-        refreshChainageButton: noop, scheduleTrackProblemOutlines: noop, console: { error: noop },
+        refreshChainageButtons: noop, scheduleTrackProblemOutlines: noop, console: { error: noop },
         PRICING_API: { clearObjectCosts: scope => events.push(`clear ${scope}`), objectCostScope: id => id ?? 'draft' },
         fetch: url => { const reply = Promise.withResolvers(); replies.set(url.split('/').at(-1), reply); return reply.promise; },
         normalizeSavedProjectData: data => data,

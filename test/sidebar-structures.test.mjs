@@ -34,11 +34,8 @@ function fixture() {
 
 test('the sidebar and shared links open the same structures and elevation view', () => {
     const sidebar = source('planner-sidebar.js');
-    assert.ok(sidebar.indexOf("id('openChainage')") < sidebar.indexOf('nav.replaceChildren('),
-        'openChainage must be captured before nav.replaceChildren detaches it');
     assert.match(sidebar, /files\.prepend\(viewer,\s*ugt\)/);
-    assert.match(sidebar, /files\.append\(chain,\s*objects,\s*sectionBtn\)/);
-    assert.match(sidebar, /objects\.onclick\s*=\s*openSidebarStructures/);
+    assert.match(transit, /dataset\.trackTool === 'structures'\) openSidebarStructures\(track\);\s+else void openChainageDialog\(track\);/);
     const deepLink=transit.slice(transit.indexOf("const structures = urlParams.get('structures')"));
     assert.match(deepLink,/openStructuresWithProfile\(track\)/);
     const {scope,calls,solved}=fixture();
@@ -53,6 +50,12 @@ test('selected track wins on a multi-track project, and closing early cancels au
     scope.openSidebarStructures();
     scope.open=false;
     scope.frame();
+    assert.deepEqual(calls,[['edit',other.id],'panel']);
+});
+
+test('the button on a row opens the structures of that track', () => {
+    const {scope,calls,other}=fixture();
+    scope.openSidebarStructures(other);
     assert.deepEqual(calls,[['edit',other.id],'panel']);
 });
 

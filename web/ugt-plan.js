@@ -139,5 +139,37 @@
         return change({ buildings: [...buildings], cleared: [...cleared] }, month);
     }
 
-    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, cityPlots, overlapM2, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny });
+    // The plans published for a city: { cid, title, at: [lat, lng] }, newest first. A plan published again under the same
+    // name is a new version, so only the latest of each name is listed.
+    const LIST_PAGE = 50, LIST_PAGES = 10;
+    async function published(apiUrl, city, fetchImpl = root.fetch.bind(root)) {
+        const byTitle = new Map();
+        for (let offset = 0, page = 0; offset !== null && page < LIST_PAGES; page += 1) {
+            const url = new URL('plans', apiUrl);
+            url.search = new URLSearchParams({ city, limit: LIST_PAGE, offset });
+            const response = await fetchImpl(url.href);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const { plans, nextOffset } = await response.json();
+            for (const { cid, title, content } of plans) {
+                const at = String(content?.view?.at || '').split(',').slice(0, 2).map(Number);
+                if (title && at.length === 2 && at.every(Number.isFinite) && !byTitle.has(title)) byTitle.set(title, { cid, title, at });
+            }
+            offset = nextOffset;
+        }
+        return [...byTitle.values()];
+    }
+
+    // Those to offer, nearest to the middle of the map first: the ones in view or close to it, or with a search every
+    // one whose name has all its words.
+    const NEARBY_M = 5000;
+    const plain = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+    function choices(plans, { search = '', centre, inView, taken = [] }) {
+        const words = plain(search).split(/\s+/).filter(Boolean);
+        const metres = ([lat, lng]) => Math.hypot(lat - centre.lat, (lng - centre.lng) * Math.cos(centre.lat * Math.PI / 180)) * 111320;
+        return plans.filter(({ cid }) => !taken.includes(cid)).map(plan => ({ ...plan, distanceM: metres(plan.at) }))
+            .filter(plan => (words.length ? words.every(word => plain(plan.title).includes(word)) : plan.distanceM <= NEARBY_M || inView(plan.at)))
+            .sort((a, b) => a.distanceM - b.distanceM);
+    }
+
+    root.UgtPlan = Object.freeze({ DAYS_PER_MONTH, cidOf, load, published, choices, cityPlots, overlapM2, timeline, bills, withPurchases, overlap, phase, reach, change, progress, reachedByAny });
 })(globalThis);

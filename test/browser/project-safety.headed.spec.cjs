@@ -262,7 +262,7 @@ test('a fast calendar hides vehicles, and a changed setting takes the game off t
   await page.locator('[data-fund-speed]', { hasText: '20 s' }).click();
   await expect(page.locator('body')).toHaveClass(/are-vehicles-hidden/);
   await expect(page.locator('#toggleGameVehicles')).toBeDisabled();
-  await page.locator('[data-fund-speed="1"]').click();
+  await page.locator('[data-fund-speed]', { hasText: '3 min' }).click();
   await expect(page.locator('body')).not.toHaveClass(/are-vehicles-hidden/);
   await expect(page.locator('[data-fund-field="ranked"]')).toBeEmpty();
   await page.locator('.b-fund-params > summary').click();
