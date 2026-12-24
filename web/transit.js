@@ -918,6 +918,7 @@ function syncSidebarDom() {
 function setSidebarOpen(open) {
     // The phone menu fills the viewport. Leave the editor open beneath it.
     if (open && mobileSidebarMedia.matches && isCivilObjectsPanelOpen()) closeCivilObjectsPanel();
+    structuresHidSidebar = false;
     sidebarOpen = open;
     // On mobile, opening the sidebar dismisses ordinary object details so the
     // two stacked panels do not fight for space. The exclusive edit mode keeps
@@ -4026,6 +4027,7 @@ function showCivilObjectOnMap(entryIndex, objectIndex) {
 // What the structures list replaced when it opened a route's heights for
 // editing, so closing the list puts it back. Null when it opened nothing.
 let structuresCameFrom = null;
+let structuresHidSidebar = false;   // the list closed the open side panel
 
 function closeStructuresProfile() {
     const before = structuresCameFrom;
@@ -4074,7 +4076,9 @@ function openCivilObjectsPanel() {
     // to its ⓘ chip. All three are the app's own existing "get small" gestures
     // rather than a fourth kind of hiding, so one click brings any of them back
     // with the panel still open.
+    const hidSidebar = structuresHidSidebar || (sidebarOpen && !mobileSidebarMedia.matches);
     setSidebarOpen(false);
+    structuresHidSidebar = hidSidebar;
     // Collapsing the tools also LEAVES whatever mode they armed, which would
     // discard a track being drawn — so a draft in progress keeps them open. A
     // read-only list must not throw away work to make room for itself.
@@ -4095,6 +4099,8 @@ function closeCivilObjectsPanel() {
     syncCivilObjectsLink();
     syncViewportChrome();
     clearCivilObjectLocate();
+    if (structuresHidSidebar && !mobileSidebarMedia.matches) setSidebarOpen(true);
+    structuresHidSidebar = false;
     closeStructuresProfile();
 }
 
@@ -11528,10 +11534,11 @@ function trackElectrificationSummaryLabel(track) {
     if (summary.status === 'conductor-rail') {
         return ui(`Third rail · ${formatTrackElectrificationLength(summary.totalM)}`, `Treća tračnica · ${formatTrackElectrificationLength(summary.totalM)}`);
     }
-    if (summary.status === 'none') return 'Nije elektrificirana';
-    if (summary.status === 'unknown') return 'Nepoznato';
-    return `${formatTrackElectrificationLength(summary.electrifiedM)} od `
-        + `${formatTrackElectrificationLength(summary.totalM)} elektrificirano`;
+    if (summary.status === 'none') return ui('Not electrified', 'Nije elektrificirana');
+    if (summary.status === 'unknown') return ui('Unknown', 'Nepoznato');
+    const electrified = formatTrackElectrificationLength(summary.electrifiedM);
+    const total = formatTrackElectrificationLength(summary.totalM);
+    return ui(`${electrified} of ${total} electrified`, `${electrified} od ${total} elektrificirano`);
 }
 
 // Where the electrification value comes from, as a small note under it:

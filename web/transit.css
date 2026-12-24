@@ -47,17 +47,21 @@ button *,
 }
 
 /* --- Sidebar --- */
+/* Fixed, so the closed panel waiting beyond the right edge can never be
+   scrolled into the page. */
 #controls {
-    position: absolute; top: var(--visual-viewport-top); right: 10px; z-index: 1200;
+    position: fixed; top: var(--visual-viewport-top); right: 10px; z-index: 1200;
     background: rgba(255, 255, 255, 0.55); padding: 10px 15px 15px; border-radius: 5px;
     backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     box-shadow: 0 0 15px rgba(0,0,0,0.2); width: 280px;
-    transition: right 0.25s ease;
+    transition: right 0.25s ease, visibility 0s;
     max-height: calc(100vh - 20px); overflow-y: auto; box-sizing: border-box;
 }
 #controls.collapsed {
     right: -120vw;
     pointer-events: none;
+    visibility: hidden; /* once it has slid out; Tab skips it */
+    transition: right 0.25s ease, visibility 0s 0.25s;
 }
 
 #controlsScrim { display: none; }

@@ -57,6 +57,10 @@
     --chart-handle-bg: #ffffff;
     --chart-chip-bg: rgba(255, 255, 255, 0.96);
     --chart-chip-text: #1e293b;
+    --chart-station: #1d4ed8;
+    --chart-fault: #dc2626;
+    --chart-above: #0d6b6b;
+    --chart-below: #8a4b12;
 }
 
 /* Dark theme variables (automatic OS preference OR explicit data-theme="dark") */
@@ -112,6 +116,10 @@
     --chart-handle-bg: #0f172a;
     --chart-chip-bg: rgba(15, 23, 42, 0.96);
     --chart-chip-text: #f8fafc;
+    --chart-station: #93c5fd;
+    --chart-fault: #f87171;
+    --chart-above: #5eead4;
+    --chart-below: #fdba74;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -164,6 +172,10 @@
         --chart-handle-bg: #0f172a;
         --chart-chip-bg: rgba(15, 23, 42, 0.96);
         --chart-chip-text: #f8fafc;
+        --chart-station: #93c5fd;
+        --chart-fault: #f87171;
+        --chart-above: #5eead4;
+        --chart-below: #fdba74;
     }
 }
 

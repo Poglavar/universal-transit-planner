@@ -52,6 +52,17 @@ for (const width of [1280, 390]) {
     await expect(panel).toBeHidden();
     await expect(page.locator('#elevationDock')).toBeHidden(); // the list brought it, so it goes with it
     expect(await page.evaluate(() => currentMode)).toBe('explore');
+    if (width > 768) {
+      // The side panel it closed is back. With a track selected and the panel
+      // closed, the panel's rows must not pull the page sideways.
+      await expect(page.locator('body')).toHaveClass(/sidebar-open/);
+      expect(await page.evaluate(() => {
+        setSidebarOpen(false);
+        selectObject('track', project.tracks[0].id, project.tracks[0]);
+        return [document.documentElement.scrollLeft, document.documentElement.scrollWidth > innerWidth];
+      })).toEqual([0, false]);
+      await page.evaluate(() => { deselectObject(); setSidebarOpen(true); });
+    }
     expect(new URL(page.url()).searchParams.has('structures')).toBe(false);
     await page.goto(url.href);
     await expect(panel).toBeVisible();
