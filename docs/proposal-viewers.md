@@ -76,9 +76,10 @@ All of the first contract, and:
 
 | Direction | Message |
 | --- | --- |
-| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, whenDrawn }`, each part optional |
+| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, whenDrawn, whenThere }`, each part optional |
 | viewer → planner | `{ type: 'viewer:drawn', whenDrawn }`: the view that was asked for is on the screen |
 | viewer → planner | `{ type: 'viewer:stuck', whenDrawn }`: nothing more of that view arrives; without `whenDrawn`, the viewer could not start |
+| viewer → planner | `{ type: 'viewer:there', whenThere }`: the camera has got to the view it was sent to |
 | viewer → planner | `{ type: 'viewer:view', view }`: the camera is no longer where the planner sent it |
 | viewer → planner | `{ type: 'viewer:leave' }`: `3` was pressed inside the viewer, back to the flat map |
 
@@ -95,6 +96,8 @@ All of the first contract, and:
 - `whenDrawn`: a number. The viewer sends the last one back once everything its view
   calls for is drawn: ground, buildings, the proposal, and detailed models, trees and
   timetables unless they take over 15 seconds longer.
+- `whenThere`: a number, sent back when the camera's flight to `view` ends, whether or not
+  everything there is drawn. A newer `view` calls it off.
 
 The viewer loads unseen, at its real size, under the flat map, which stays in use with
 a spinner on **3D**; it is swapped in when it says the view is drawn. Moving the flat
@@ -103,6 +106,12 @@ viewer says it is stuck (the city map does after 20 seconds in which no piece of
 view's ground or buildings came), the planner stops waiting and says that the data is
 not arriving; after 90 seconds it gives up in any case. A viewer of the first contract cannot say
 when it is done and is shown as soon as it runs.
+
+The way back is the way in, reversed. The page is the flat map's from the moment 3D is
+left, and that map already lies underneath at the place 3D shows; the viewer is sent
+to look straight down on it, north up, and fades once it says that it is there (or
+after 3 seconds). Pressing **3D** meanwhile rises again; a click on the map, or a move
+of it by the planner, ends the flight at once. A viewer of the first contract only fades.
 
 The spot being pointed at comes as a `view` too, so a viewer of this contract gets no
 `reljef:focus`. The Zagreb city map speaks it; the relief viewer speaks the first.

@@ -9,9 +9,12 @@ const VIEWER = `<!doctype html><title>viewer</title><script>
   window.told = [];
   // Draws at once, unless a test has it hold back (window.hold).
   window.drawn = whenDrawn => parent.postMessage({ type: 'viewer:drawn', whenDrawn }, '*');
+  // Its camera is there at once, unless a test keeps it on its way (window.flying).
+  window.there = whenThere => parent.postMessage({ type: 'viewer:there', whenThere }, '*');
   addEventListener('message', event => {
     told.push(event.data);
     if (event.data.whenDrawn && !new URLSearchParams(location.search).has('hold')) drawn(event.data.whenDrawn);
+    if (event.data.whenThere && !window.flying) there(event.data.whenThere);
   });
   parent.postMessage({ type: 'reljef:ready' }, '*');
 </script>`;
@@ -105,6 +108,7 @@ test('the flat map stays in use until the viewer has drawn its view', async ({ p
 
   // Pressed again while it loads, 3 calls it off.
   await in2D(page).click();
+  await expect(page.locator('.view-3d')).toBeHidden();
   await page.keyboard.press('3');
   await expect(in3D(page)).toHaveAttribute('aria-busy', 'true');
   await page.keyboard.press('3');
@@ -156,6 +160,57 @@ test('looked at and not moved, the flat map comes back as it was; moved, it foll
   expect(zoom).toBeCloseTo(16, 1);
   expect(Math.abs(lat - 45.81)).toBeLessThan(0.002);
   expect(Math.abs(lon - 15.98)).toBeLessThan(0.006);
+});
+
+test('left, 3D comes down to the flat map under it and then gives way to it', async ({ page }) => {
+  await openSaved(page);
+  await in3D(page).click();
+  await told(page);
+  const panel = page.locator('.view-3d');
+  await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+  await viewer(page).evaluate(() => { window.flying = true; });
+  await say(page, { type: 'viewer:view', view: { lat: 45.81, lon: 15.98, metresPerPixel: 1.665, bearing: 30, tilt: 40 } });
+  await expect.poll(() => address(page).bearing).toBe('30');
+
+  // The page is the flat map's at once, and that lies where 3D comes down.
+  await in2D(page).click();
+  await expect(in2D(page)).toHaveAttribute('aria-pressed', 'true');
+  expect(address(page).view).toBeUndefined();
+  expect(await page.evaluate(() => map.getZoom())).toBeCloseTo(16, 1);
+  await expect.poll(async () => lastPart(await told(page), 'view').tilt).toBe(0);
+  const down = lastPart(await told(page), 'view');
+  expect(down.bearing).toBe(0);
+  expect(down.lat).toBeCloseTo(45.81, 5);
+  expect(down.lon).toBeCloseTo(15.98, 5);
+  expect(down.metresPerPixel).toBeCloseTo(1.665, 3);
+  await expect(panel).toHaveCSS('opacity', '1');
+
+  // Pressed again on the way, 3D rises to where it was looked at from.
+  await in3D(page).click();
+  await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'false');
+  await expect.poll(async () => lastPart(await told(page), 'view')).toEqual({ bearing: 30, tilt: 40 });
+  await expect(panel).toHaveCSS('opacity', '1');
+
+  // Word of the flight that was called off counts for nothing; of the last one, it ends it.
+  const called = lastPart(await told(page), 'whenThere');
+  await in2D(page).click();
+  await expect.poll(async () => lastPart(await told(page), 'whenThere')).toBe(called + 1);
+  await viewer(page).evaluate(number => there(number), called);
+  await page.waitForTimeout(400);
+  await expect(panel).toHaveCSS('opacity', '1');
+  await viewer(page).evaluate(number => there(number), called + 1);
+  await expect(panel).toBeHidden();
+
+  // A click on the map does not wait for it, and is not a click on the flat map.
+  await in3D(page).click();
+  await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => { window.clicks = 0; map.on('click', () => { window.clicks += 1; }); });
+  await in2D(page).click();
+  await expect(panel).toBeVisible();
+  await page.mouse.click(300, 400);
+  await expect(panel).toBeHidden({ timeout: 1000 });
+  expect(await page.evaluate(() => window.clicks)).toBe(0);
 });
 
 test('3D follows the clock and the planner\'s own moves', async ({ page }) => {

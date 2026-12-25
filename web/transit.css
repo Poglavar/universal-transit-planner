@@ -3520,6 +3520,8 @@ body.is-3d .planner-cab-hint { display: none; }
 /* Loading: laid out at its size, so that it draws the right view, but not seen. */
 .view-3d.is-waiting[data-size="full"], .view-3d.is-waiting .view-3d-frame { opacity: 0; }
 .view-3d.is-waiting[data-size="full"] { transition: none; }
+/* Down at the flat map again, it gives way to it. */
+.view-3d.is-leaving[data-size="full"] { opacity: 0; }
 .view-3d[data-size="full"] .view-3d-header { display: none; }
 /* A viewer that cannot be told what the panels cover gets only the rest of the map. */
 .view-3d[data-size="full"][data-places="beside"] {
