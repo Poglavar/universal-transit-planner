@@ -339,8 +339,6 @@ test.describe('editing the network', () => {
       const toast = document.querySelector('.toast:last-child');
       toast.id = 'toastOverNode';
       toast.style.animation = 'none';
-      // The container's transform would make it the frame of a fixed child.
-      toast.parentElement.style.transform = 'none';
       toast.style.position = 'fixed';
       const box = toast.getBoundingClientRect();   // measured once it has its own width
       toast.style.left = `${x - box.width / 2}px`;

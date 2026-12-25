@@ -39,7 +39,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261225-2">
+    <link rel="stylesheet" href="transit.css?v=20261225-3">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261224-9">
     <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-2">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
@@ -47,8 +47,8 @@
          before the loader at the end of <body> would add them, and the unstyled curtain
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
-    <link href="planner-sidebar.css?v=20261224-12" rel="stylesheet">
-    <link rel="stylesheet" href="theme.css?v=20261225-1">
+    <link href="planner-sidebar.css?v=20261225-1" rel="stylesheet">
+    <link rel="stylesheet" href="theme.css?v=20261225-2">
 </head>
 
 <body data-page="planner">
@@ -381,10 +381,8 @@
         <button type="button" class="station-3d-campaign-curtain-cancel">Prikaži kartu</button>
         <div class="station-3d-campaign-curtain-diagnostics" hidden></div>
     </div>
-    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
-    <!-- Ephemeral "press K / click the train" banner after a project opens on the map. -->
-    <div id="plannerCabHint" class="planner-cab-hint hidden" role="status" aria-live="polite"></div>
-    <div id="mapLoaderOverlay" class="map-loader-overlay" style="display:none"></div>
+    <!-- Short messages that go away on their own (messages.js). -->
+    <div id="messages" class="messages" role="status" aria-live="polite"></div>
 
     <div id="gameLogModal" class="modal-overlay hidden">
         <div class="modal info-modal game-log-modal" role="dialog" aria-modal="true" aria-labelledby="gameLogTitle">
@@ -707,6 +705,7 @@
     <script src="planner-grade/grade-solver.js?v=20261218-2"></script>
     <script src="planner-cab-target.js?v=20260727-1"></script>
     <script src="planner-cab-hint.js?v=20261217-1"></script>
+    <script src="messages.js?v=20261225-1"></script>
     <script src="planner-grade/profile-fixpoint.js?v=20260727-1"></script>
     <script src="planner-grade/vertical-profile.js?v=20261224-9"></script>
     <script src="planner-grade/terrain-profile-fetch.js?v=20260802-1"></script>
@@ -757,8 +756,8 @@
     <script src="demand-models.js?v=20261224-15"></script>
     <script src="planned-network.js?v=20261224-16"></script>
     <script src="budget-game.js?v=20261224-16"></script>
-    <script src="transit.js?v=20261225-1"></script>
-    <script src="section-picker.js?v=20261225-1"></script>
+    <script src="transit.js?v=20261225-2"></script>
+    <script src="section-picker.js?v=20261225-2"></script>
     <script src="works-progress.js?v=20261224-15"></script>
     <script src="game-replay.js?v=20261225-1"></script>
     <!-- window.view3d: the 3D view, over the whole map or beside the height profile. After

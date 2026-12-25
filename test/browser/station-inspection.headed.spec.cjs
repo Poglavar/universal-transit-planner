@@ -175,10 +175,10 @@ test('Croatian station details fetch parcels on inspection and change units loca
   await expect(page.locator('#civilObjectsPanel')).toBeHidden();
   expect(calls).toBe(0);
   await page.evaluate(() => {
-    document.getElementById('plannerCabHint').classList.remove('hidden');
+    messages.show('Pritisni K', { kind: 'cab' });
     project.stations[0].markerLayer.getElement().click();
   });
-  await expect(page.locator('#plannerCabHint')).toBeHidden();
+  await expect(page.locator('.toast[data-kind="cab"]')).toHaveCount(0);
   const sheet = page.locator('#selectionSheet');
   await expect(sheet).toContainText('Trasa 1 (1000 mm, površina)');
   await expect(sheet).toContainText('5,0 mil. EUR');

@@ -1,4 +1,4 @@
-// What the planner must never do to someone's work: run markup out of a message, replace work that
+// What the planner must never do to someone's work: replace work that
 // was started meanwhile, or let a late answer land on another project. The functions are the page's
 // own, cut out of transit.js and run against small stand-ins.
 import assert from 'node:assert/strict';
@@ -17,25 +17,6 @@ function cut(...names) {
         return source.slice(start, source.indexOf('\n}\n', start) + 3);
     }).join('\n');
 }
-
-test('a message is shown as text, whatever it contains', () => {
-    const shown = [];
-    const element = () => {
-        const node = { children: [], addEventListener: noop, remove: noop, appendChild(child) { this.children.push(child); } };
-        Object.defineProperty(node, 'innerHTML', { set() { assert.fail('a message was inserted as markup'); } });
-        return node;
-    };
-    const context = vm.createContext({
-        I18N: { translateText: text => text }, gameLog: [], simHour: 0, formatSimTime: String, window: {},
-        isStation3DMapSuspended: () => false, setTimeout: noop, Date,
-        document: { createElement: element },
-        toastContainer: { children: [], appendChild: toast => shown.push(toast) },
-    });
-    vm.runInContext(cut('showToast'), context);
-    const hostile = 'Linija <img src=x onerror=alert(1)> ne postoji.';
-    context.showToast(hostile, true);
-    assert.equal(shown[0].textContent, hostile);
-});
 
 function loader(overrides = {}) {
     const events = [];

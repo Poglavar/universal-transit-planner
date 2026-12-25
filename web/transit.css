@@ -301,149 +301,86 @@ body.sidebar-open .map-action-toolbar {
 }
 .track-ramp-label-underground { background: #9333ea; }
 .track-ramp-label-elevated { color: #422006; background: #eab308; }
-/* Toast notifications — bottom-center ephemeral messages */
-.toast-container {
+/* Short messages that go away on their own (messages.js): one look for all, in the middle of the part
+   of the screen that no open panel covers. */
+.messages {
     position: fixed;
-    bottom: calc(24px + var(--elevation-dock-height, 0px));
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 2000;
+    top: var(--free-top, 0px);
+    left: var(--free-left, 0px);
+    width: calc(var(--free-right, 100vw) - var(--free-left, 0px));
+    height: calc(var(--free-bottom, 100dvh) - var(--free-top, 0px));
+    z-index: 2100;
+    box-sizing: border-box;
+    padding: 12px;
     display: flex;
     flex-direction: column-reverse;
+    align-items: center;
+    justify-content: center;
     gap: 8px;
     pointer-events: none;
-    max-width: min(420px, calc(100vw - 32px));
 }
-/* A toast never takes a click meant for what is under it (a route node, the
-   map); only its link and its action button do. */
+/* A message never takes a click meant for what is under it (a route node, the
+   map); only its action button does. */
 .toast {
+    --toast-stays: 3.2s;
+    box-sizing: border-box;
+    max-width: min(420px, 100%);
+    padding: 11px 18px;
+    border: 1px solid var(--border-default);
+    border-radius: 12px;
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-md);
+    font-size: 0.9rem;
+    line-height: 1.45;
+    text-align: center;
+    overflow-wrap: anywhere;
     pointer-events: none;
-    padding: 10px 16px;
-    border-radius: 8px;
-    font-size: 0.84rem;
-    line-height: 1.4;
-    color: #1e293b;
-    background: #ffffffee;
-    border: 1px solid #cbd5e1;
-    box-shadow: 0 4px 16px rgba(15,23,42,0.14);
-    animation: toast-in 0.25s ease, toast-out 0.3s ease 3.2s forwards;
+    animation: toast-in 0.25s ease, toast-out 0.3s ease var(--toast-stays) forwards;
 }
+.toast.is-long { --toast-stays: 7.2s; }
 .toast.toast-error {
-    color: #991b1b;
-    background: #fef2f2ee;
-    border-color: #fecaca;
+    border-color: var(--status-danger-border);
+    background: linear-gradient(var(--status-danger-tint), var(--status-danger-tint)), var(--surface-elevated);
+    color: var(--status-danger);
 }
-.toast a { color: #2563eb; text-decoration: underline; pointer-events: auto; }
-/* Toasts with an action button stay on screen longer so it can be clicked */
-.toast.toast-with-action {
-    animation: toast-in 0.25s ease, toast-out 0.3s ease 7.2s forwards;
+.toast kbd {
+    display: inline-block;
+    min-width: 1.4em;
+    padding: 1px 7px;
+    border: 1px solid var(--border-strong);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    background: var(--surface-control);
+    font: 700 0.95em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .toast-action-btn {
     pointer-events: auto;
     display: block;
-    margin-top: 8px;
-    padding: 4px 10px;
-    border: 1px solid #2563eb;
-    border-radius: 6px;
-    background: #eff6ff;
-    color: #2563eb;
-    font-size: 0.82rem;
+    width: fit-content;
+    margin: 8px auto 0;
+    padding: 5px 14px;
+    border: 1px solid var(--accent-border);
+    border-radius: 8px;
+    background: var(--accent-tint);
+    color: var(--accent-primary);
+    font-size: 0.85rem;
     font-weight: 600;
     cursor: pointer;
 }
-.toast-action-btn:hover { background: #dbeafe; }
+.toast-action-btn:hover:not(:disabled) { background: var(--surface-control-hover); }
 @keyframes toast-in {
     from { opacity: 0; transform: translateY(12px); }
-    to   { opacity: 1; transform: translateY(0); }
+    to   { opacity: 1; transform: none; }
 }
 @keyframes toast-out {
-    from { opacity: 1; }
+    from { opacity: 1; transform: none; }
     to   { opacity: 0; transform: translateY(-8px); }
 }
-
-/* Cab hint — top-centre banner after a project opens on the map, telling a
-   newcomer how to get into the cab (K, or the train icon). It fades away on
-   its own; transit.js removes it on the out-animation's end, or at once when
-   the cab actually opens. pointer-events none: it must never block the map. */
-.planner-cab-hint {
-    position: fixed;
-    top: calc(var(--visual-viewport-top, 0px) + 14px);
-    /* left/right 0 + auto margins centre it without capping the shrink-to-fit
-       width at half the viewport, which left:50% does. */
-    left: 0;
-    right: 0;
-    margin: 0 auto;
-    width: fit-content;
-    z-index: 2100;
-    max-width: min(520px, calc(100vw - 32px));
-    padding: 10px 18px;
-    border-radius: 999px;
-    font-size: 0.92rem;
-    line-height: 1.4;
-    text-align: center;
-    color: #f8fafc;
-    background: rgba(15, 23, 42, 0.86);
-    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.28);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    pointer-events: none;
-    opacity: 0;
-}
-.planner-cab-hint kbd {
-    display: inline-block;
-    min-width: 1.4em;
-    padding: 1px 7px;
-    border-radius: 6px;
-    border: 1px solid rgba(248, 250, 252, 0.55);
-    border-bottom-width: 2px;
-    font: 700 0.95em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
-    color: #0f172a;
-    background: #f8fafc;
-}
-/* Ease in, hold, then a slow fade — the hold is the delay on the out keyframes. */
-.planner-cab-hint.is-showing {
-    animation: planner-cab-hint-in 0.4s ease both, planner-cab-hint-out 1.8s ease 7s forwards;
-}
-@keyframes planner-cab-hint-in {
-    from { opacity: 0; transform: translateY(-10px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes planner-cab-hint-out {
-    from { opacity: 1; }
-    to   { opacity: 0; }
-}
 @media (prefers-reduced-motion: reduce) {
-    /* A fade is not motion; the slide-in is. */
-    @keyframes planner-cab-hint-in {
-        from { opacity: 0; transform: none; }
-        to   { opacity: 1; transform: none; }
-    }
-}
-@media (max-width: 768px) {
-    /* Below the clock/speed widget and the floating toolbar buttons, which
-       own the top strip on a phone. */
-    .planner-cab-hint {
-        top: calc(var(--visual-viewport-top, 0px) + 96px);
-        font-size: 0.88rem;
-    }
-}
-
-/* Map overlay loader — shown during async operations on mobile */
-.map-loader-overlay {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 1100;
-    padding: 14px 24px;
-    border-radius: 12px;
-    background: rgba(15, 23, 42, 0.82);
-    color: white;
-    font-size: 0.9rem;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    pointer-events: none;
-    animation: toast-in 0.2s ease;
+    /* A fade is not motion. */
+    @keyframes toast-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes toast-out { from { opacity: 1; } to { opacity: 0; } }
 }
 
 /* Game log modal */
@@ -1274,6 +1211,7 @@ body.sidebar-open .map-action-toolbar {
 body.is-exporting #toggleControls,
 body.is-exporting #mapActionToolbar,
 body.is-exporting #loading,
+body.is-exporting #messages,
 body.is-exporting #sharePopup,
 body.is-exporting #infoModal,
 body.is-exporting #saveModal {
@@ -3102,7 +3040,6 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     /* The drawer owns the screen on a phone: the map tools must not show
        through beside it. */
     body.sidebar-open .map-action-toolbar { display: none; }
-    body.sidebar-open .toast-container { bottom: calc(16px + env(safe-area-inset-bottom)); }
     .map-action-panel {
         position: fixed;
         top: calc(var(--visual-viewport-top) + 64px + env(safe-area-inset-top));
@@ -3166,7 +3103,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .sim-clock-btn svg { width: 20px; height: 20px; }
     /* A phone's menu and the structures sheet cover the map controls. */
     body.objects-panel-open .track-level-legend:not(.is-sidebar-legend) { display: none; }
-    body:not(.work-bar-open):has(#selectionSheet:not(.hidden)) :is(#toggleControls.floating, .planner-cab-hint) { display: none; }
+    body:not(.work-bar-open):has(#selectionSheet:not(.hidden)) :is(#toggleControls.floating, .toast[data-kind="cab"]) { display: none; }
     /* Undo waits on the map between the card and the profile. */
     body:not(.work-bar-open):has(#selectionSheet:not(.hidden)) .map-action-toolbar {
         top: auto;
@@ -3180,7 +3117,6 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     #selectionSheet .popup-icon-btn { width: 44px; height: 44px; }
     .sel-popup-details .sel-row { gap: 6px; }
     .sel-catchment-group .sel-value { text-align: right; }
-    .toast-container { bottom: calc(16px + var(--elevation-dock-height, 0px) + env(safe-area-inset-bottom)); }
 }
 
 /* ─── Touch devices: suppress sticky hover states ─────────────────── */
@@ -3497,10 +3433,9 @@ body.objects-panel-open .elevation-dock {
 }
 @media (max-width: 387px) {
     .map-action-toolbar { top: 112px; right: auto; left: 12px; flex-direction: row; }
-    .planner-cab-hint { top: 172px; }
 }
 /* Trains are boarded on the flat map. */
-body.is-3d .planner-cab-hint { display: none; }
+body.is-3d .toast[data-kind="cab"] { display: none; }
 
 /* One frame, one of the map's own layers, at two sizes. Over the whole map it is
    the page's 3D mode, over the tiles and lines and under the scale and credit
@@ -3705,7 +3640,6 @@ body.work-bar-open .time-clock-revenue-hud { display: none; }
     /* The route panel is a bottom sheet here too; the task's own controls are
        in the top row (electrification is the one task that keeps a selection). */
     body.work-bar-open #selectionSheet { display: none; }
-    body.sidebar-open.work-bar-open .toast-container { bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
 .work-bar-btn-short { display: none; }
 @media (max-width: 480px) {

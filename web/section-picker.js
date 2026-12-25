@@ -104,7 +104,6 @@
         closeSidebarOnMobile();
         picked = { stations: station ? [station] : [], tracks: [] };
         card.hidden = false;
-        document.body.classList.add('is-choosing-section');
         render();
     }
 
@@ -112,7 +111,6 @@
         if (!active()) return;
         picked = section = quote = null;
         card.hidden = true;
-        document.body.classList.remove('is-choosing-section');
         draw();
     }
 

@@ -499,7 +499,7 @@
     border-color: var(--border-default);
 }
 
-/* Floating map controls, legends, clock, revenue HUD, toasts */
+/* Floating map controls, legends, clock, revenue HUD */
 :root[data-resolved-theme="dark"] .map-view-switch {
     border-color: var(--border-default);
     background: var(--surface-elevated);
@@ -527,7 +527,6 @@
 :root[data-resolved-theme="dark"] .track-level-legend,
 :root[data-resolved-theme="dark"] .terrain-map-legend,
 :root[data-resolved-theme="dark"] .time-clock-revenue-hud,
-:root[data-resolved-theme="dark"] .planner-cab-hint,
 :root[data-resolved-theme="dark"] .work-bar {
     background: var(--surface-elevated);
     color: var(--text-primary);
@@ -556,12 +555,6 @@
 :root[data-resolved-theme="dark"] .track-level-legend-swatch {
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
-:root[data-resolved-theme="dark"] .planner-cab-hint kbd {
-    background: var(--surface-control);
-    color: var(--text-primary);
-    border-color: var(--border-strong);
-    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.5);
-}
 :root[data-resolved-theme="dark"] .sim-panel {
     background: var(--surface-elevated);
     border-color: var(--border-default);
@@ -575,20 +568,6 @@
 }
 :root[data-resolved-theme="dark"] .sim-panel-row button:not(.sim-clock-play):hover {
     background: var(--surface-control-hover);
-}
-:root[data-resolved-theme="dark"] .toast {
-    background: var(--surface-card);
-    color: var(--text-primary);
-    border-color: var(--border-default);
-    box-shadow: var(--shadow-md);
-}
-:root[data-resolved-theme="dark"] .toast.toast-error {
-    background: #3b1219;
-    color: #fecaca;
-    border-color: rgba(248, 113, 113, 0.5);
-}
-:root[data-resolved-theme="dark"] .toast a {
-    color: var(--accent-primary);
 }
 :root[data-resolved-theme="dark"] .leaflet-bottom.leaflet-left {
     --map-mark-ink: #e2e8f0;
@@ -1861,12 +1840,6 @@ path.is-in-works {
 }
 .map-card-note:empty {
     display: none;
-}
-
-/* Messages stand above the open card instead of over its buttons. */
-body.is-choosing-section .toast-container {
-    top: calc(20px + env(safe-area-inset-top, 0px));
-    bottom: auto;
 }
 
 /* The section chosen on the map, and what it costs. */

@@ -691,7 +691,6 @@ const gaugePriceEls = {
     g1000: document.getElementById('gaugePriceG1000'),
     g1435: document.getElementById('gaugePriceG1435'),
 };
-const toastContainer = document.getElementById('toastContainer');
 const gameLogModal = document.getElementById('gameLogModal');
 const gameLogContent = document.getElementById('gameLogContent');
 const openGameLogBtn = document.getElementById('openGameLog');
@@ -775,10 +774,6 @@ function isStation3DMapSuspended() {
     return station3DMapSuspended;
 }
 
-function clearTransitToasts() {
-    if (toastContainer) toastContainer.innerHTML = '';
-}
-
 function refreshTransitMapAfter3D() {
     updateRevenueDisplay();
     updateSkyAnimation();
@@ -841,7 +836,7 @@ function setStation3DMapSuspended(active) {
     document.body.classList.toggle(STATION3D_SUSPEND_CLASS, next);
     if (next) {
         stopDemandClock();
-        clearTransitToasts();
+        window.messages.clear();
         ensureTrainAnimationLoop();
         return;
     }
@@ -939,15 +934,6 @@ function setSidebarOpen(open) {
 
 function closeSidebarOnMobile() {
     if (mobileSidebarMedia.matches && sidebarOpen) setSidebarOpen(false);
-}
-
-const mapLoaderOverlay = document.getElementById('mapLoaderOverlay');
-function showMapLoader(text) {
-    mapLoaderOverlay.textContent = text || 'Učitavanje...';
-    mapLoaderOverlay.style.display = '';
-}
-function hideMapLoader() {
-    mapLoaderOverlay.style.display = 'none';
 }
 
 function syncSidebarForViewport(force = false) {
@@ -9495,7 +9481,7 @@ function allocateLineNumber(preferredNumber) {
     return nextLineNumber++;
 }
 
-// action: optional { label, onClick } rendered as a button inside the toast
+// action: optional { label, onClick } rendered as a button inside the message (messages.js)
 // (e.g. a shortcut to the sidebar Linije tab from delete-guard messages).
 function showToast(message, isError = false, action = null) {
     if (!message) return;
@@ -9521,33 +9507,7 @@ function showToast(message, isError = false, action = null) {
         if (!isError || !plannerBootLoadingVisible()) return;
         revealPlannerMap();
     }
-    // Show toast
-    const toast = document.createElement('div');
-    const hasAction = Boolean(action?.label && typeof action.onClick === 'function');
-    toast.className = `toast${isError ? ' toast-error' : ''}${hasAction ? ' toast-with-action' : ''}`;
-    // Messages carry link parameters, server errors and names typed by other
-    // people, so they are text, never markup. A link goes in `action`.
-    toast.textContent = message;
-    if (hasAction) {
-        const actionBtn = document.createElement('button');
-        actionBtn.type = 'button';
-        actionBtn.className = 'toast-action-btn';
-        actionBtn.textContent = action.label;
-        actionBtn.addEventListener('click', () => {
-            toast.remove();
-            action.onClick();
-        });
-        toast.appendChild(actionBtn);
-    }
-    // Two at a time: a burst of messages must not stack up over the map. The
-    // oldest goes first (the container lays out newest on top).
-    while (toastContainer.children.length >= 2) toastContainer.firstElementChild.remove();
-    toastContainer.appendChild(toast);
-    toast.addEventListener('animationend', (e) => {
-        if (e.animationName === 'toast-out') toast.remove();
-    });
-    // Safety removal — actionable toasts linger longer so the button can be used
-    setTimeout(() => toast.remove(), hasAction ? 8000 : 4000);
+    window.messages.show(message, { isError, action: action?.label && typeof action.onClick === 'function' ? action : null });
 }
 
 // Keep backward-compatible alias used throughout
@@ -9575,40 +9535,25 @@ document.addEventListener('pointerup', event => {
     showToast(reason || ui('Please wait for loading to finish.', 'Pričekajte da se učitavanje dovrši.'));
 }, true);
 
-// Ephemeral top-centre banner after a project opens on the map: how to get
-// into the cab. The wording (and the no-train silence) is planner-cab-hint.js;
-// the timing is CSS — the element removes itself when its fade has finished,
-// and openPlannerTrainCab drops it at once, since by then it has been obeyed.
-const plannerCabHintEl = document.getElementById('plannerCabHint');
+// Says how to get into the cab after a project opens on the map. The wording (and the no-train
+// silence) is planner-cab-hint.js; it goes at once when it has been obeyed.
 function showPlannerCabHint() {
-    if (!plannerCabHintEl || !window.__plannerCabHint || isStation3DMapSuspended() || selectedObject?.type === 'station') return;
+    if (isStation3DMapSuspended() || selectedObject?.type === 'station') return;
     const hint = window.__plannerCabHint.plannerCabHint({
         hasTrain: Boolean(window.__plannerCabTarget.pickCabTarget(project, null)),
         coarsePointer: window.matchMedia('(pointer: coarse)').matches,
         language: UI_LANGUAGE,
     });
     if (!hint) return;
-    plannerCabHintEl.replaceChildren(hint.lead);
+    const words = [hint.lead];
     if (hint.key) {
-        const kbd = document.createElement('kbd');
-        kbd.textContent = hint.key;
-        plannerCabHintEl.append(' ', kbd, ' ');
+        const key = document.createElement('kbd');
+        key.textContent = hint.key;
+        words.push(' ', key, ' ');
     }
-    if (hint.rest) plannerCabHintEl.append(hint.rest);
-    plannerCabHintEl.classList.remove('hidden', 'is-showing');
-    void plannerCabHintEl.offsetWidth; // restart the animation on a repeat show
-    plannerCabHintEl.classList.add('is-showing');
+    window.messages.show([...words, hint.rest], { kind: 'cab' });
 }
-function hidePlannerCabHint() {
-    if (!plannerCabHintEl) return;
-    plannerCabHintEl.classList.add('hidden');
-    plannerCabHintEl.classList.remove('is-showing');
-}
-if (plannerCabHintEl) {
-    plannerCabHintEl.addEventListener('animationend', (e) => {
-        if (e.animationName === 'planner-cab-hint-out') hidePlannerCabHint();
-    });
-}
+const hidePlannerCabHint = () => window.messages.hide('cab');
 
 function renderGameLog() {
     if (gameLog.length === 0) {
