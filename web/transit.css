@@ -2140,9 +2140,9 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     margin: 4px 0;
     padding: 5px 8px;
     border-radius: 6px;
-    background: #fef2f2;
-    border: 1px solid #fca5a5;
-    color: #b0322c;
+    background: var(--status-danger-tint);
+    border: 1px solid var(--status-danger-border);
+    color: var(--status-danger);
     font-size: 0.85em;
 }
 /* An underground station whose route cannot carry its straight 170 m box. */
@@ -2151,8 +2151,8 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     margin: 4px 0;
     padding: 6px 8px;
     border-radius: 6px;
-    background: #fef2f2;
-    border: 1px solid #fca5a5;
+    background: var(--status-danger-tint);
+    border: 1px solid var(--status-danger-border);
 }
 .sel-popup-details .sel-row-warning .sel-label { color: #b91c1c; white-space: nowrap; }
 .sel-popup-details .sel-row-warning .sel-value {

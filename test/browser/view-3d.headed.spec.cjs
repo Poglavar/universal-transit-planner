@@ -20,7 +20,7 @@ const VIEWER = `<!doctype html><title>viewer</title><script>
 </script>`;
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
-async function openSaved(page, query = '&lat=45.8&lon=15.95&zoom=15') {
+async function openSaved(page, query = '&lat=45.8&lon=15.95&zoom=15', more = {}) {
   await page.route('http://localhost:8099/**', route => route.fulfill({ contentType: 'text/html', body: VIEWER }));
   await openPlanner(page);
   await page.route('**/api/transit/projects/88', route => route.fulfill({ json: {
@@ -28,13 +28,14 @@ async function openSaved(page, query = '&lat=45.8&lon=15.95&zoom=15') {
     project_data: {
       version: 15, walkMinutes: 10, lines: [], transferLinks: [], stations: [],
       tracks: [{ gauge: 'g1000', latlngs: [[45.8, 15.94], [45.8, 15.96]], levels: [0, 0] }],
+      ...more,
     },
     computed_data: { stations: [] },
   } }));
   await page.route('**/tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: TILE }));
   await page.goto('/transit.html?project=88&lang=hr' + query);
   await waitForPlanner(page);
-  await page.waitForFunction(() => project.tracks.length === 1);
+  await page.waitForFunction(count => project.tracks.length === count, more.tracks?.length ?? 1);
 }
 
 const in3D = page => page.locator('[data-map-view="3d"]');
@@ -281,3 +282,65 @@ for (const width of [320, 360, 375, 390]) {
     }
   });
 }
+
+// Two lines share the first track; only the second runs on the other one.
+const SHARED = {
+  tracks: [
+    { gauge: 'g1000', latlngs: [[45.8, 15.94], [45.8, 15.96]], levels: [0, 0] },
+    { gauge: 'g1000', latlngs: [[45.81, 15.94], [45.81, 15.96]], levels: [0, 0] },
+  ],
+  stations: [[0, 45.8, 15.942], [0, 45.8, 15.958], [1, 45.81, 15.942], [1, 45.81, 15.958]]
+    .map(([trackIndex, lat, lon], index) => ({ trackIndex, lineIndex: trackIndex, latlng: [lat, lon], name: `Postaja ${index + 1}`, autoNamed: false, stationType: 'normal' })),
+  lines: [
+    { stationIndices: [0, 1], depotStationIndex: 0, trainCount: 2, color: '#2563eb' },
+    { stationIndices: [2, 3], depotStationIndex: 2, trainCount: 1, color: '#dc2626' },
+  ],
+};
+
+test('a click in 3D opens what it met in the panel, and what is selected there is marked in 3D', async ({ page }) => {
+  await openSaved(page, undefined, SHARED);
+  await page.evaluate(() => setSidebarOpen(true));
+  await in3D(page).click();
+  await told(page);
+  await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+  const marked = async () => lastPart(await told(page), 'selected');
+  const selected = () => page.evaluate(() => (selectedObject ? [selectedObject.type, selectedObject.id] : null));
+  const pick = picked => say(page, { type: 'viewer:pick', picked: picked && { x: 700, y: 300, ...picked } });
+  const sheet = page.locator('#selectionSheet');
+  const views = async () => (await told(page)).filter(message => message.view).length;
+  await expect.poll(marked).toBe(null);
+  const before = await views();
+
+  await pick({ kind: 'station', index: 3, lat: 45.81, lon: 15.958 });
+  await expect(sheet).toContainText('Postaja 4');
+  await expect.poll(marked).toEqual({ kind: 'station', index: 3 });
+
+  // A track where one line runs opens that line; past its last stop, the track.
+  await pick({ kind: 'track', index: 1, lat: 45.81, lon: 15.95 });
+  await expect(sheet).toContainText('Linija 2');
+  await expect.poll(marked).toEqual({ kind: 'line', index: 1 });
+  await pick({ kind: 'track', index: 1, lat: 45.81, lon: 15.9405 });
+  await expect(sheet).toContainText('Trasa');
+  await expect.poll(marked).toEqual({ kind: 'track', index: 1 });
+
+  await pick({ kind: 'train', index: 0, train: 1, lat: 45.8, lon: 15.95 });
+  await expect(sheet).toContainText('Vlak');
+  await expect.poll(marked).toEqual({ kind: 'train', index: 0, train: 1 });
+  await page.waitForTimeout(500);
+  expect(await views()).toBe(before);   // 3D stays where it is
+  await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+
+  // Clicked where the panel opens, it is brought out from under it.
+  await pick({ kind: 'station', index: 0, lat: 45.8, lon: 15.942, x: 120, y: 200 });
+  await expect(sheet).toContainText('Postaja 1');
+  await expect.poll(views).toBe(before + 1);
+  expect(lastPart(await told(page), 'view')).toMatchObject({ lat: 45.8, lon: 15.942 });
+
+  await pick(null);
+  await expect.poll(selected).toBe(null);
+  await expect.poll(marked).toBe(null);
+
+  // The other way: chosen in the panel's list, marked in 3D.
+  await page.evaluate(() => selectObject('track', project.tracks[0].id, project.tracks[0]));
+  await expect.poll(marked).toEqual({ kind: 'track', index: 0 });
+});

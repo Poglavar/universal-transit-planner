@@ -6,7 +6,8 @@
 // As a small window beside the height profile it follows the node or station being worked on.
 //
 // Either way it shows the WORKING project, drafts included, the planner's own clock and the
-// vehicles the map shows, sent by postMessage. What the viewer sends back is only its camera.
+// vehicles the map shows, sent by postMessage. What the viewer sends back is its camera and what is
+// clicked in it; the page's own panel shows that, and 3D marks what is selected in the page.
 // The working state is read from transit.js's own globals (project, buildCanonicalProjectData),
 // so no editor code path needed changing.
 //
@@ -209,6 +210,8 @@
     // The flat map's view that 3D was last sent, and where 3D has gone since: moved by somebody, or
     // to a spot that was pointed at.
     let sentView = '';
+    // The working project's tracks, lines and stations in the order 3D knows them by.
+    let sentIds = { track: [], line: [], station: [] };
     let movedView = null;
     let look = { ...FIRST_LOOK };
 
@@ -243,11 +246,14 @@
         const objects = byId('civilObjectsPanel');
         const menu = !phone && document.body.classList.contains('sidebar-open') ? byId('controls').offsetWidth + 10 : 0;
         const toolbar = byId('mapActionToolbar').getBoundingClientRect();
+        // What is selected opens over a phone's map, from its top or from its bottom.
+        const sheet = byId('selectionSheet');
+        const above = phone && shown(sheet) && sheet.getBoundingClientRect().top < window.innerHeight / 4;
         return {
             left: 0,
-            top: toolbar.height && toolbar.top < window.innerHeight / 2 ? Math.round(toolbar.bottom) : 0,
+            top: Math.round(Math.max(toolbar.height && toolbar.top < window.innerHeight / 2 ? toolbar.bottom : 0, above ? sheet.getBoundingClientRect().bottom : 0)),
             right: Math.round(Math.max(menu, !phone && shown(objects) ? objects.offsetWidth : 0)),
-            bottom: Math.round(Math.max(fromBottom(byId('elevationDock')), ...(phone ? [fromBottom(objects), fromBottom(byId('selectionSheet'))] : []))),
+            bottom: Math.round(Math.max(fromBottom(byId('elevationDock')), ...(phone ? [fromBottom(objects), above ? 0 : fromBottom(sheet)] : []))),
         };
     }
 
@@ -266,11 +272,64 @@
 
     const sendClock = () => send({ type: 'viewer:state', clock: { seconds: window.simClock.getSimTimeSec(), speed: window.simClock.getSpeedMultiplier() } });
 
-    // What the panels cover and which vehicles run, when it has changed.
+    // What is selected, as 3D knows it: its place in the project that was sent. Null for nothing, and
+    // for what 3D does not draw.
+    function selectedIn3d() {
+        const { type, id, ref } = selectedObject || {};
+        const kind = type === 'train' ? 'line' : type;
+        const index = sentIds[kind]?.indexOf(type === 'train' ? ref.line.id : id) ?? -1;
+        if (index < 0) return null;
+        return { kind: type, index, ...(type === 'train' ? { train: ref.line.trains.indexOf(ref.train) } : {}) };
+    }
+
+    // Which line a click on a track means: the only one that runs there. Where several do the track is
+    // selected, whose panel lists them.
+    const LINE_REACH_M = 15;
+    function lineAt(lat, lon) {
+        const there = project.lines.filter((line) => {
+            const latlngs = getLineProfileLatLngs(line);
+            return latlngs && nearestOnTracks([{ latlngs }], lat, lon)?.distanceM < LINE_REACH_M;
+        });
+        return there.length === 1 ? there[0] : null;
+    }
+
+    // A click in 3D selects as one on the flat map does, and the same panel shows it.
+    function onPick(picked) {
+        if (!isFull()) {
+            if (picked?.kind === 'station') sendFocus(picked.lat, picked.lon);
+            return;
+        }
+        if (currentMode !== 'explore') return;
+        const { kind, index, train, lat, lon, x, y } = picked || {};
+        const find = (list, ids) => list.find(({ id }) => id === ids[index]);
+        const line = kind === 'train' ? find(project.lines, sentIds.line) : kind === 'track' ? lineAt(lat, lon) : null;
+        const at = picked && L.latLng(lat, lon);
+        const before = insets();
+        const object = kind === 'station' ? find(project.stations, sentIds.station) : line || (kind === 'track' ? find(project.tracks, sentIds.track) : null);
+        if (!object) deselectObject();
+        else if (line?.trains?.[train]) selectObject('train', line.trains[train].id, { train: line.trains[train], line }, at);
+        else selectObject(line ? 'line' : kind, object.id, object, at);
+        // It is in sight already, so 3D stays where it is, unless what opened covers the place.
+        lastFocusKey = pointedFocus()?.key || lastFocusKey;
+        syncState();
+        if (object && covers({ x, y }, before)) sendFocus(lat, lon);
+    }
+
+    // Whether a place clicked in 3D is under what has opened since. 3D's middle is the middle of what
+    // the panels leave free, so it moves as they open; before: what they covered at the click.
+    const CLEAR_PX = 24;
+    function covers({ x, y }, before) {
+        const { top, bottom } = insets();
+        const sheet = byId('selectionSheet').getBoundingClientRect();
+        const nowY = y + (top - before.top - (bottom - before.bottom)) / 2;
+        return (sheet.width > 0 && x < sheet.right + CLEAR_PX && nowY < sheet.bottom + CLEAR_PX) || nowY > window.innerHeight - bottom - CLEAR_PX;
+    }
+
+    // What the panels cover, which vehicles run and what is selected, when it has changed.
     function syncState() {
         const covered = insets();
         for (const [side, pixels] of Object.entries(covered)) panel.style.setProperty(`--view-3d-covered-${side}`, `${pixels}px`);
-        const state = { insets: covered, vehicles: vehicles() };
+        const state = { insets: covered, vehicles: vehicles(), selected: selectedIn3d() };
         const serialized = JSON.stringify(state);
         if (!viewerReady || serialized === lastState) return;
         lastState = serialized;
@@ -535,6 +594,11 @@
             return;
         }
         send({ type: 'reljef:project', payload });
+        const ids = list => list.map(({ id }) => id);
+        const at = ({ latlng }) => latlng.join();
+        const stationAt = new Map(project.stations.map(station => [at(station), station.id]));
+        sentIds = { track: ids(project.tracks), line: ids(project.lines), station: payload.project_data.stations.map(station => stationAt.get(at(station))) };
+        syncState();
         // The small window follows the work; over the whole map the camera is the reader's.
         const edited = size === 'window' && lastTracks && !pendingFocus && findEditedNode(lastTracks, payload.project_data.tracks);
         if (edited) scheduleFocus({ key: '', lat: edited.lat, lon: edited.lon });
@@ -553,7 +617,7 @@
 
     function onMessage(event) {
         if (event.origin !== viewerOrigin || event.source !== iframe?.contentWindow) return;
-        const { type, view, whenDrawn, whenThere } = event.data || {};
+        const { type, view, picked, whenDrawn, whenThere } = event.data || {};
         if (type === 'reljef:ready') {
             viewerReady = true;
             sendAll();
@@ -569,6 +633,8 @@
             movedView = view;
             look = { bearing: view.bearing, tilt: view.tilt };
             if (isFull()) scheduleAddress();
+        } else if (type === 'viewer:pick' && !waiting && !landing) {
+            onPick(picked);
         } else if (type === 'viewer:leave' && isFull()) {
             showMap();
         }

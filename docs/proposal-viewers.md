@@ -4,9 +4,11 @@ The planner shows the city in 3D inside its own page, in a 3D viewer embedded in
 a frame (`web/view-3d.js`). It is one view at two sizes:
 
 - **2D | 3D** above the map, or the `3` key, lays it over the whole map: the same
-  place at the same scale, to look at. Drawing and editing go back to the flat
-  map; only heights can be edited beside it, in the height profile. The address
-  holds the mode and the camera (`view=3d`, `bearing`, `tilt`), so a link opens it.
+  place at the same scale. A click on a station, track, line or train opens it in the
+  side panel, as on the flat map, and what is selected in the panel is marked in 3D.
+  Drawing and editing go back to the flat map; only heights can be edited beside it,
+  in the height profile. The address holds the mode and the camera (`view=3d`,
+  `bearing`, `tilt`), so a link opens it.
 - **⛰ 3D pregled**, beside the height profile, opens it as a small window that
   follows the spot being edited. Its ⤢ makes it the 3D mode.
 
@@ -76,11 +78,12 @@ All of the first contract, and:
 
 | Direction | Message |
 | --- | --- |
-| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, whenDrawn, whenThere }`, each part optional |
+| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, selected, whenDrawn, whenThere }`, each part optional |
 | viewer → planner | `{ type: 'viewer:drawn', whenDrawn }`: the view that was asked for is on the screen |
 | viewer → planner | `{ type: 'viewer:stuck', whenDrawn }`: nothing more of that view arrives; without `whenDrawn`, the viewer could not start |
 | viewer → planner | `{ type: 'viewer:there', whenThere }`: the camera has got to the view it was sent to |
 | viewer → planner | `{ type: 'viewer:view', view }`: the camera is no longer where the planner sent it |
+| viewer → planner | `{ type: 'viewer:pick', picked }`: this was clicked, or nothing of the proposal (`null`) |
 | viewer → planner | `{ type: 'viewer:leave' }`: `3` was pressed inside the viewer, back to the flat map |
 
 - `view`: `{ lat, lon, metresPerPixel, bearing, tilt }`, any of them from the
@@ -93,6 +96,13 @@ All of the first contract, and:
   as real time it runs; 0 stands still.
 - `vehicles`: `{ designs, existing }`, whether the proposal's trains run, and which of
   `tram`, `bus` and `train` of today's do.
+- `selected`: `{ kind, index, train }`, what the viewer marks, or `null` for nothing. `kind` is
+  `station`, `track`, `line` or `train`; `index` is its place in the `stations`, `tracks` or
+  `lines` of the project that was sent last, for a train that of its line, and `train` is its
+  number on that line, from 0.
+- `picked`: the same, with `lat` and `lon` of the place clicked and `x` and `y`, where on the
+  screen that was. The viewer never names a `line`:
+  it says which `track` was met and where, and the planner opens the line if just one runs there.
 - `whenDrawn`: a number. The viewer sends the last one back once everything its view
   calls for is drawn: ground, buildings, the proposal, and detailed models, trees and
   timetables unless they take over 15 seconds longer.
