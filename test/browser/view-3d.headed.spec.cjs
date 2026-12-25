@@ -7,7 +7,12 @@ const { openPlanner, waitForPlanner } = require('./planner-ui.cjs');
 
 const VIEWER = `<!doctype html><title>viewer</title><script>
   window.told = [];
-  addEventListener('message', event => told.push(event.data));
+  // Draws at once, unless a test has it hold back (window.hold).
+  window.drawn = whenDrawn => parent.postMessage({ type: 'viewer:drawn', whenDrawn }, '*');
+  addEventListener('message', event => {
+    told.push(event.data);
+    if (event.data.whenDrawn && !new URLSearchParams(location.search).has('hold')) drawn(event.data.whenDrawn);
+  });
   parent.postMessage({ type: 'reljef:ready' }, '*');
 </script>`;
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
@@ -49,13 +54,63 @@ test('3D is told the place, the covered edges, the clock and the vehicles before
   const { right } = lastPart(messages, 'insets');
   expect(right).toBeGreaterThan(300);
   // The place in the middle of the uncovered part lies west of the map's centre.
-  const { lon } = lastPart(messages, 'view');
+  const { lon } = messages.find(message => message.view).view;
   expect(lon).toBeLessThan(15.95 - (right / 2 - 5) * 3.33 / 77600);
   expect(lastPart(messages, 'clock')).toEqual({ seconds: 32400, speed: 0 });
   expect(lastPart(messages, 'vehicles')).toEqual({ designs: true, existing: [] });
   expect(messages.findIndex(message => message.view)).toBeLessThan(messages.findIndex(message => message.type === 'reljef:project'));
   await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
   expect(address(page)).toMatchObject({ view: '3d', bearing: '0', tilt: '50' });
+});
+
+test('the flat map stays in use until the viewer has drawn its view', async ({ page }) => {
+  await openSaved(page);
+  await page.evaluate(() => {
+    for (const viewer of __TRANSIT_RUNTIME_CONFIG__.city.proposalViewers) viewer.embedQuery = 'hold=1';
+  });
+  await in3D(page).click();
+  await told(page);
+  const asks = async () => (await told(page)).filter(message => message.whenDrawn).map(message => message.whenDrawn);
+  await expect.poll(asks).toEqual([1]);
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'true');
+  await expect(in2D(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.view-3d')).toHaveCSS('opacity', '0');
+  // What is loaded is the view as it will be looked at, at its real size.
+  expect(lastPart(await told(page), 'view').tilt).toBe(50);
+  expect((await page.locator('.view-3d').boundingBox()).width).toBe((await page.locator('#map').boundingBox()).width);
+
+  // The flat map can be dragged; 3D loads the new place, and an answer about the old one counts for nothing.
+  const { lat } = await page.evaluate(() => map.getCenter());
+  await page.mouse.move(400, 400);
+  await page.mouse.down();
+  await page.mouse.move(400, 550, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await asks()).length).toBeGreaterThan(1);
+  expect(lastPart(await told(page), 'view').lat).toBeGreaterThan(lat);
+  await viewer(page).evaluate(() => drawn(1));
+  await page.waitForTimeout(300);
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'true');
+
+  // Drawn: from straight above first, like the flat map, and then it is shown and rises.
+  let last = (await asks()).at(-1);
+  await viewer(page).evaluate(number => drawn(number), last);
+  await expect.poll(async () => (await asks()).at(-1)).toBe(last + 1);
+  expect(lastPart(await told(page), 'view').tilt).toBe(0);
+  await expect(page.locator('.view-3d')).toHaveCSS('opacity', '0');
+  await viewer(page).evaluate(number => drawn(number), last + 1);
+  await expect(page.locator('.view-3d')).toHaveCSS('opacity', '1');
+  await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'false');
+  expect(lastPart(await told(page), 'view').tilt).toBe(50);
+
+  // Pressed again while it loads, 3 calls it off.
+  await in2D(page).click();
+  await page.keyboard.press('3');
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'true');
+  await page.keyboard.press('3');
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('.view-3d')).toBeHidden();
+  expect(address(page).view).toBeUndefined();
 });
 
 test('looked at and not moved, the flat map comes back as it was; moved, it follows', async ({ page }) => {

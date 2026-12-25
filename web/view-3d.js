@@ -1,6 +1,7 @@
 // The 3D view of the map: a 3D viewer of the city (?embed=1) in one frame that is shown at two
 // sizes. Over the whole map it is the page's 3D mode, switched with 2D | 3D above the map or the 3
 // key: the same place at the same scale, to look at; drawing and editing go back to the flat map.
+// It loads unseen under the flat map, which stays in use until all of the same view is drawn.
 // As a small window beside the height profile it follows the node or station being worked on.
 //
 // Either way it shows the WORKING project, drafts included, the planner's own clock and the
@@ -171,6 +172,8 @@
     const SYNC_QUIET_MS = 350;
     // A viewer put away keeps its picture ready for this long, then frees the graphics card.
     const KEEP_HIDDEN_MS = 5 * 60 * 1000;
+    // A viewer that has not drawn its view by then is not going to.
+    const GIVE_UP_MS = 90 * 1000;
 
     const runtime = () => window.__TRANSIT_RUNTIME_CONFIG__ || {};
     const byId = id => document.getElementById(id);
@@ -178,6 +181,11 @@
     let panel = null;
     let iframe = null;
     let size = null;            // null: put away; 'window' beside the profile; 'full' over the map
+    // What the viewer still has to draw before it is seen: 'look', the view as it will be looked at;
+    // then 'above', the same place from straight above, like the flat map it takes over from.
+    let waiting = null;
+    let asked = 0;              // the number of the last view that was waited for
+    let giveUpTimer = null;
     let viewer = null;          // the viewer in the frame, as the city's configuration lists it
     let viewerOrigin = '';
     let viewerReady = false;
@@ -198,7 +206,8 @@
     let movedView = null;
     let look = { ...FIRST_LOOK };
 
-    const isFull = () => size === 'full';
+    // 3D is over the whole map and seen. While it still loads, the page is the flat map's.
+    const isFull = () => size === 'full' && !waiting;
     // Only a viewer with the second contract takes a camera and says where it looks.
     const takesState = () => window.ViewerLink.takesState(viewer);
     const notePointer = () => { lastPointerAt = performance.now(); };
@@ -208,7 +217,7 @@
         const points = window.ViewerLink.projectPoints(project);
         const { lat, lng } = map.getCenter();
         const viewers = runtime().city?.proposalViewers;
-        const holdsAll = window.ViewerLink.pickViewer(viewers, isFull() || !points.length ? [...points, [lat, lng]] : points);
+        const holdsAll = window.ViewerLink.pickViewer(viewers, size === 'full' || !points.length ? [...points, [lat, lng]] : points);
         return holdsAll && window.ViewerLink.viewerEmbedAddress(holdsAll, window.location, window.__transitI18n.currentLanguage) ? holdsAll : null;
     }
 
@@ -220,7 +229,7 @@
 
     // Pixels of the map under the page's panels. In a phone's 3D mode the menu covers all of it.
     function insets() {
-        if (!isFull()) return { left: 0, top: 0, right: 0, bottom: 0 };
+        if (size !== 'full') return { left: 0, top: 0, right: 0, bottom: 0 };
         const phone = window.matchMedia('(max-width: 768px)').matches;
         const shown = element => element && !element.classList.contains('hidden') && element.offsetParent !== undefined && element.offsetHeight > 0;
         const fromBottom = element => (shown(element) ? Math.max(0, window.innerHeight - element.getBoundingClientRect().top) : 0);
@@ -266,20 +275,82 @@
         return { lat, lon: lng, zoom: map.getZoom() };
     }
 
-    // 3D goes to where the flat map is. A first look rises from straight above, so the eye can follow.
-    function sendView({ rise = false } = {}) {
+    // 3D goes to where the flat map is.
+    function sendView(facing = look) {
         const flat = flatView();
         sentView = JSON.stringify(flat);
         movedView = null;
         const view = window.MapCamera.toViewer(flat, insets());
         if (!takesState()) {
             send({ type: 'reljef:focus', lat: view.lat, lon: view.lon, distanceM: view.metresPerPixel * window.innerHeight });
-        } else if (rise) {
-            send({ type: 'viewer:state', cut: true, view: { ...view, bearing: 0, tilt: 0 } });
-            send({ type: 'viewer:state', view: look });
         } else {
-            send({ type: 'viewer:state', cut: true, view: { ...view, ...look } });
+            send({ type: 'viewer:state', cut: true, view: { ...view, ...facing } });
         }
+    }
+
+    // Everything the viewer is to show: on its arrival, and when it is brought out again. Where to
+    // look comes first, so that it loads that place and no other.
+    function sendAll() {
+        lastState = '';
+        syncState();
+        sendClock();
+        if (size === 'window') firstFocus();
+        // The small window is enlarged where it is, and shows more around it.
+        else if (movedView && takesState()) send({ type: 'viewer:state', cut: true, view: movedView });
+        else sendView();
+        lastFocusKey = pointedFocus()?.key || '';
+        syncProject();
+        // A viewer that frames each proposal it is given is told again.
+        if (size === 'full' && !takesState()) sendView();
+        askWhenDrawn();
+    }
+
+    // Nothing of the viewer is seen until it has drawn what it was asked for: the flat map stays
+    // under a spinner on 3D, the small window shows a spinner of its own.
+    function wait() {
+        waiting = 'look';
+        panel.classList.add('is-waiting');
+        panel.inert = true;
+        clearTimeout(giveUpTimer);
+        giveUpTimer = setTimeout(() => {
+            putAway();
+            discard();
+            showToast(window.__transitI18n.t('viewerNotLoaded'), true);
+        }, GIVE_UP_MS);
+    }
+
+    function askWhenDrawn() {
+        if (!viewerReady || !waiting) return;
+        // A viewer of the first contract does not say: it is seen once it runs.
+        if (takesState()) send({ type: 'viewer:state', whenDrawn: ++asked });
+        else reveal();
+    }
+
+    function onDrawn() {
+        // Taking over from the flat map, 3D begins like it and then rises, so the eye can follow.
+        if (size === 'full' && waiting === 'look' && !movedView) {
+            waiting = 'above';
+            sendView({ bearing: 0, tilt: 0 });
+            askWhenDrawn();
+            return;
+        }
+        const rises = waiting === 'above';
+        reveal();
+        if (rises) send({ type: 'viewer:state', view: look });
+    }
+
+    function stopWaiting() {
+        waiting = null;
+        clearTimeout(giveUpTimer);
+        panel.classList.remove('is-waiting');
+        panel.inert = false;
+    }
+
+    function reveal() {
+        stopWaiting();
+        if (isFull()) window.gameReplay?.close();
+        document.body.classList.toggle('is-3d', isFull());
+        changed();
     }
 
     // The flat map goes to where 3D was moved to.
@@ -298,6 +369,7 @@
         viewerOrigin = new URL(url, window.location.href).origin;
         viewerReady = false;
         forgetSent();
+        wait();
         panel.dataset.places = takesState() ? 'itself' : 'beside';
         iframe.src = url;
     }
@@ -386,7 +458,8 @@
     function tick() {
         syncState();
         if (!viewerReady) return;
-        const pointed = pointedFocus();
+        // Under the flat map 3D loads what that shows, not what is pointed at on it.
+        const pointed = !(waiting && size === 'full') && pointedFocus();
         if (pointed && pointed.key !== lastFocusKey && pointed.key !== pendingFocus?.key) scheduleFocus(pointed);
         if (syncQueued || performance.now() - lastPointerAt < SYNC_QUIET_MS) return;
         syncQueued = true;
@@ -409,7 +482,7 @@
         }
         send({ type: 'reljef:project', payload });
         // The small window follows the work; over the whole map the camera is the reader's.
-        const edited = !isFull() && lastTracks && !pendingFocus && findEditedNode(lastTracks, payload.project_data.tracks);
+        const edited = size === 'window' && lastTracks && !pendingFocus && findEditedNode(lastTracks, payload.project_data.tracks);
         if (edited) scheduleFocus({ key: '', lat: edited.lat, lon: edited.lon });
         lastSerialized = serialized;
         lastTracks = payload.project_data.tracks;
@@ -426,18 +499,13 @@
 
     function onMessage(event) {
         if (event.origin !== viewerOrigin || event.source !== iframe?.contentWindow) return;
-        const { type, view } = event.data || {};
+        const { type, view, whenDrawn } = event.data || {};
         if (type === 'reljef:ready') {
             viewerReady = true;
-            // Where to look comes first, so that the viewer loads that place and no other.
-            syncState();
-            sendClock();
-            if (isFull()) sendView();
-            else firstFocus();
-            syncProject();
-            // A viewer that frames each proposal it is given is told again.
-            if (!takesState() && isFull()) sendView();
-        } else if (type === 'viewer:view' && [view?.lat, view?.lon, view?.metresPerPixel].every(Number.isFinite)) {
+            sendAll();
+        } else if (type === 'viewer:drawn') {
+            if (waiting && whenDrawn === asked) onDrawn();
+        } else if (type === 'viewer:view' && !waiting && [view?.lat, view?.lon, view?.metresPerPixel].every(Number.isFinite)) {
             movedView = view;
             look = { bearing: view.bearing, tilt: view.tilt };
             if (isFull()) scheduleAddress();
@@ -488,6 +556,7 @@
         // Leaflet reports the end of a move here, which is not yet one under 3D.
         if (next === 'full') map.stop();
         const before = size;
+        const wasFull = isFull();
         size = next;
         const candidate = viewerForProject();
         if (!candidate) {
@@ -497,33 +566,19 @@
         if (!panel) build();
         clearTimeout(putAwayTimer);
         if (next === 'full') {
-            window.gameReplay?.close();
             sentView = JSON.stringify(flatView());
             windowStyle = panel.getAttribute('style');
             panel.removeAttribute('style');
         } else if (before === 'full') {
-            takeViewBack();
+            if (wasFull) takeViewBack();
             panel.setAttribute('style', windowStyle || '');
         }
         panel.dataset.size = next;
         panel.hidden = false;
-        document.body.classList.toggle('is-3d', isFull());
-        if (!viewerReady || candidate.id !== viewer?.id) {
-            if (candidate.id !== viewer?.id || !iframe.src) showViewer(candidate);
-        } else {
-            lastState = '';
-            syncState();
-            sendClock();
-            syncProject();
-            if (!isFull()) {
-                firstFocus();
-            } else {
-                lastFocusKey = pointedFocus()?.key || '';
-                // The small window is enlarged where it is, and shows more around it.
-                if (movedView && takesState()) send({ type: 'viewer:state', view: movedView });
-                else if (!before) sendView({ rise: true });
-            }
-        }
+        wait();
+        document.body.classList.remove('is-3d');
+        if (candidate.id !== viewer?.id) showViewer(candidate);
+        else if (viewerReady) sendAll();
         if (!before) {
             mapClickFocus = null;
             map.on('click', onMapClick);
@@ -540,8 +595,9 @@
         if (isFull()) takeViewBack();
         movedView = null;
         // The 3D mode has no place of its own to remember; the small window keeps the one it was given.
-        if (isFull()) panel.setAttribute('style', windowStyle || '');
+        if (size === 'full') panel.setAttribute('style', windowStyle || '');
         size = null;
+        stopWaiting();
         panel.hidden = true;
         document.body.classList.remove('is-3d');
         clearInterval(pollTimer);
@@ -557,6 +613,7 @@
     }
 
     function discard() {
+        clearTimeout(putAwayTimer);
         window.removeEventListener('message', onMessage);
         panel.remove();
         panel = iframe = viewer = null;
@@ -564,9 +621,9 @@
         forgetSent();
     }
 
-    // The flat map again, where 3D was left.
+    // The flat map again, where 3D was left; or 3D is not waited for any longer.
     function showMap() {
-        if (isFull()) putAway();
+        if (size === 'full') putAway();
     }
 
     // Drawing and editing are done on the flat map; only heights are, in the strip, beside 3D.
@@ -611,6 +668,7 @@
     function refreshSwitch() {
         for (const button of switchButtons) {
             button.setAttribute('aria-pressed', String((button.dataset.mapView === '3d') === isFull()));
+            button.setAttribute('aria-busy', String(button.dataset.mapView === '3d' && size === 'full' && Boolean(waiting)));
         }
         const candidate = viewerForProject();
         const unavailable = !size && !candidate;
@@ -623,6 +681,7 @@
             else delete button.dataset.unavailable;
             button.disabled = unavailable || loading;
             const title = unavailable ? noViewerTitle()
+                : button.getAttribute('aria-busy') === 'true' ? window.__transitI18n.t('viewerLoading')
                 : button === windowButton ? ownTitles.get(button)
                     : `${window.ViewerLink.viewerLabel(candidate || viewer, window.__transitI18n.currentLanguage)} (3)`;
             if (button.title !== title) button.title = title;
@@ -634,10 +693,16 @@
     }
     windowButton.addEventListener('click', () => show('window'));
 
-    // The planner itself has moved the flat map under 3D (to a chosen track, a search): 3D goes there.
+    // The flat map has moved, by the planner under 3D (to a chosen track, a search) or by anybody
+    // while 3D loads: 3D goes there.
     // Leaflet also says so after a move of nothing.
     map.on('moveend', () => {
-        if (isFull() && viewerReady && JSON.stringify(flatView()) !== sentView) sendView();
+        if (size !== 'full' || !viewerReady || JSON.stringify(flatView()) === sentView) return;
+        sendView();
+        if (waiting) {
+            waiting = 'look';
+            askWhenDrawn();
+        }
     });
     window.simClock.onChange(() => { if (size) sendClock(); });
     setInterval(() => {
@@ -651,17 +716,17 @@
         leaveToEdit,
         showMap,
         stayDuring,
-        toggle: () => (isFull() ? showMap() : show('full')),
+        toggle: () => (size === 'full' ? showMap() : show('full')),
         // Opens 3D as a link asks for it.
         open({ bearing, tilt }) {
             if (Number.isFinite(bearing)) look.bearing = bearing;
             if (Number.isFinite(tilt)) look.tilt = tilt;
             return show('full');
         },
-        // What the address holds while 3D is over the map, else null.
+        // What the address holds while 3D is over the map or on its way there, else null.
         view() {
-            if (!isFull()) return null;
-            return { ...(movedView ? window.MapCamera.toMap(movedView, insets()) : flatView()), look: { ...look } };
+            if (size !== 'full') return null;
+            return { ...(movedView && !waiting ? window.MapCamera.toMap(movedView, insets()) : flatView()), look: { ...look } };
         },
     });
     // A link to 3D opens once its project is on the map.

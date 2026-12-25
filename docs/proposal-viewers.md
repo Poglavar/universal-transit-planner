@@ -76,7 +76,8 @@ All of the first contract, and:
 
 | Direction | Message |
 | --- | --- |
-| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles }`, each part optional |
+| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, whenDrawn }`, each part optional |
+| viewer → planner | `{ type: 'viewer:drawn', whenDrawn }`: the view that was asked for is on the screen |
 | viewer → planner | `{ type: 'viewer:view', view }`: the camera is no longer where the planner sent it |
 | viewer → planner | `{ type: 'viewer:leave' }`: `3` was pressed inside the viewer, back to the flat map |
 
@@ -90,6 +91,15 @@ All of the first contract, and:
   as real time it runs; 0 stands still.
 - `vehicles`: `{ designs, existing }`, whether the proposal's trains run, and which of
   `tram`, `bus` and `train` of today's do.
+- `whenDrawn`: a number. The viewer sends the last one back once everything its view
+  calls for is drawn: ground, buildings, the proposal, and detailed models, trees and
+  timetables unless they take over 15 seconds longer.
+
+The viewer loads unseen, at its real size, under the flat map, which stays in use with
+a spinner on **3D**; it is swapped in when it says the view is drawn. Moving the flat
+map meanwhile asks again; drawing, or pressing **2D** or `3`, calls it off. After 90
+seconds the planner gives up and says so. A viewer of the first contract cannot say
+when it is done and is shown as soon as it runs.
 
 The spot being pointed at comes as a `view` too, so a viewer of this contract gets no
 `reljef:focus`. The Zagreb city map speaks it; the relief viewer speaks the first.
