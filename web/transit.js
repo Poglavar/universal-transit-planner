@@ -5278,6 +5278,8 @@ function setMode(mode) {
         draftPenLifted = false;
         drawingReturnsToEdit = previousMode === 'edit';
         drawingStartedFromMap = false;
+        // The route or button the pointer was last over must not freeze the draft's preview.
+        hoveringObject = false;
     }
     currentMode = mode;
     // The red problem outlines belong to edit mode; left on the map they would
