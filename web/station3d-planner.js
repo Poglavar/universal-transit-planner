@@ -40,6 +40,8 @@
                 bounds: city.bounds || null,
                 attributions: Object.freeze(city.attributions || []),
                 worldProfile,
+                // Who names the photo ride's 3D tileset; null leaves it to Station3D's own Cesium ion token.
+                realityMeshEndpoint: city.station3d?.realityMeshEndpoint || null,
             }),
             host: Object.freeze({
                 name: city.name ? `${city.name} Transit Planner` : 'Universal Transit Planner',
