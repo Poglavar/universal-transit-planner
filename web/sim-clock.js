@@ -199,7 +199,22 @@
         control('timeClockDisplay').classList.toggle('is-date', Boolean(speed().secondsPerYear));
     }
 
+    // The panel put away to its sun or moon, as it was left.
+    const COLLAPSED_KEY = 'transit.clockCollapsed';
+    function setCollapsed(collapsed) {
+        const toggle = control('simPanelToggle');
+        control('simPanel').classList.toggle('is-collapsed', collapsed);
+        toggle.setAttribute('aria-expanded', String(!collapsed));
+        const label = collapsed ? inWords('Show the clock and speed', 'Prikaži sat i brzinu') : inWords('Collapse the clock', 'Smanji sat');
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+        try { localStorage.setItem(COLLAPSED_KEY, collapsed ? 'yes' : 'no'); } catch (_) { /* no storage: open next time */ }
+    }
+    const wasCollapsed = () => { try { return localStorage.getItem(COLLAPSED_KEY) === 'yes'; } catch (_) { return false; } };
+
     function bindUI() {
+        control('simPanelToggle').addEventListener('click', () => setCollapsed(!control('simPanel').classList.contains('is-collapsed')));
+        setCollapsed(wasCollapsed());
         control('simSpeedDown').addEventListener('click', () => setSpeed(speedIndex - 1));
         control('simSpeedUp').addEventListener('click', () => setSpeed(speedIndex + 1));
         control('toggleSimPlayPause').addEventListener('click', () => setPaused(!paused));

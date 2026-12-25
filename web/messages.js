@@ -56,26 +56,32 @@
 
     // content: text, or a list of texts and elements. Messages carry link parameters, server errors and
     // names typed by other people, so a text is never markup.
-    // action: { label, onClick } makes a button of it; kind: a name to take the message away by.
-    function show(content, { isError = false, action = null, kind = '' } = {}) {
+    // actions: a button for each { label, onClick }; kind: a name to take the message away by.
+    function show(content, { isError = false, actions = [], kind = '' } = {}) {
         if (kind) hide(kind);
         const message = document.createElement('div');
         message.className = 'toast';
         message.classList.toggle('toast-error', isError);
         // Something to be pressed or learnt stays longer.
-        message.classList.toggle('is-long', Boolean(action || kind));
+        const isLong = Boolean(actions.length || kind);
+        message.classList.toggle('is-long', isLong);
         if (kind) message.dataset.kind = kind;
         message.append(...[content].flat());
-        if (action) {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'toast-action-btn';
-            button.textContent = action.label;
-            button.addEventListener('click', () => {
-                message.remove();
-                action.onClick();
-            });
-            message.append(button);
+        if (actions.length) {
+            const row = document.createElement('div');
+            row.className = 'toast-actions';
+            row.append(...actions.map(({ label, onClick }) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'toast-action-btn';
+                button.textContent = label;
+                button.addEventListener('click', () => {
+                    message.remove();
+                    onClick();
+                });
+                return button;
+            }));
+            message.append(row);
         }
         while (host.childElementCount >= MOST) host.firstElementChild.remove();
         host.append(message);
@@ -83,7 +89,7 @@
             if (event.animationName === 'toast-out') message.remove();
         });
         // Where the animation does not run, as in a message that is hidden.
-        setTimeout(() => message.remove(), action || kind ? 8000 : 4000);
+        setTimeout(() => message.remove(), isLong ? 8000 : 4000);
         if (!following) follow();
     }
 

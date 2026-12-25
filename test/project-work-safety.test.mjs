@@ -211,13 +211,14 @@ test('a busy server is asked again after its wait; other refusals are final', as
     assert.equal((await ask(...Array(9).fill(reply(503, '1')))).asked, 5);
 });
 
-test('a walking area that failed to load is unknown, and the user can try those stations again', async () => {
+test('a walking area that failed to load is unknown, and the user can try those stations again or do without', async () => {
     const messages = [];
     const station = (over) => ({ walkMinutes: 10, catchmentPopulation: 5, latlng: [45, 15], ...over });
     const context = vm.createContext({
         window: { __networkReach: { original: () => null } }, console: { error: noop }, ui: en => en, formatNumber: String,
         project: { stations: [] }, setStatusMessage: (...args) => messages.push(args),
         recalculatePlacedStationsForCurrentWalkTime: (...args) => messages.push(args),
+        walkTimeOptions: ['0', '10'].map(value => ({ value, click: () => messages.push(value) })),
         fetchCachedStationCatchment: async () => { throw new Error('down'); },
     });
     vm.runInContext(CATCHMENT_RULES + '\nglobalThis.format = formatReachCount;', context);
@@ -231,9 +232,11 @@ test('a walking area that failed to load is unknown, and the user can try those 
     assert.equal(context.reportMissingCatchments(), false);
     context.project.stations.push(station({ ...failed }));
     assert.equal(context.reportMissingCatchments(), true);
-    const [text, isError, action] = messages.pop();
+    const [text, isError, [again, without]] = messages.pop();
     assert.match(text, /1 of 3 stations/);
     assert.equal(isError, true);
-    action.onClick();
+    again.onClick();
     assert.equal(messages.pop()[1].missingOnly, true);
+    without.onClick();
+    assert.equal(messages.pop(), '0');
 });

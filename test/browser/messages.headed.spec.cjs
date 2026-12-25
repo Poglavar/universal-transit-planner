@@ -58,3 +58,34 @@ test('on a phone a message stands on the open menu, and inside the screen', asyn
   expect(box.x).toBeGreaterThanOrEqual(8);
   expect(box.x + box.width).toBeLessThanOrEqual(312);
 });
+
+test('the side panel keeps one margin all round, and the cards stand in the middle of the map beside it', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await openPlanner(page);
+  await page.evaluate(() => setSidebarOpen(true));
+  await settled(page);
+  const menu = await page.locator('#controls').boundingBox();
+  expect([menu.y, 1200 - menu.x - menu.width, 800 - menu.y - menu.height]).toEqual([10, 10, 10]);
+  for (const id of ['gameReplay', 'sectionCard']) {
+    await page.evaluate(card => { document.getElementById(card).hidden = false; }, id);
+    const card = await page.locator(`#${id}`).boundingBox();
+    expect(Math.abs(card.x + card.width / 2 - (menu.x - 10) / 2), id).toBeLessThan(2);
+    expect(card.x + card.width, id).toBeLessThan(menu.x);
+    await page.evaluate(name => { document.getElementById(name).hidden = true; }, id);
+  }
+});
+
+test('the clock goes away to its sun or moon, comes back, and is found as it was left', async ({ page }) => {
+  await openPlanner(page);
+  const panel = page.locator('#simPanel');
+  const toggle = page.locator('#simPanelToggle');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const { width, height } = await panel.boundingBox();
+  expect([width, height]).toEqual([40, 40]);
+  near(await middle(page.locator('#skyBody')), ...Object.values(await middle(panel)));
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(page.locator('#toggleSimPlayPause')).toBeVisible();
+});

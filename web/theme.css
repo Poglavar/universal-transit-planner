@@ -1738,12 +1738,13 @@ path.is-in-works {
 /* A card over the lower edge of the map: the replay's timeline and the chosen section. */
 .map-card {
     position: fixed;
-    left: 50%;
-    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    /* In the middle of the map beside the open panel, above its scale and credit. */
+    left: calc(var(--map-width, 100vw) / 2);
+    bottom: calc(52px + env(safe-area-inset-bottom, 0px));
     z-index: 1300;
     display: grid;
     gap: 8px;
-    width: min(620px, calc(100vw - 24px));
+    width: min(620px, calc(var(--map-width, 100vw) - 24px));
     box-sizing: border-box;
     padding: 12px 14px;
     transform: translateX(-50%);
@@ -1844,7 +1845,7 @@ path.is-in-works {
 
 /* The section chosen on the map, and what it costs. */
 .section-card {
-    width: min(400px, calc(100vw - 24px));
+    width: min(400px, calc(var(--map-width, 100vw) - 24px));
 }
 .section-figures {
     display: grid;

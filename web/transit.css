@@ -354,11 +354,17 @@ body.sidebar-open .map-action-toolbar {
     background: var(--surface-control);
     font: 700 0.95em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+.toast-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 8px;
+}
 .toast-action-btn {
     pointer-events: auto;
-    display: block;
-    width: fit-content;
-    margin: 8px auto 0;
+    width: auto;
+    margin: 0;
     padding: 5px 14px;
     border: 1px solid var(--accent-border);
     border-radius: 8px;
@@ -1220,8 +1226,8 @@ body.is-exporting #saveModal {
 /* ─── Sim Panel (floating top-left clock + speed controls) ─────────── */
 .sim-panel {
     position: fixed;
-    top: 12px;
-    left: 12px;
+    top: 10px;
+    left: 10px;
     z-index: 1100;
     width: 176px;
     background: rgba(15, 23, 42, 0.45);
@@ -1240,6 +1246,43 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     height: 36px;
     margin-bottom: 0;
     border-radius: 0;
+}
+/* Its corner puts the panel away; put away, the sun or moon is all of it and opens it again. */
+.sim-panel-toggle {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    cursor: pointer;
+}
+.sim-panel-toggle:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+.sim-panel-toggle svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+.sim-panel.is-collapsed { width: 40px; border-radius: 12px; }
+.sim-panel.is-collapsed .sky-strip { height: 40px; }
+.sim-panel.is-collapsed :is(.sim-panel-row, .time-clock-display, .sim-panel-toggle svg) { display: none; }
+.sim-panel.is-collapsed .sim-panel-toggle { width: 100%; }
+.sim-panel.is-collapsed .sky-body {
+    top: 50%;
+    left: 50%;
+    width: 20px;
+    height: 20px;
+    transform: translate(-50%, -50%);
 }
 .sim-panel-row {
     display: grid;
@@ -2886,6 +2929,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 }
 .sky-body {
     position: absolute;
+    left: calc(var(--sky-across, 0.5) * 100%);
+    top: calc((100% - 14px) * (1 - var(--sky-height, 1)));
     width: 14px;
     height: 14px;
     border-radius: 50%;
@@ -2897,7 +2942,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
 .time-clock-revenue-hud {
     position: fixed;
     top: 10px;
-    left: 50%;
+    left: calc(var(--map-width, 100vw) / 2);
     z-index: 1100;
     transform: translateX(-50%);
     transition: left 0.25s ease;
@@ -3088,8 +3133,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .sim-panel {
         width: 216px;
         min-width: 0;
-        left: calc(12px + env(safe-area-inset-left, 0px));
-        top: calc(var(--visual-viewport-top) + 12px + env(safe-area-inset-top, 0px));
+        left: calc(10px + env(safe-area-inset-left, 0px));
+        top: calc(var(--visual-viewport-top) + 10px + env(safe-area-inset-top, 0px));
         position: fixed;
     }
     .sim-panel .sky-strip {
@@ -3097,6 +3142,9 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
         height: 36px;
         opacity: 1;
     }
+    .sim-panel-toggle { width: 44px; }
+    .sim-panel.is-collapsed { width: 48px; }
+    .sim-panel.is-collapsed .sky-strip { height: 48px; }
     .sim-panel-row { padding: 6px 10px; gap: 6px; position: relative; z-index: 1; }
     .sim-panel .sky-strip .time-clock-display { font-size: 1rem; }
     .sim-clock-btn { height: 44px; }
@@ -3427,12 +3475,21 @@ body.objects-panel-open .elevation-dock {
 @keyframes view-3d-wait { from { opacity: 0; } to { opacity: 1; } }
 .view-3d.is-waiting[data-size="window"]::after { --spinner-size: 28px; --spinner-border: 3px; }
 /* A phone has no room for undo between the clock and the menu button too: it goes under the
-   switch. On the narrowest the whole toolbar goes under the clock. */
+   switch. On the narrowest the open clock leaves none for the switch either, and all of it goes
+   under the menu button. */
 @media (max-width: 450px) {
     .map-action-toolbar { flex-direction: column; align-items: flex-end; }
 }
-@media (max-width: 387px) {
-    .map-action-toolbar { top: 112px; right: auto; left: 12px; flex-direction: row; }
+@media (max-width: 385px) {
+    .sim-panel:not(.is-collapsed) { width: 200px; }
+}
+@media (max-width: 369px) {
+    /* It changes places at once: sliding there, it would cross the menu button. */
+    .map-action-toolbar { transition: none; }
+    body:not(.work-bar-open):has(.sim-panel:not(.is-collapsed)) .map-action-toolbar {
+        top: calc(var(--visual-viewport-top) + 66px + env(safe-area-inset-top));
+        right: calc(var(--visual-viewport-right) + 10px);
+    }
 }
 /* Trains are boarded on the flat map. */
 body.is-3d .toast[data-kind="cab"] { display: none; }

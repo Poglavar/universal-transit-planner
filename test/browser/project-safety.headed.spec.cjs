@@ -383,4 +383,11 @@ test('a walking area the server could not give shows a dash, and can be asked fo
   failing = false;
   await retry.click();
   await expect(page.locator('.sel-pop-value')).toHaveText(/4.800/);
+
+  // The other way on: do without walking areas.
+  failing = true;
+  await page.evaluate(() => { deselectObject(); return recalculatePlacedStationsForCurrentWalkTime(); });
+  await page.locator('.toast-action-btn', { hasText: 'Postavi doseg na 0 min' }).click();
+  await expect.poll(() => page.evaluate(() => [getCurrentWalkMinutes(), project.stations[0].walkMinutes, project.stations[0].catchmentPopulation])).toEqual([0, 0, 0]);
+  await expect(page.locator('#walkMinutes')).toHaveValue('0');
 });

@@ -9481,12 +9481,12 @@ function allocateLineNumber(preferredNumber) {
     return nextLineNumber++;
 }
 
-// action: optional { label, onClick } rendered as a button inside the message (messages.js)
+// action: optional { label, onClick }, or a list of them, each a button inside the message (messages.js)
 // (e.g. a shortcut to the sidebar Linije tab from delete-guard messages).
 function showToast(message, isError = false, action = null) {
     if (!message) return;
     message = I18N?.translateText(message) || message;
-    if (action?.label) action = { ...action, label: I18N?.translateText(action.label) || action.label };
+    const actions = [action || []].flat().map(({ label, onClick }) => ({ label: I18N?.translateText(label) || label, onClick }));
     // Log to game log
     let simTime = '--:--';
     // Read the clock directly rather than the cached simHour: the demand loop
@@ -9507,7 +9507,7 @@ function showToast(message, isError = false, action = null) {
         if (!isError || !plannerBootLoadingVisible()) return;
         revealPlannerMap();
     }
-    window.messages.show(message, { isError, action: action?.label && typeof action.onClick === 'function' ? action : null });
+    window.messages.show(message, { isError, actions });
 }
 
 // Keep backward-compatible alias used throughout
@@ -9657,17 +9657,20 @@ async function loadStationCatchment(station, walkMinutes) {
 
 const stationCatchmentMissing = station => station.walkMinutes > 0 && !Number.isFinite(station.catchmentPopulation);
 
-// Returns whether anything is missing, after telling the user and offering another try.
+// Returns whether anything is missing, after telling the user, who can ask again or do without.
 function reportMissingCatchments() {
     const count = project.stations.filter(stationCatchmentMissing).length;
     if (!count) return false;
     setStatusMessage(ui(
         `The walking area could not be loaded for ${count} of ${project.stations.length} stations.`,
         `Pješački doseg nije učitan za ${count} od ${project.stations.length} stanica.`,
-    ), true, {
+    ), true, [{
         label: ui('Try again', 'Pokušaj ponovno'),
         onClick: () => recalculatePlacedStationsForCurrentWalkTime(null, { missingOnly: true }),
-    });
+    }, {
+        label: ui('Set reach to 0 min', 'Postavi doseg na 0 min'),
+        onClick: () => walkTimeOptions.find(({ value }) => value === '0').click(),
+    }]);
     return true;
 }
 
@@ -18930,6 +18933,11 @@ function updateSkyAnimation() {
     const strip = document.getElementById('skyStrip');
     const body  = document.getElementById('skyBody');
     if (!strip || !body) return;
+    // How far across the strip, and how high in it, both of 1.
+    const place = (across) => {
+        body.style.setProperty('--sky-across', across);
+        body.style.setProperty('--sky-height', Math.sin(Math.PI * across));
+    };
 
     const hour = simHour;
     const center = map?.getCenter?.();
@@ -18948,28 +18956,16 @@ function updateSkyAnimation() {
     const MOON_RISE = SUN_SET;
     const MOON_SET = SUN_RISE + 24;
 
-    const stripH = strip.offsetHeight;
-    const bodyR  = 7; // half of 14px
-
     // Sun: arc from left at sunrise to right at sunset
     if (hour >= SUN_RISE && hour <= SUN_SET) {
-        const t = (hour - SUN_RISE) / (SUN_SET - SUN_RISE);
-        const x = t * strip.offsetWidth;
-        const y = stripH - bodyR - Math.sin(Math.PI * t) * (stripH - bodyR * 2) - bodyR;
-        body.style.left   = `${x}px`;
-        body.style.bottom = 'auto';
-        body.style.top    = `${y}px`;
+        place((hour - SUN_RISE) / (SUN_SET - SUN_RISE));
         body.style.background = 'radial-gradient(circle, #fff8 20%, #fbbf24 55%, transparent 100%)';
         body.style.boxShadow  = '0 0 10px 5px rgba(251,191,36,0.55)';
         body.style.opacity = '1';
     } else {
         // Moon: arc left-to-right like the sun (east to west)
         const moonHour = hour >= MOON_RISE ? hour : hour + 24;
-        const t = (moonHour - MOON_RISE) / (MOON_SET - MOON_RISE);
-        const x = t * strip.offsetWidth;
-        const y = stripH - bodyR - Math.sin(Math.PI * t) * (stripH - bodyR * 2) - bodyR;
-        body.style.left   = `${x}px`;
-        body.style.top    = `${y}px`;
+        place((moonHour - MOON_RISE) / (MOON_SET - MOON_RISE));
         body.style.background = 'radial-gradient(circle, #e2e8f0 30%, #94a3b8 70%, transparent 100%)';
         body.style.boxShadow  = '0 0 8px 3px rgba(148,163,184,0.4)';
         body.style.opacity = '1';

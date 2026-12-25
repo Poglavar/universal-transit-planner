@@ -253,22 +253,31 @@ test('the small window follows the spot being worked on, and enlarged stays ther
   expect(await page.evaluate(() => map.getZoom())).toBeGreaterThan(16.5);
 });
 
-for (const width of [320, 390]) {
+for (const width of [320, 360, 375, 390]) {
   test(`at ${width} px the switch, undo, the clock and the menu button do not cover each other`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await openSaved(page);
     await page.evaluate(() => { setSidebarOpen(false); document.getElementById('undoMapAction').classList.remove('hidden'); });
     await in3D(page).click();
     await told(page);
-    const boxes = [];
-    for (const id of ['#simPanel', '#mapViewSwitch', '#undoMapAction', '#toggleControls']) boxes.push({ id, ...await page.locator(id).boundingBox() });
-    for (const box of boxes) {
-      expect(box.x, box.id).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width, box.id).toBeLessThanOrEqual(width);
-      for (const other of boxes.slice(boxes.indexOf(box) + 1)) {
-        const apart = box.x + box.width <= other.x || other.x + other.width <= box.x || box.y + box.height <= other.y || other.y + other.height <= box.y;
-        expect(apart, `${box.id} and ${other.id}`).toBe(true);
+    for (const clock of ['open', 'put away']) {
+      const boxes = [];
+      for (const id of ['#simPanel', '#mapViewSwitch', '#undoMapAction', '#toggleControls']) boxes.push({ id, ...await page.locator(id).boundingBox() });
+      for (const box of boxes) {
+        expect(box.x, box.id).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width, box.id).toBeLessThanOrEqual(width);
+        for (const other of boxes.slice(boxes.indexOf(box) + 1)) {
+          const apart = box.x + box.width <= other.x || other.x + other.width <= box.x || box.y + box.height <= other.y || other.y + other.height <= box.y;
+          expect(apart, `${box.id} and ${other.id}, clock ${clock}`).toBe(true);
+        }
       }
+      // The switch stands beside the menu button, or under it where the open clock leaves no room.
+      const [, choice, , menu] = boxes;
+      if (clock === 'open' && width < 370) {
+        expect(choice.y).toBeGreaterThanOrEqual(menu.y + menu.height);
+        expect(choice.x + choice.width).toBeCloseTo(menu.x + menu.width, 0);
+      } else expect(choice.y).toBeCloseTo(menu.y, 0);
+      if (clock === 'open') await page.locator('#simPanelToggle').click();
     }
   });
 }
