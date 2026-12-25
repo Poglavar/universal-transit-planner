@@ -312,11 +312,14 @@
         panel.classList.add('is-waiting');
         panel.inert = true;
         clearTimeout(giveUpTimer);
-        giveUpTimer = setTimeout(() => {
-            putAway();
-            discard();
-            showToast(window.__transitI18n.t('viewerNotLoaded'), true);
-        }, GIVE_UP_MS);
+        giveUpTimer = setTimeout(() => giveUp('viewerNotLoaded'), GIVE_UP_MS);
+    }
+
+    // The next try starts from nothing.
+    function giveUp(reason) {
+        putAway();
+        discard();
+        showToast(window.__transitI18n.t(reason), true);
     }
 
     function askWhenDrawn() {
@@ -505,6 +508,10 @@
             sendAll();
         } else if (type === 'viewer:drawn') {
             if (waiting && whenDrawn === asked) onDrawn();
+        } else if (type === 'viewer:stuck') {
+            // Without a number the viewer could not even start.
+            if (waiting && whenDrawn === undefined) giveUp('viewerNotLoaded');
+            else if (waiting && whenDrawn === asked) giveUp('viewerNoData');
         } else if (type === 'viewer:view' && !waiting && [view?.lat, view?.lon, view?.metresPerPixel].every(Number.isFinite)) {
             movedView = view;
             look = { bearing: view.bearing, tilt: view.tilt };

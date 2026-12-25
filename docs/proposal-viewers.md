@@ -78,6 +78,7 @@ All of the first contract, and:
 | --- | --- |
 | planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, whenDrawn }`, each part optional |
 | viewer → planner | `{ type: 'viewer:drawn', whenDrawn }`: the view that was asked for is on the screen |
+| viewer → planner | `{ type: 'viewer:stuck', whenDrawn }`: nothing more of that view arrives; without `whenDrawn`, the viewer could not start |
 | viewer → planner | `{ type: 'viewer:view', view }`: the camera is no longer where the planner sent it |
 | viewer → planner | `{ type: 'viewer:leave' }`: `3` was pressed inside the viewer, back to the flat map |
 
@@ -97,8 +98,10 @@ All of the first contract, and:
 
 The viewer loads unseen, at its real size, under the flat map, which stays in use with
 a spinner on **3D**; it is swapped in when it says the view is drawn. Moving the flat
-map meanwhile asks again; drawing, or pressing **2D** or `3`, calls it off. After 90
-seconds the planner gives up and says so. A viewer of the first contract cannot say
+map meanwhile asks again; drawing, or pressing **2D** or `3`, calls it off. When the
+viewer says it is stuck (the city map does after 20 seconds in which no piece of the
+view's ground or buildings came), the planner stops waiting and says that the data is
+not arriving; after 90 seconds it gives up in any case. A viewer of the first contract cannot say
 when it is done and is shown as soon as it runs.
 
 The spot being pointed at comes as a `view` too, so a viewer of this contract gets no

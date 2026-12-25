@@ -113,6 +113,32 @@ test('the flat map stays in use until the viewer has drawn its view', async ({ p
   expect(address(page).view).toBeUndefined();
 });
 
+test('a viewer whose data does not arrive is not waited for, and can be tried again', async ({ page }) => {
+  await openSaved(page);
+  const hold = query => page.evaluate((embedQuery) => {
+    for (const viewer of __TRANSIT_RUNTIME_CONFIG__.city.proposalViewers) viewer.embedQuery = embedQuery;
+  }, query);
+  await hold('hold=1');
+  await in3D(page).click();
+  await told(page);
+  await expect.poll(async () => lastPart(await told(page), 'whenDrawn')).toBe(1);
+  // Word of an earlier view counts for nothing.
+  await say(page, { type: 'viewer:stuck', whenDrawn: 0 });
+  await page.waitForTimeout(300);
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'true');
+
+  await say(page, { type: 'viewer:stuck', whenDrawn: 1 });
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'false');
+  await expect(in2D(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('podaci za kartu ne stižu')).toBeVisible();
+  await expect(page.locator('.view-3d')).toHaveCount(0);
+  expect(address(page).view).toBeUndefined();
+
+  await hold('');
+  await in3D(page).click();
+  await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('looked at and not moved, the flat map comes back as it was; moved, it follows', async ({ page }) => {
   await openSaved(page);
   await page.keyboard.press('3');
