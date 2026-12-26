@@ -55,9 +55,11 @@ test('planner configures Station3D without exposing campaigns', async () => {
     });
 });
 
-test('default world profile selects the global terrain provider contract', async () => {
+test('default world profile selects the global terrain provider contract and lazy baked tiles', async () => {
     const adapter = await commonJsApi('../web/station3d-planner.js');
     assert.equal(adapter.DEFAULT_WORLD_PROFILE.terrain.source, 'copernicus-glo30');
+    assert.equal(adapter.DEFAULT_WORLD_PROFILE.bakedTiles.manifestUrl, 'station3d/baked-city/manifest.json');
+    assert.equal(adapter.DEFAULT_WORLD_PROFILE.bakedTiles.zoom, 16);
 });
 
 test('the planner parses routing only, under its own global', async () => {
