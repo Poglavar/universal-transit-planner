@@ -20,6 +20,12 @@
         apiDecor: true,
         passengers: false,
         water: true,
+        bakedTiles: Object.freeze({
+            manifestUrl: 'station3d/baked-city/manifest.json',
+            zoom: 16,
+            radius: 2,
+            keepRadius: 3,
+        }),
         terrain: Object.freeze({
             surfaceStyle: 'grass',
             source: 'copernicus-glo30',
