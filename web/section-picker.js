@@ -12,6 +12,7 @@
     const text = (element, value) => { if (element.textContent !== value) element.textContent = value; };
 
     function draw() {
+        map.getContainer().classList.toggle('is-choosing-section', active());
         highlight?.remove();
         highlight = null;
         for (const station of project.stations) {

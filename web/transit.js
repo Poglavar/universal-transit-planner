@@ -5288,6 +5288,7 @@ function setMode(mode) {
     syncMapActionButtons();
     mapContainer.classList.toggle('edit-mode', mode === 'edit');
     mapContainer.classList.toggle('draw-mode', mode === 'drawLine');
+    mapContainer.classList.toggle('is-worked-on', mode !== 'explore');
     lineControlsDiv.classList.add('hidden');
     syncMapActionButtons();
 

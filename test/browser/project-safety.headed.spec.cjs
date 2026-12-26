@@ -178,6 +178,42 @@ test('a section is priced while drawing, and built station by station in a game'
   expect(Math.abs((await money(page)).buildSpendEur - after.buildSpendEur)).toBeLessThan(5000);
 });
 
+test('a train standing at a station is in nobody\'s way while a section is chosen or the route is worked on', async ({ page }) => {
+  await openPlanner(page);
+  const saved = savedProject(88);
+  const stop = (lon, name) => ({ trackIndex: 0, lineIndex: 0, latlng: [45.8, lon], stationType: 'normal', name });
+  Object.assign(saved.project_data, {
+    stations: [stop(15.945, 'Ilica'), stop(15.955, 'Vukovarska')],
+    lines: [{ stationIndices: [0, 1], depotStationIndex: 0, trainCount: 1 }],
+  });
+  await serveProject(page, saved);
+  await page.goto('/transit.html?project=88&lang=hr&lat=45.793&lon=15.95&zoom=15');
+  await waitForPlanner(page);
+  await expect.poll(() => page.evaluate(() => project.lines[0]?.trains?.length)).toBe(1);
+  const spot = await page.evaluate(() => {
+    simClock.setPaused(true);
+    setSidebarOpen(false);
+    // It waits at its depot, the line's first station.
+    const { x, y } = map.latLngToContainerPoint(project.stations[0].latlng), box = map.getContainer().getBoundingClientRect();
+    return { x: x + box.left, y: y + box.top };
+  });
+  const isTrain = () => page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y).closest('.train-marker')), spot);
+  expect(await isTrain()).toBe(true);
+
+  await page.evaluate(() => sectionPicker.open());
+  await page.mouse.click(spot.x, spot.y);
+  await expect(page.locator('#sectionCard [data-section="figures"]')).toContainText('1 stanica');
+  await page.evaluate(() => sectionPicker.close());
+  for (const mode of ['drawLine', 'placeStation', 'edit']) {
+    await page.evaluate(next => setMode(next), mode);
+    expect(await isTrain(), mode).toBe(false);
+  }
+  // Otherwise it is the train that is clicked.
+  await page.evaluate(() => setMode('explore'));
+  await page.mouse.click(spot.x, spot.y);
+  expect(await page.evaluate(() => selectedObject?.type)).toBe('train');
+});
+
 test('a section takes time to build, shows how far it is, and pauses the game when it opens', async ({ page }) => {
   await openPlanner(page);
   await limitBudget(page, 900e6);

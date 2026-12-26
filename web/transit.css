@@ -1364,6 +1364,9 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
     border: none;
     cursor: pointer;
 }
+/* What a click is meant for then is the route and its stations under the trains. */
+#map.is-worked-on .train-marker,
+#map.is-choosing-section .train-marker { pointer-events: none; }
 .train-marker-shell {
     position: relative;
     width: 44px;
