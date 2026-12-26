@@ -18931,11 +18931,21 @@ function getSkyColors(hour) {
     return { top: '#0a0a1a', bottom: '#0f172a' };
 }
 
+// The sky last painted: its minute, and the day and place its sunrise is for.
+let shownSky = '';
+
 function updateSkyAnimation() {
     if (isStation3DMapSuspended()) return;
     const strip = document.getElementById('skyStrip');
     const body  = document.getElementById('skyBody');
     if (!strip || !body) return;
+    // Called on every frame, but a minute moves it by less than a pixel. Working out the sunrise and
+    // writing styles each time took a tenth of the processor, with the clock stopped too, and made the
+    // 3D city in the same page lay itself out again before each of its frames.
+    const at = map?.getCenter?.();
+    const sky = [Math.floor(simHour * 60), new Date().toDateString(), at?.lat.toFixed(1), at?.lng.toFixed(1)].join();
+    if (sky === shownSky) return;
+    shownSky = sky;
     // How far across the strip, and how high in it, both of 1.
     const place = (across) => {
         body.style.setProperty('--sky-across', across);
@@ -18943,11 +18953,10 @@ function updateSkyAnimation() {
     };
 
     const hour = simHour;
-    const center = map?.getCenter?.();
     const daylight = window.Daylight?.solarWindow?.(
         new Date(),
-        Number(center?.lat) || DEFAULT_MAP_CENTER[0],
-        Number(center?.lng) || DEFAULT_MAP_CENTER[1],
+        Number(at?.lat) || DEFAULT_MAP_CENTER[0],
+        Number(at?.lng) || DEFAULT_MAP_CENTER[1],
         CITY_CONFIG.timezone || 'UTC',
     );
     const paletteHour = window.Daylight?.paletteHour?.(hour, daylight) ?? hour;
@@ -19272,7 +19281,8 @@ function updateDemandClock(timestamp) {
         // Don't overwrite the input sim-clock.js creates while the user is
         // editing the time — it would wipe their keystrokes every frame.
         if (demandClockDisplay && demandClockDisplay.dataset.editing !== 'true') {
-            demandClockDisplay.textContent = window.simClock.showsDate() ? gameDateLabel(budgetDay()) : formatSimTime(simHour);
+            const shown = window.simClock.showsDate() ? gameDateLabel(budgetDay()) : formatSimTime(simHour);
+            if (demandClockDisplay.textContent !== shown) demandClockDisplay.textContent = shown;
         }
         updateSkyAnimation();
     }

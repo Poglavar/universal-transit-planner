@@ -344,3 +344,21 @@ test('a click in 3D opens what it met in the panel, and what is selected there i
   await page.evaluate(() => selectObject('track', project.tracks[0].id, project.tracks[0]));
   await expect.poll(marked).toEqual({ kind: 'track', index: 0 });
 });
+
+test('the clock and its sky are written only when they change, so that 3D beside them can rest', async ({ page }) => {
+  await openSaved(page);
+  const writes = act => page.evaluate(async run => {
+    let count = 0;
+    const seen = new MutationObserver(records => { count += records.length; });
+    for (const id of ['timeClockDisplay', 'skyStrip']) seen.observe(document.getElementById(id), { attributes: true, childList: true, subtree: true });
+    if (run) simClock.setSimHour(simClock.getSimHour() + 3);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    seen.disconnect();
+    return count;
+  }, act);
+  await page.evaluate(() => { simClock.setPaused(true); simClock.setSimHour(9); });
+  await page.waitForTimeout(200);
+  expect(await writes(false)).toBe(0);
+  expect(await writes(true)).toBeGreaterThan(0);
+  await expect(page.locator('#timeClockDisplay')).toHaveText('12:00');
+});
