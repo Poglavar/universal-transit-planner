@@ -54,6 +54,49 @@
         requestAnimationFrame(follow);
     }
 
+    function legacyCopy(text) {
+        if (typeof document === 'undefined' || !document.body) return false;
+        const previousFocus = document.activeElement;
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.setAttribute?.('readonly', '');
+        field.style.position = 'fixed';
+        field.style.top = '0';
+        field.style.opacity = '0';
+        document.body.append(field);
+        field.select?.();
+        try {
+            return Boolean(document.execCommand?.('copy'));
+        } catch {
+            return false;
+        } finally {
+            field.remove?.();
+            previousFocus?.focus?.({ preventScroll: true });
+        }
+    }
+
+    async function copyText(text) {
+        const clean = String(text || '').trim();
+        if (!clean) return false;
+        try {
+            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(clean);
+                return true;
+            }
+        } catch {
+            // Fall through to legacyCopy in non-HTTPS or denied contexts.
+        }
+        return legacyCopy(clean);
+    }
+
+    function extractPlainText(content) {
+        return [content].flat()
+            .map(part => (typeof part === 'string' ? part : String(part?.textContent ?? '')))
+            .join('')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
     // content: text, or a list of texts and elements. Messages carry link parameters, server errors and
     // names typed by other people, so a text is never markup.
     // actions: a button for each { label, onClick }; kind: a name to take the message away by.
@@ -66,6 +109,13 @@
         const isLong = Boolean(actions.length || kind);
         message.classList.toggle('is-long', isLong);
         if (kind) message.dataset.kind = kind;
+        const plainText = extractPlainText(content);
+        if (plainText) {
+            message.dataset.copyable = 'true';
+            message.tabIndex = 0;
+            const isHr = (document.documentElement?.lang || '').toLowerCase().startsWith('hr');
+            message.title = isHr ? 'Kliknite za kopiranje' : 'Click to copy';
+        }
         message.append(...[content].flat());
         if (actions.length) {
             const row = document.createElement('div');
@@ -75,7 +125,8 @@
                 button.type = 'button';
                 button.className = 'toast-action-btn';
                 button.textContent = label;
-                button.addEventListener('click', () => {
+                button.addEventListener('click', (event) => {
+                    event.stopPropagation?.();
                     message.remove();
                     onClick();
                 });
@@ -85,11 +136,38 @@
         }
         while (host.childElementCount >= MOST) host.firstElementChild.remove();
         host.append(message);
-        message.addEventListener('animationend', (event) => {
-            if (event.animationName === 'toast-out') message.remove();
+        let removeTimer = setTimeout(() => message.remove(), isLong ? 8000 : 4000);
+        let copyResetTimer = null;
+        const triggerCopy = async (event) => {
+            if (!plainText) return;
+            if (event?.target?.closest?.('.toast-actions, button, a')) return;
+            event?.stopPropagation?.();
+            const ok = await copyText(plainText);
+            clearTimeout(copyResetTimer);
+            clearTimeout(removeTimer);
+            delete message.dataset.copied;
+            delete message.dataset.copyFailed;
+            if (ok) message.dataset.copied = 'true';
+            else message.dataset.copyFailed = 'true';
+            message.classList.toggle('is-copied', ok);
+            copyResetTimer = setTimeout(() => {
+                delete message.dataset.copied;
+                delete message.dataset.copyFailed;
+                message.classList.toggle('is-copied', false);
+            }, 1400);
+            removeTimer = setTimeout(() => message.remove(), 1800);
+        };
+        message.addEventListener('click', triggerCopy);
+        message.addEventListener('keydown', (event) => {
+            if (event.target !== message) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault?.();
+                void triggerCopy(event);
+            }
         });
-        // Where the animation does not run, as in a message that is hidden.
-        setTimeout(() => message.remove(), isLong ? 8000 : 4000);
+        message.addEventListener('animationend', (event) => {
+            if (event.animationName === 'toast-out' && !message.dataset.copied) message.remove();
+        });
         if (!following) follow();
     }
 
