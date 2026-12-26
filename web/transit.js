@@ -9570,10 +9570,55 @@ function renderGameLog() {
         gameLogContent.innerHTML = '<div class="game-log-empty">Nema zapisa.</div>';
         return;
     }
+    const copyHint = UI_LANGUAGE === 'hr' ? 'Kliknite za kopiranje' : 'Click to copy';
     gameLogContent.innerHTML = gameLog.slice().reverse().map(entry =>
-        `<div class="game-log-entry"><span class="game-log-time">${escapeHtml(entry.time)}</span><span class="game-log-msg${entry.isError ? ' is-error' : ''}">${escapeHtml(entry.message)}</span></div>`
+        `<div class="game-log-entry"><span class="game-log-time">${escapeHtml(entry.time)}</span><span class="game-log-msg${entry.isError ? ' is-error' : ''}" data-copyable="true" tabindex="0" title="${copyHint}">${escapeHtml(entry.message)}</span></div>`
     ).join('');
     gameLogContent.scrollTop = 0;
+}
+
+if (typeof gameLogContent !== 'undefined' && gameLogContent) {
+    const copyLogMsg = async (el) => {
+        const text = (el?.textContent || '').trim();
+        if (!text) return;
+        let ok = false;
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(text);
+                ok = true;
+            }
+        } catch { /* fallback below */ }
+        if (!ok) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:0;opacity:0';
+            document.body.append(ta);
+            ta.select();
+            try { ok = Boolean(document.execCommand('copy')); } catch { ok = false; }
+            ta.remove();
+        }
+        delete el.dataset.copied;
+        delete el.dataset.copyFailed;
+        if (ok) el.dataset.copied = 'true';
+        else el.dataset.copyFailed = 'true';
+        clearTimeout(el._copyTimer);
+        el._copyTimer = setTimeout(() => {
+            delete el.dataset.copied;
+            delete el.dataset.copyFailed;
+        }, 1400);
+    };
+    gameLogContent.addEventListener('click', (event) => {
+        const msg = event.target.closest('.game-log-msg');
+        if (msg) void copyLogMsg(msg);
+    });
+    gameLogContent.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        const msg = event.target.closest('.game-log-msg');
+        if (!msg) return;
+        event.preventDefault();
+        void copyLogMsg(msg);
+    });
 }
 
 function openGameLog() {

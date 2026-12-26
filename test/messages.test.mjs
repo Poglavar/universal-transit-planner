@@ -60,3 +60,37 @@ test('a message is text, whatever it contains, and at most two are shown', () =>
     page.module.exports.show('Treća');
     assert.deepEqual(host.children.map(message => message.children[0]), ['Druga', 'Treća']);
 });
+
+test('clicking a message copies its plain text without action button labels', async () => {
+    let copied = null;
+    const element = () => {
+        const listeners = new Map();
+        const node = {
+            children: [], dataset: {}, classList: { toggle() {} }, style: { getPropertyValue: () => '', setProperty() {} },
+            get childElementCount() { return this.children.length; },
+            get firstElementChild() { return this.children[0]; },
+            append(...added) { for (const child of added) { this.children.push(child); if (typeof child === 'object') child.parent = this; } },
+            remove() { this.parent?.children.splice(this.parent.children.indexOf(this), 1); },
+            addEventListener(type, fn) { listeners.set(type, fn); },
+            trigger(type, ev = {}) { return listeners.get(type)?.(ev); },
+            querySelector: () => null,
+        };
+        return node;
+    };
+    const host = element();
+    const page = {
+        module: { exports: {} }, requestAnimationFrame() {}, setTimeout() { return 1; }, clearTimeout() {},
+        navigator: { clipboard: { async writeText(text) { copied = text; } } },
+        document: { documentElement: { lang: 'en' }, getElementById: () => host, createElement: element, querySelectorAll: () => [] },
+        visualViewport: { offsetLeft: 0, offsetTop: 0, width: 1400, height: 900 },
+    };
+    page.window = page;
+    vm.runInNewContext(source, page);
+    page.module.exports.show('Track profile solved.', {
+        actions: [{ label: 'Undo', onClick() {} }],
+    });
+    const toast = host.children[0];
+    await toast.trigger('click', { target: toast, stopPropagation() {} });
+    assert.equal(copied, 'Track profile solved.');
+    assert.equal(toast.dataset.copied, 'true');
+});

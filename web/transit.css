@@ -319,8 +319,8 @@ body.sidebar-open .map-action-toolbar {
     gap: 8px;
     pointer-events: none;
 }
-/* A message never takes a click meant for what is under it (a route node, the
-   map); only its action button does. */
+/* The messages overlay stays click-through around the pill, while the pill
+   itself is click-to-copy (and its action buttons remain clickable). */
 .toast {
     --toast-stays: 3.2s;
     box-sizing: border-box;
@@ -335,8 +335,28 @@ body.sidebar-open .map-action-toolbar {
     line-height: 1.45;
     text-align: center;
     overflow-wrap: anywhere;
-    pointer-events: none;
+    pointer-events: auto;
+    cursor: copy;
     animation: toast-in 0.25s ease, toast-out 0.3s ease var(--toast-stays) forwards;
+}
+.toast:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+.toast[data-copied="true"] {
+    border-color: var(--accent-border);
+    animation: none;
+    opacity: 1;
+}
+.toast[data-copied="true"]::after {
+    content: " ✓";
+    color: var(--accent-primary);
+    font-weight: 700;
+}
+.toast[data-copy-failed="true"]::after {
+    content: " !";
+    color: var(--status-danger);
+    font-weight: 700;
 }
 .toast.is-long { --toast-stays: 7.2s; }
 .toast.toast-error {
@@ -392,6 +412,23 @@ body.sidebar-open .map-action-toolbar {
 /* Game log modal */
 .game-log-modal {
     max-height: min(70vh, 560px);
+}
+.game-log-msg[data-copyable="true"] {
+    cursor: copy;
+    border-radius: 4px;
+}
+.game-log-msg[data-copyable="true"]:hover {
+    text-decoration: underline dotted;
+}
+.game-log-msg[data-copied="true"]::after {
+    content: " ✓";
+    color: var(--accent-primary);
+    font-weight: 700;
+}
+.game-log-msg[data-copy-failed="true"]::after {
+    content: " !";
+    color: var(--status-danger);
+    font-weight: 700;
 }
 .game-log-content {
     overflow-y: auto;
