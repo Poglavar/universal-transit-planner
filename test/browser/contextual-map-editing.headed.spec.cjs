@@ -505,11 +505,10 @@ test.describe('contextual map-click editing', () => {
     await page.locator('.map-ctx-btn[data-ctx-action="add-station"]').click();
     await expect.poll(async () => (await plannerState(page)).stations.length).toBe(3);
 
-    // Close any open route dialog, start time in the floating .sim-panel clock,
-    // then verify clicking a station opens #selectionSheet and hides .sim-panel cleanly.
+    // Close any open route dialog, then, with time running in the floating .sim-panel clock,
+    // verify clicking a station opens #selectionSheet and hides .sim-panel cleanly.
     await page.keyboard.press('Escape');
     await expect(sheet(page)).toBeHidden();
-    await page.locator('#toggleSimPlayPause').click();
     expect(await page.evaluate(() => getComputedStyle(document.querySelector('.sim-panel')).display)).not.toBe('none');
     const st1 = await stationSpot(page, 1);
     await page.mouse.click(st1.x, st1.y);

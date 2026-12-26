@@ -29,7 +29,7 @@
     --surface-backdrop: rgba(15, 23, 42, 0.45);
     --text-primary: #142747;
     --text-secondary: #475569;
-    --text-muted: #64748b;
+    --text-muted: #596a82;
     --text-on-accent: #ffffff;
     --text-tooltip: #f8fafc;
     --border-subtle: #e5ebf3;
@@ -39,6 +39,17 @@
     --accent-primary-hover: #143fa8;
     --accent-tint: #eaf1ff;
     --accent-border: #b7caf5;
+    /* Filled buttons, with --text-on-accent on them. */
+    --action-primary: #194fce;
+    --action-primary-hover: #143fa8;
+    --action-success: #15803d;
+    --action-success-hover: #166534;
+    --action-danger: #b91c1c;
+    --action-danger-hover: #991b1b;
+    /* Words in a status colour, on a surface or on the tint of that status. */
+    --text-success: #166534;
+    --text-warning: #b45309;
+    --text-danger: #b91c1c;
     --status-danger: #dc2626;
     --status-danger-tint: #fef2f2;
     --status-danger-border: #fca5a5;
@@ -92,6 +103,11 @@
     --accent-primary-hover: #93c5fd;
     --accent-tint: rgba(59, 130, 246, 0.18);
     --accent-border: rgba(96, 165, 250, 0.45);
+    --action-primary: #2563eb;
+    --action-primary-hover: #1d4ed8;
+    --text-success: #4ade80;
+    --text-warning: #fbbf24;
+    --text-danger: #fca5a5;
     --status-danger: #f87171;
     --status-danger-tint: rgba(220, 38, 38, 0.18);
     --status-danger-border: rgba(248, 113, 113, 0.45);
@@ -150,6 +166,11 @@
         --accent-primary-hover: #93c5fd;
         --accent-tint: rgba(59, 130, 246, 0.18);
         --accent-border: rgba(96, 165, 250, 0.45);
+        --action-primary: #2563eb;
+        --action-primary-hover: #1d4ed8;
+        --text-success: #4ade80;
+        --text-warning: #fbbf24;
+        --text-danger: #fca5a5;
         --status-danger: #f87171;
         --status-danger-tint: rgba(220, 38, 38, 0.18);
         --status-danger-border: rgba(248, 113, 113, 0.45);
@@ -338,29 +359,6 @@
 :root[data-resolved-theme="dark"] #controls [for="togglePublicLand"] {
     --heat-color: #94a3b8;
 }
-:root[data-resolved-theme="dark"] #controls .share-popup {
-    background: var(--surface-card);
-    border-color: var(--border-default);
-    color: var(--text-primary);
-}
-:root[data-resolved-theme="dark"] #controls .share-popup::after {
-    background: var(--surface-card);
-    border-color: var(--border-default);
-}
-:root[data-resolved-theme="dark"] #controls .share-popup-label,
-:root[data-resolved-theme="dark"] #controls .share-popup-help {
-    color: var(--text-muted);
-}
-:root[data-resolved-theme="dark"] #controls .share-link-input {
-    background: var(--surface-subtle);
-    border-color: var(--border-default);
-    color: var(--text-primary);
-}
-:root[data-resolved-theme="dark"] #controls .share-export-btn-secondary {
-    background: var(--surface-control);
-    color: var(--text-primary);
-    border-color: var(--border-default);
-}
 
 /* Selection sheet (#selectionSheet) */
 :root[data-resolved-theme="dark"] #selectionSheet {
@@ -444,15 +442,6 @@
 :root[data-resolved-theme="dark"] .popup-header {
     border-color: var(--border-subtle);
 }
-:root[data-resolved-theme="dark"] .popup-icon-btn {
-    background: var(--surface-control);
-    color: var(--text-primary);
-    border-color: var(--border-default);
-}
-:root[data-resolved-theme="dark"] .popup-icon-btn:hover:not(:disabled) {
-    background: var(--surface-control-hover);
-    color: #ffffff;
-}
 
 /* Elevation dock & profile inspector */
 :root[data-resolved-theme="dark"] .elevation-dock {
@@ -500,15 +489,6 @@
 }
 
 /* Floating map controls, legends, clock, revenue HUD */
-:root[data-resolved-theme="dark"] .map-view-switch {
-    border-color: var(--border-default);
-    background: var(--surface-elevated);
-    box-shadow: var(--shadow-md);
-}
-:root[data-resolved-theme="dark"] .map-view-switch button:not([aria-busy="true"]) { color: var(--text-secondary); }
-:root[data-resolved-theme="dark"] .map-view-switch button:hover:not(:disabled) { background: var(--surface-control-hover); color: var(--text-primary); }
-:root[data-resolved-theme="dark"] .map-view-switch button[aria-pressed="true"],
-:root[data-resolved-theme="dark"] .map-view-switch button[aria-pressed="true"]:hover:not(:disabled) { background: #2563eb; color: #fff; }
 :root[data-resolved-theme="dark"] .map-action-toggle {
     background: var(--surface-elevated);
     color: var(--text-primary);
@@ -669,102 +649,7 @@
     border-color: var(--border-default);
 }
 
-/* Modals, civil objects panel, leaderboard dialog & leaderboard page */
-:root[data-resolved-theme="dark"] .modal-overlay {
-    background: var(--surface-backdrop);
-}
-:root[data-resolved-theme="dark"] .modal,
-:root[data-resolved-theme="dark"] .civil-objects-panel {
-    background: var(--surface-card);
-    color: var(--text-primary);
-    border: 1px solid var(--border-default);
-    box-shadow: var(--shadow-lg);
-}
-:root[data-resolved-theme="dark"] .modal h3,
-:root[data-resolved-theme="dark"] .info-modal-content h4,
-:root[data-resolved-theme="dark"] .info-modal-content h5,
-:root[data-resolved-theme="dark"] .civil-objects-content h4 {
-    color: var(--text-primary);
-}
-:root[data-resolved-theme="dark"] .modal-message,
-:root[data-resolved-theme="dark"] .modal label,
-:root[data-resolved-theme="dark"] .info-modal-content,
-:root[data-resolved-theme="dark"] .info-modal-content li,
-:root[data-resolved-theme="dark"] .civil-objects-hint,
-:root[data-resolved-theme="dark"] .civil-objects-note,
-:root[data-resolved-theme="dark"] .civil-objects-empty {
-    color: var(--text-secondary);
-}
-:root[data-resolved-theme="dark"] .info-modal-content a {
-    color: var(--accent-primary);
-}
-:root[data-resolved-theme="dark"] .modal input[type="text"],
-:root[data-resolved-theme="dark"] .civil-objects-cost-input {
-    background: var(--surface-subtle);
-    border-color: var(--border-default);
-    color: var(--text-primary);
-}
-:root[data-resolved-theme="dark"] .modal-btn-cancel,
-:root[data-resolved-theme="dark"] .modal .sidebar-secondary-btn {
-    background: var(--surface-control);
-    border-color: var(--border-default);
-    color: var(--text-primary);
-}
-:root[data-resolved-theme="dark"] .modal-btn-cancel:hover,
-:root[data-resolved-theme="dark"] .modal .sidebar-secondary-btn:hover {
-    background: var(--surface-control-hover);
-}
-:root[data-resolved-theme="dark"] .civil-objects-table th {
-    color: var(--text-muted);
-    border-color: var(--border-default);
-}
-:root[data-resolved-theme="dark"] .civil-objects-table td {
-    color: var(--text-primary);
-    border-color: var(--border-subtle);
-}
-:root[data-resolved-theme="dark"] .civil-objects-total td {
-    background: var(--surface-subtle);
-    border-color: var(--border-strong);
-}
-:root[data-resolved-theme="dark"] .civil-objects-cost:hover {
-    background: var(--surface-control);
-}
-:root[data-resolved-theme="dark"] .civil-objects-cost.is-manual {
-    background: var(--status-warning-tint);
-    border-color: rgba(251, 191, 36, 0.45);
-    color: var(--status-warning);
-}
-:root[data-resolved-theme="dark"] .leaderboard-dialog,
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] {
-    --board-ink: #e2e8f0;
-    --board-paper: #162033;
-    --board-wash: #0b1220;
-    --board-edge: #334155;
-    --board-accent: #60a5fa;
-    --board-tint: rgba(59, 130, 246, 0.18);
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] {
-    background: var(--surface-page);
-    color: var(--text-primary);
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .nav-link,
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .language-switch,
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] table,
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .table-wrap,
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .methodology-note {
-    background: var(--surface-card);
-    border-color: var(--border-default);
-    color: var(--text-primary);
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] th {
-    background: #1e293b;
-    color: var(--text-primary);
-    border-color: var(--border-default);
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] td {
-    border-color: var(--border-subtle);
-    color: var(--text-primary);
-}
+/* The leaderboard's groups of columns */
 :root[data-resolved-theme="dark"] .col-group-project { --col-odd: #162033; --col-even: #1b2740; --col-divider: #334155; }
 :root[data-resolved-theme="dark"] .col-group-network { --col-odd: #14233d; --col-even: #192c4c; --col-divider: #2b4a7a; }
 :root[data-resolved-theme="dark"] .col-group-impact { --col-odd: #12272c; --col-even: #173338; --col-divider: #1f5a53; }
@@ -773,31 +658,7 @@
 :root[data-resolved-theme="dark"] .table-scroll tbody tr.project-row:hover td {
     background-color: color-mix(in srgb, var(--col-even) 75%, var(--accent-primary));
 }
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .vote-score { color: var(--text-primary); }
 :root[data-resolved-theme="dark"] .network-thumb svg { color: var(--text-primary); stroke: var(--text-primary); }
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] :is(.project-link, .lb-tab:hover, .lb-tab.active) {
-    color: var(--accent-primary);
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] tbody tr:hover {
-    background: rgba(59, 130, 246, 0.12);
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .feedback {
-    background: var(--surface-card);
-    border-color: var(--border-default);
-    color: var(--text-secondary);
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .feedback.error {
-    background: #3b1219;
-    border-color: rgba(248, 113, 113, 0.45);
-    color: #fecaca;
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .language-switch button.active {
-    background: #2563eb;
-    color: #ffffff;
-}
-:root[data-resolved-theme="dark"] body[data-page="leaderboard"] .language-switch button {
-    color: var(--text-secondary);
-}
 
 /* ── Top-level sidebar 3-tab navigation (Draw | Play | Settings) ──────── */
 #controls .sidebar-action-row {
@@ -1678,7 +1539,7 @@ path.is-in-works {
     font-size: 14px;
 }
 .game-dialog::backdrop {
-    background: rgb(15 23 42 / 45%);
+    background: var(--surface-backdrop);
 }
 .game-dialog h2 {
     margin: 0 0 12px;
@@ -1803,8 +1664,8 @@ path.is-in-works {
     padding: 8px;
     border: 0;
     border-radius: 50%;
-    background: var(--b-blue);
-    color: #fff;
+    background: var(--action-primary);
+    color: var(--text-on-accent);
     cursor: pointer;
 }
 .game-replay-play svg {
@@ -1828,9 +1689,9 @@ path.is-in-works {
     cursor: default;
 }
 .map-card-btn.is-primary {
-    background: var(--b-blue);
-    border-color: var(--b-blue);
-    color: #fff;
+    background: var(--action-primary);
+    border-color: var(--action-primary);
+    color: var(--text-on-accent);
 }
 .map-card-btn[hidden] {
     display: none;

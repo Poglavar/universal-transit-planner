@@ -196,7 +196,7 @@ test('Croatian station details fetch parcels on inspection and change units loca
   const controlsHeight = (await page.locator('#controls').boundingBox()).height;
   expect(controlsHeight).toBeGreaterThanOrEqual(750);
   await expect(page.locator('#bothNetworks')).toHaveCount(0);
-  for (const paused of [false, true]) {
+  for (const paused of [true, false]) {
     await page.evaluate(() => document.getElementById('toggleSimPlayPause').click());
     expect(await page.evaluate(() => simClock.isPaused())).toBe(paused);
   }

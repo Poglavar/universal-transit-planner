@@ -9059,7 +9059,7 @@ function showBoardingToast(station, alighted, boarded) {
 
     let html = '<div class="boarding-toast">';
     if (alighted > 0) html += `<span class="boarding-toast-off">-${alighted}</span>`;
-    if (alighted > 0 && boarded > 0) html += '<span style="color:#94a3b8;font-weight:400">·</span>';
+    if (alighted > 0 && boarded > 0) html += '<span class="boarding-toast-sep">·</span>';
     if (boarded  > 0) html += `<span class="boarding-toast-on">+${boarded}</span>`;
     html += '</div>';
 
@@ -9250,6 +9250,7 @@ window.simClock.onChange(() => {
     window.refreshPlayPanel?.();
 });
 
+const STILL_TRAIN_REDRAW_MS = 500;
 function tickTrainAnimations(timestamp) {
     if (animatedLines.size === 0 || !areVehiclesRunning()) {
         trainAnimationFrameId = null;
@@ -9289,6 +9290,12 @@ function tickTrainAnimations(timestamp) {
                 ? getUndergroundCurveSpeedFactor(line, train.distanceMeters)
                 : 1;
             stepPlannerTrain(train, line, profile, baseSpeedMps * curveSpeedFactor, scaledDelta);
+            // While the clock stands still a train is drawn again only when it was moved to another place, or
+            // onto a redrawn line, and now and then for whatever else may have changed under it.
+            const still = scaledDelta === 0 && train.drawnProfile === profile && train.drawnDistance === train.distanceMeters
+                && timestamp - train.drawnAt < STILL_TRAIN_REDRAW_MS;
+            if (still) continue;
+            Object.assign(train, { drawnProfile: profile, drawnDistance: train.distanceMeters, drawnAt: timestamp });
             updateTrainMarker(train, line);
         }
     }
@@ -16773,7 +16780,7 @@ function updateTracksListUI() {
         const linesOnTrack = project.lines.filter(l => lineUsesTrack(l, track.id));
         const linesInfo = linesOnTrack.length > 0
             ? linesOnTrack.map(l => `<span class="line-item-swatch" style="background:${l.color}"></span>L${l.number}`).join(' ')
-            : `<span style="color:#9ca3af">${ui('No lines', 'Nema linija')}</span>`;
+            : `<span class="is-empty">${ui('No lines', 'Nema linija')}</span>`;
         const isActive = sidebarSelectedId?.type === 'track' && sidebarSelectedId?.id === track.id;
         return `<div class="line-item${isActive ? ' active' : ''}" data-track-id="${track.id}">
             <div class="line-item-info">
@@ -16828,7 +16835,7 @@ function updateRoutesListUI() {
     if (!routesListContent) return;
 
     if (project.lines.length === 0) {
-        routesListContent.innerHTML = `<div style="color:#9ca3af;font-size:0.85em;padding:4px 0">${ui('No lines', 'Nema linija')}</div>`;
+        routesListContent.innerHTML = `<div class="list-empty">${ui('No lines', 'Nema linija')}</div>`;
         return;
     }
 

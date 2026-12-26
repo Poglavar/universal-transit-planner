@@ -178,7 +178,8 @@ test('a section is priced while drawing, and built station by station in a game'
   expect(Math.abs((await money(page)).buildSpendEur - after.buildSpendEur)).toBeLessThan(5000);
 });
 
-test('a train standing at a station is in nobody\'s way while a section is chosen or the route is worked on', async ({ page }) => {
+// Two stations on one route, and a line with one train, which starts at its depot, the first of them.
+async function openWithTrain(page) {
   await openPlanner(page);
   const saved = savedProject(88);
   const stop = (lon, name) => ({ trackIndex: 0, lineIndex: 0, latlng: [45.8, lon], stationType: 'normal', name });
@@ -190,10 +191,14 @@ test('a train standing at a station is in nobody\'s way while a section is chose
   await page.goto('/transit.html?project=88&lang=hr&lat=45.793&lon=15.95&zoom=15');
   await waitForPlanner(page);
   await expect.poll(() => page.evaluate(() => project.lines[0]?.trains?.length)).toBe(1);
+}
+
+test('a train standing at a station is in nobody\'s way while a section is chosen or the route is worked on', async ({ page }) => {
+  await openWithTrain(page);
   const spot = await page.evaluate(() => {
     simClock.setPaused(true);
     setSidebarOpen(false);
-    // It waits at its depot, the line's first station.
+    project.lines[0].trains[0].distanceMeters = 0;
     const { x, y } = map.latLngToContainerPoint(project.stations[0].latlng), box = map.getContainer().getBoundingClientRect();
     return { x: x + box.left, y: y + box.top };
   });
@@ -254,6 +259,36 @@ test('a section takes time to build, shows how far it is, and pauses the game wh
   await page.evaluate(() => advanceGame(1500));
   await expect(page.locator('.toast', { hasText: 'Otvoreno' }).last()).toBeVisible();
   await expect(dialog).toBeHidden();
+});
+
+test('trains run from the start; stopped, they are left alone until something moves them', async ({ page }) => {
+  await openWithTrain(page);
+  const place = () => page.evaluate(() => project.lines[0].trains[0].distanceMeters);
+  expect(await page.evaluate(() => simClock.isPaused())).toBe(false);
+  await page.evaluate(() => simClock.setSpeed(3));
+  const before = await place();
+  await expect.poll(place).not.toBe(before);
+
+  await page.evaluate(() => simClock.setPaused(true));
+  await page.waitForTimeout(100);
+  const writes = await page.evaluate(async () => {
+    let count = 0;
+    const seen = new MutationObserver(records => { count += records.length; });
+    seen.observe(project.lines[0].trains[0].marker.getElement(), { attributes: true, childList: true, subtree: true });
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    seen.disconnect();
+    return count;
+  });
+  expect(writes).toBeLessThan(30);
+  const shown = () => page.evaluate(() => Number(project.lines[0].trains[0].marker.getElement().dataset.trainDistance));
+  await page.evaluate(() => { project.lines[0].trains[0].distanceMeters = 123; });
+  await expect.poll(shown).toBeCloseTo(123, 0);
+});
+
+test('for someone who asked for less motion time waits for play', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openPlanner(page);
+  expect(await page.evaluate(() => simClock.isPaused())).toBe(true);
 });
 
 test('the first train of a line counts from the day its section opened, however late a fast calendar notices', async ({ page }) => {

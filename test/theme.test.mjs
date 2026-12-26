@@ -59,6 +59,20 @@ function createHarness({ prefersDark = false, stored = null } = {}) {
     };
 }
 
+const web = path => readFile(new URL(`../web/${path}`, import.meta.url), 'utf8');
+
+test('dialogs and the leaderboard take every colour from the theme, and pages hold no styles of their own', async () => {
+    const colour = /#[0-9a-f]{3,8}\b|rgba?\(|\b(?:white|black)\b(?!-)/i;
+    // A selector's #id is no colour.
+    const coloured = css => css.replace(/\/\*[\s\S]*?\*\//g, '').split(/[{};]/).filter(part => /^\s*[\w-]+\s*:/.test(part) && colour.test(part.replace(/^[^:]*:/, '')));
+    for (const file of ['leaderboard.css', 'planner-grade/civil-objects.css']) assert.deepEqual(coloured(await web(file)), [], file);
+    const rules = (await web('transit.css')).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g);
+    for (const [, selector, body] of rules) {
+        if (/\.(?:modal|info-modal|confirm-modal|game-log|share-popup|share-link|share-copy|share-export|popup-icon-btn|line-popup)/.test(selector)) assert.deepEqual(coloured(body), [], selector.trim());
+    }
+    for (const page of ['transit.html', 'leaderboard.html']) assert.doesNotMatch(await web(page), /<style\b|\sstyle=/, page);
+});
+
 test('defaults to auto and follows OS prefers-color-scheme automatically', () => {
     const h = createHarness({ prefersDark: true });
     assert.equal(h.api.getPreference(), 'auto');

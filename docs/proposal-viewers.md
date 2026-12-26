@@ -80,6 +80,7 @@ All of the first contract, and:
 | --- | --- |
 | planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, selected, whenDrawn, whenThere }`, each part optional |
 | viewer → planner | `{ type: 'viewer:drawn', whenDrawn }`: the view that was asked for is on the screen |
+| viewer → planner | `{ type: 'viewer:coming', whenDrawn, share }`: another piece of that view has come; `share` is how much is there, 0 to 1 |
 | viewer → planner | `{ type: 'viewer:stuck', whenDrawn }`: nothing more of that view arrives; without `whenDrawn`, the viewer could not start |
 | viewer → planner | `{ type: 'viewer:there', whenThere }`: the camera has got to the view it was sent to |
 | viewer → planner | `{ type: 'viewer:view', view }`: the camera is no longer where the planner sent it |
@@ -112,10 +113,11 @@ All of the first contract, and:
 The viewer loads unseen, at its real size, under the flat map, which stays in use with
 a spinner on **3D**; it is swapped in when it says the view is drawn. Moving the flat
 map meanwhile asks again; drawing, or pressing **2D** or `3`, calls it off. When the
-viewer says it is stuck (the city map does after 20 seconds in which no piece of the
-view's ground or buildings came), the planner stops waiting and says that the data is
-not arriving; after 90 seconds it gives up in any case. A viewer of the first contract cannot say
-when it is done and is shown as soon as it runs.
+viewer says it is stuck (the city map does after 20 seconds in which nothing at all
+arrived), the planner stops waiting and says that the data is not arriving.
+`viewer:coming` keeps it waiting, however slow the connection, and its `share` stands in
+the spinner as a percentage; after 90 seconds without any word the planner gives up. A
+viewer of the first contract cannot say when it is done and is shown as soon as it runs.
 
 The way back is the way in, reversed. The page is the flat map's from the moment 3D is
 left, and that map already lies underneath at the place 3D shows; the viewer is sent

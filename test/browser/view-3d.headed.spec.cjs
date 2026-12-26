@@ -60,7 +60,7 @@ test('3D is told the place, the covered edges, the clock and the vehicles before
   // The place in the middle of the uncovered part lies west of the map's centre.
   const { lon } = messages.find(message => message.view).view;
   expect(lon).toBeLessThan(15.95 - (right / 2 - 5) * 3.33 / 77600);
-  expect(lastPart(messages, 'clock')).toEqual({ seconds: 32400, speed: 0 });
+  expect(lastPart(messages, 'clock')).toEqual({ seconds: expect.closeTo(32400, -2), speed: 4 });
   expect(lastPart(messages, 'vehicles')).toEqual({ designs: true, existing: [] });
   expect(messages.findIndex(message => message.view)).toBeLessThan(messages.findIndex(message => message.type === 'reljef:project'));
   await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
@@ -142,6 +142,30 @@ test('a viewer whose data does not arrive is not waited for, and can be tried ag
   await hold('');
   await in3D(page).click();
   await expect(in3D(page)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a slow viewer is waited for as long as pieces of its view keep coming, and says how much is there', async ({ page }) => {
+  await page.clock.install();
+  await openSaved(page);
+  await page.evaluate(() => {
+    for (const viewer of __TRANSIT_RUNTIME_CONFIG__.city.proposalViewers) viewer.embedQuery = 'hold=1';
+  });
+  await in3D(page).click();
+  await told(page);
+  await expect.poll(async () => lastPart(await told(page), 'whenDrawn')).toBe(1);
+  await expect(in3D(page)).not.toHaveAttribute('data-loaded');
+  for (const [share, shown] of [[0.12, '12'], [0.45, '45'], [0.4, '45'], [1, '99']]) {
+    await page.clock.fastForward(70000);
+    await say(page, { type: 'viewer:coming', whenDrawn: 1, share });
+    await expect(in3D(page)).toHaveAttribute('data-loaded', shown);
+    await expect(in3D(page)).toHaveAttribute('aria-busy', 'true');
+  }
+  await expect(in3D(page)).toHaveAttribute('title', /99 %/);
+  // Not a word for a minute and a half.
+  await page.clock.fastForward(91000);
+  await expect(in3D(page)).toHaveAttribute('aria-busy', 'false');
+  await expect(in3D(page)).not.toHaveAttribute('data-loaded');
+  await expect(page.getByText('3D prikaz nije se uspio učitati')).toBeVisible();
 });
 
 test('looked at and not moved, the flat map comes back as it was; moved, it follows', async ({ page }) => {

@@ -39,16 +39,16 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261226-2">
-    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261224-9">
-    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261221-2">
+    <link rel="stylesheet" href="transit.css?v=20261226-4">
+    <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261226-1">
+    <link rel="stylesheet" href="leaderboard-dialog.css?v=20261226-1">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
          a 3D deep link shows the loading curtain below as soon as transit.js runs, long
          before the loader at the end of <body> would add them, and the unstyled curtain
          flashed its logo full size. The loader skips a link carrying data-station3d-shell. -->
     <link rel="stylesheet" href="vendor/station3d/station3d.css" data-station3d-shell>
-    <link href="planner-sidebar.css?v=20261225-2" rel="stylesheet">
-    <link rel="stylesheet" href="theme.css?v=20261225-3">
+    <link href="planner-sidebar.css?v=20261226-1" rel="stylesheet">
+    <link rel="stylesheet" href="theme.css?v=20261226-2">
 </head>
 
 <body data-page="planner">
@@ -231,7 +231,7 @@
             </div>
             <div class="stat-detail" id="statPopDetail"></div>
 
-            <div class="stat-row" style="margin-top: 10px;">
+            <div class="stat-row">
                 <span class="stat-label">Radnih mjesta u dosegu</span>
                 <span class="stat-value" id="statCatchmentJobs">&mdash;</span>
             </div>
@@ -678,7 +678,7 @@
     <script src="planner-project-lifecycle.js?v=20261219-1"></script>
     <script src="rail-project-connections.js?v=20261224-12"></script>
     <script src="daylight.js?v=20260730-1"></script>
-    <script src="sim-clock.js?v=20261225-2"></script>
+    <script src="sim-clock.js?v=20261226-1"></script>
     <script src="tram-switch-utils.js"></script>
     <script src="route-edit-history.js?v=20261217-2"></script>
     <script src="route-edit-midpoints.js?v=20261217-1"></script>
@@ -759,7 +759,7 @@
     <script src="demand-models.js?v=20261224-15"></script>
     <script src="planned-network.js?v=20261224-16"></script>
     <script src="budget-game.js?v=20261224-16"></script>
-    <script src="transit.js?v=20261226-3"></script>
+    <script src="transit.js?v=20261226-4"></script>
     <script src="section-picker.js?v=20261226-1"></script>
     <script src="works-progress.js?v=20261224-15"></script>
     <script src="game-replay.js?v=20261225-1"></script>
@@ -767,7 +767,7 @@
          transit.js: it reads the planner's own globals (project,
          buildCanonicalProjectData) rather than keeping a second copy. -->
     <script src="map-camera.js?v=20261225-1"></script>
-    <script src="view-3d.js?v=20261226-2"></script>
+    <script src="view-3d.js?v=20261226-4"></script>
     <script>window.__transitCityPack.load('simulation');</script>
     <!-- Configure the independently packaged engine before any 3D preload.
          The dependency-free facade still defers the renderer graph until use. -->

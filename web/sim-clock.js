@@ -17,8 +17,9 @@
 
     const listeners = new Set();
     let speedIndex = WATCH;
-    // It stands still until someone presses play. The replay holds it while it is open.
-    let paused = true;
+    // It runs from the start, so trains are seen moving; for someone who asked for less motion it waits for play.
+    // The replay holds it while it is open.
+    let paused = window.__reducedMotion === true;
     let held = false;
     let vehiclesWanted = true;
     const speed = () => SPEEDS[speedIndex];
@@ -125,7 +126,6 @@
     function bindTimeDisplay() {
         const display = document.getElementById('timeClockDisplay');
         if (!display) return;
-        display.style.cursor = 'pointer';
         display.title = 'Klikni za promjenu vremena (HH:MM)';
         display.addEventListener('click', () => {
             // dataset.editing is also read by transit.js's per-frame clock
@@ -140,17 +140,7 @@
             input.value = current;
             input.maxLength = 8;
             input.setAttribute('aria-label', 'Simulirano vrijeme');
-            input.style.cssText = [
-                'width: 56px',
-                'padding: 0 4px',
-                'font: inherit',
-                'color: inherit',
-                'background: rgba(15,23,42,0.85)',
-                'border: 1px solid rgba(255,255,255,0.35)',
-                'border-radius: 4px',
-                'text-align: center',
-                'box-sizing: content-box',
-            ].join(';');
+            input.className = 'time-clock-input';
             display.textContent = '';
             display.appendChild(input);
             input.focus();

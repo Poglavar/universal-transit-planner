@@ -271,9 +271,9 @@ test.describe('Full network editing, symbols, legacy snapping, and Fund workflow
       });
     });
 
-    // Opens paused, without a budget and without the old revenue HUD
+    // Opens with trains running and the date standing still, without a budget and without the old revenue HUD
     await expect(page.locator('#revenueHud')).toHaveCount(0);
-    expect(await page.evaluate(() => simClock.isPaused())).toBe(true);
+    expect(await page.evaluate(() => [simClock.isPaused(), simClock.showsDate()])).toEqual([false, false]);
     await page.locator('#tabPlay').click();
     await expect(page.locator('[data-fund-body]')).toBeHidden();
 

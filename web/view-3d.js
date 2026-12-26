@@ -174,7 +174,7 @@
     const SYNC_QUIET_MS = 350;
     // A viewer put away keeps its picture ready for this long, then frees the graphics card.
     const KEEP_HIDDEN_MS = 5 * 60 * 1000;
-    // A viewer that has not drawn its view by then is not going to.
+    // A viewer that has not said anything about its view for this long is not going to draw it.
     const GIVE_UP_MS = 90 * 1000;
     // On the way back to the flat map the viewer says when it is above it; it is not waited for longer.
     const LANDING_MS = 3000;
@@ -190,6 +190,7 @@
     let waiting = null;
     let asked = 0;              // the number of the last view that was waited for
     let giveUpTimer = null;
+    let loaded = null;          // how much of the awaited view has come, in percent, once the viewer says
     // While 3D comes down to the flat map, which is the page's again already and lies under it:
     // { flat: that map's view, timer }.
     let landing = null;
@@ -377,8 +378,21 @@
         waiting = 'look';
         panel.classList.add('is-waiting');
         panel.inert = true;
+        loaded = null;
+        keepWaiting();
+    }
+
+    // A slow connection is waited for as long as pieces of the view keep coming.
+    function keepWaiting() {
         clearTimeout(giveUpTimer);
         giveUpTimer = setTimeout(() => giveUp('viewerNotLoaded'), GIVE_UP_MS);
+    }
+
+    function onComing(share) {
+        keepWaiting();
+        if (!Number.isFinite(share)) return;
+        loaded = Math.max(loaded ?? 0, Math.min(99, Math.round(share * 100)));
+        refreshSwitch();
     }
 
     // The next try starts from nothing.
@@ -617,12 +631,14 @@
 
     function onMessage(event) {
         if (event.origin !== viewerOrigin || event.source !== iframe?.contentWindow) return;
-        const { type, view, picked, whenDrawn, whenThere } = event.data || {};
+        const { type, view, picked, whenDrawn, whenThere, share } = event.data || {};
         if (type === 'reljef:ready') {
             viewerReady = true;
             sendAll();
         } else if (type === 'viewer:drawn') {
             if (waiting && whenDrawn === asked) onDrawn();
+        } else if (type === 'viewer:coming') {
+            if (waiting && whenDrawn === asked) onComing(share);
         } else if (type === 'viewer:there') {
             if (landing && whenThere === asked) fadeAway();
         } else if (type === 'viewer:stuck') {
@@ -803,7 +819,10 @@
     function refreshSwitch() {
         for (const button of switchButtons) {
             button.setAttribute('aria-pressed', String((button.dataset.mapView === '3d') === isFull()));
-            button.setAttribute('aria-busy', String(button.dataset.mapView === '3d' && size === 'full' && Boolean(waiting)));
+            const busy = button.dataset.mapView === '3d' && size === 'full' && Boolean(waiting);
+            button.setAttribute('aria-busy', String(busy));
+            if (busy && loaded !== null) button.dataset.loaded = loaded;
+            else delete button.dataset.loaded;
         }
         const candidate = viewerForProject();
         const unavailable = !size && !candidate;
@@ -816,7 +835,7 @@
             else delete button.dataset.unavailable;
             button.disabled = unavailable || loading;
             const title = unavailable ? noViewerTitle()
-                : button.getAttribute('aria-busy') === 'true' ? window.__transitI18n.t('viewerLoading')
+                : button.getAttribute('aria-busy') === 'true' ? `${window.__transitI18n.t('viewerLoading')}${loaded === null ? '' : ` ${loaded} %`}`
                 : button === windowButton ? ownTitles.get(button)
                     : `${window.ViewerLink.viewerLabel(candidate || viewer, window.__transitI18n.currentLanguage)} (3)`;
             if (button.title !== title) button.title = title;
@@ -841,6 +860,7 @@
         sendView();
         if (waiting) {
             waiting = 'look';
+            loaded = null;
             askWhenDrawn();
         }
     });

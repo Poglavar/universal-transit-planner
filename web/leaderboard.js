@@ -882,7 +882,7 @@
                 else project = detail;
             }
         } catch (error) {
-            objectsContent.innerHTML = '<p class="civil-objects-empty">Projekt nije moguce ucitati.</p>';
+            objectsContent.innerHTML = `<p class="civil-objects-empty">${ui('The project could not be loaded.', 'Projekt nije moguće učitati.')}</p>`;
             return;
         }
         // A second 📋 click while this one was loading wins.
@@ -1545,7 +1545,7 @@
             const isFixed = !isConfigurable && field.fixedValue != null;
             const helpText = isConfigurable
                 ? formatPricingPreview(field, activePricing[field.key])
-                : (field.fixedHelp || 'Jos nije moguce podesavati ovu stavku.');
+                : (field.fixedHelp || ui('This item cannot be set yet.', 'Ovu stavku još nije moguće podešavati.'));
             const lockedValue = isFixed ? `×${field.fixedValue}` : i18n.t('comingSoon');
 
             return `<div class="price-card ${isConfigurable ? '' : 'disabled'}">
@@ -1592,7 +1592,7 @@
             const help = pricesGrid.querySelector(`[data-price-help-key="${field.key}"]`);
             if (!help) return;
             if (field.configurable === false) {
-                help.textContent = field.fixedHelp || 'Jos nije moguce podesavati ovu stavku.';
+                help.textContent = field.fixedHelp || ui('This item cannot be set yet.', 'Ovu stavku još nije moguće podešavati.');
                 return;
             }
             help.textContent = formatPricingPreview(field, pricing[field.key]);

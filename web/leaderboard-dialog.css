@@ -1,11 +1,11 @@
 /* Shared theme for the planner dialog, price controls and current row. */
 .leaderboard-dialog, body[data-page="leaderboard"] {
-    --board-ink: #172338;
-    --board-paper: #fff;
-    --board-wash: #f5f7fb;
-    --board-edge: #d7dfea;
-    --board-accent: #1d4ed8;
-    --board-tint: #e6efff;
+    --board-ink: var(--text-primary);
+    --board-paper: var(--surface-card);
+    --board-wash: var(--surface-page);
+    --board-edge: var(--border-default);
+    --board-accent: var(--accent-primary);
+    --board-tint: var(--accent-tint);
     --board-radius: 8px;
 }
 
@@ -22,10 +22,10 @@
     border-radius: 14px;
     padding: 0;
     overflow: hidden;
-    box-shadow: 0 18px 80px #0f172a4d;
+    box-shadow: var(--shadow-lg);
 }
 .leaderboard-dialog[open] { display: flex; flex-direction: column; }
-.leaderboard-dialog::backdrop { background: #0f172a80; }
+.leaderboard-dialog::backdrop { background: var(--surface-backdrop); }
 .leaderboard-dialog header {
     display: flex;
     align-items: center;
@@ -73,7 +73,7 @@
     padding: 8px 12px;
     font-weight: 600;
 }
-.price-switch button[aria-pressed="true"] { color: white; background: var(--board-accent); }
+.price-switch button[aria-pressed="true"] { color: var(--text-on-accent); background: var(--action-primary); }
 .page-actions #openPrices { border-radius: var(--board-radius); min-height: 38px; }
 .walk-time-bar {
     width: min(100%, var(--table-max-width));
@@ -111,9 +111,9 @@
 }
 .walk-recalc-btn {
     appearance: none;
-    border: 1px solid var(--board-accent);
-    background: var(--board-accent);
-    color: #fff;
+    border: 1px solid var(--action-primary);
+    background: var(--action-primary);
+    color: var(--text-on-accent);
     font-size: .84rem;
     font-weight: 600;
     padding: 6px 12px;
@@ -121,7 +121,7 @@
     cursor: pointer;
     white-space: nowrap;
 }
-.walk-recalc-btn:hover:not(:disabled) { background: #1e40af; border-color: #1e40af; }
+.walk-recalc-btn:hover:not(:disabled) { background: var(--action-primary-hover); border-color: var(--action-primary-hover); }
 .walk-recalc-btn:disabled { opacity: .6; cursor: progress; }
 .walk-recalc-btn[hidden], .walk-reset-btn[hidden], .walk-progress-wrap[hidden] { display: none; }
 .walk-reset-btn {
@@ -142,7 +142,7 @@
     align-items: center;
     gap: 8px;
     font-size: .82rem;
-    color: #475569;
+    color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
 }
 #walkProgress {
@@ -177,7 +177,7 @@
 #boardCalculatedAt {
     float: right;
     margin-inline-start: 18px;
-    color: #52657b;
+    color: var(--text-muted);
     font-size: .79rem;
     line-height: 1.35;
     font-variant-numeric: tabular-nums;

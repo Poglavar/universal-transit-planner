@@ -14,7 +14,7 @@
 .civil-objects-content h4 {
     margin: 14px 0 6px;
     font-size: 0.9rem;
-    color: #334;
+    color: var(--text-primary);
 }
 .civil-objects-summary h4 { margin-top: 0; }
 .civil-objects-table {
@@ -27,29 +27,29 @@
 .civil-objects-table th {
     text-align: left;
     font-weight: 600;
-    color: #6b7280;
+    color: var(--text-muted);
     background: transparent;
     font-size: 0.78rem;
     padding: 2px 6px;
-    border-bottom: 1px solid #e5e7eb;
+    border-bottom: 1px solid var(--border-default);
 }
 .civil-objects-table td {
     padding: 4px 6px;
-    border-bottom: 1px solid #f1f3f5;
-    color: #333;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-primary);
 }
 /* Numbers must never wrap ("5.0 mil.\nEUR"); the object name may, which is what
    keeps the table inside a 320 px phone without a horizontal scrollbar. */
 .civil-objects-num { text-align: right; white-space: nowrap; }
 .civil-objects-name { word-break: break-word; }
-.civil-objects-note { color: #6b7280; font-weight: 400; font-size: 0.78rem; }
+.civil-objects-note { color: var(--text-muted); font-weight: 400; font-size: 0.78rem; }
 .civil-objects-total td {
-    border-top: 1px solid #d1d5db;
+    border-top: 1px solid var(--border-strong);
     border-bottom: none;
     font-weight: 600;
-    background: #f8fafc;
+    background: var(--surface-subtle);
 }
-.civil-objects-empty { color: #6b7280; font-size: 0.85rem; margin: 6px 0; }
+.civil-objects-empty { color: var(--text-muted); font-size: 0.85rem; margin: 6px 0; }
 /* Hand-typed per-object prices: the cost cell is a button that becomes an
    inline number input. An overridden price is marked so it is obvious which
    numbers came from the model and which from the author. */
@@ -62,30 +62,32 @@
     color: inherit;
     cursor: pointer;
 }
-.civil-objects-cost:hover { border-color: #9ca3af; background: #f8fafc; }
-.civil-objects-cost.is-manual { color: #b45309; font-weight: 600; border-color: #fcd34d; background: #fffbeb; }
+.civil-objects-cost:hover { border-color: var(--border-strong); background: var(--surface-control); }
+.civil-objects-cost.is-manual { color: var(--text-warning); font-weight: 600; border-color: var(--status-warning); background: var(--status-warning-tint); }
 .civil-objects-cost-reset {
     background: none;
     border: none;
-    color: #b45309;
+    color: var(--text-warning);
     cursor: pointer;
     font-size: 0.9rem;
     padding: 0 2px;
     line-height: 1;
 }
-.civil-objects-cost-reset:hover { color: #7c2d12; }
+.civil-objects-cost-reset:hover { color: var(--text-primary); }
 .civil-objects-cost-input {
     width: 5.5em;
     text-align: right;
     font: inherit;
     padding: 1px 4px;
-    border: 1px solid #2563eb;
+    background: var(--surface-subtle);
+    color: var(--text-primary);
+    border: 1px solid var(--accent-primary);
     border-radius: 4px;
 }
 .civil-objects-disclaimer { display: block; margin: 8px 0 0; line-height: 1.45; }
 .civil-objects-summary {
     padding-bottom: 8px;
-    border-bottom: 2px solid #e5e7eb;
+    border-bottom: 2px solid var(--border-default);
 }
 @media (max-width: 480px) {
     .civil-objects-table { font-size: 0.8rem; }
@@ -109,8 +111,10 @@
     z-index: 1250;
     display: flex;
     flex-direction: column;
-    background: #fff;
-    box-shadow: -4px 0 18px rgba(15, 23, 42, 0.18);
+    background: var(--surface-card);
+    color: var(--text-primary);
+    border-left: 1px solid var(--border-default);
+    box-shadow: var(--shadow-md);
     padding: 10px 14px 0;
     box-sizing: border-box;
 }
@@ -121,7 +125,7 @@
 .civil-objects-panel-header h3 { margin: 0; font-size: 1rem; }
 .civil-objects-hint {
     margin: 4px 0 8px;
-    color: #6b7280;
+    color: var(--text-muted);
     font-size: 0.76rem;
     line-height: 1.35;
     flex: 0 0 auto;
@@ -164,18 +168,18 @@
     border-radius: 4px;
 }
 .civil-objects-num .civil-objects-sort { text-align: right; }
-.civil-objects-sort:hover { background: #f1f5f9; color: #1f2937; }
-.civil-objects-sort.is-active { color: #1d4ed8; font-weight: 700; }
+.civil-objects-sort:hover { background: var(--surface-control); color: var(--text-primary); }
+.civil-objects-sort.is-active { color: var(--accent-primary); font-weight: 700; }
 .civil-objects-sort-arrow { font-size: 0.62rem; }
 
 /* ── Rows that can point at the map ──────────────────────────────────────── */
 .civil-objects-row.is-locatable { cursor: pointer; }
-.civil-objects-row.is-locatable:hover td { background: #eff6ff; }
+.civil-objects-row.is-locatable:hover td { background: var(--accent-tint); }
 .civil-objects-row.is-locatable:focus-visible {
-    outline: 2px solid #2563eb;
+    outline: 2px solid var(--accent-primary);
     outline-offset: -2px;
 }
-.civil-objects-chainage { font-variant-numeric: tabular-nums; color: #475569; }
+.civil-objects-chainage { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
 
 /* Icon-only object column: exactly as wide as one icon. */
 .civil-objects-table-objects .civil-objects-name {
