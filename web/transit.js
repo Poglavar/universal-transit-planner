@@ -1328,6 +1328,15 @@ function createRuntimeTrack(
         reference: savedElectrification?.reference && typeof savedElectrification.reference === 'object'
             ? { ...savedElectrification.reference }
             : undefined,
+        replacementDecisions: window.__trackReplacements
+            ? window.__trackReplacements.seedReplacementDecisions({
+                replacementDecisions: savedElectrification?.replacementDecisions,
+                reference: savedElectrification?.reference,
+                gauge: normalizedGauge,
+            })
+            : (Array.isArray(savedElectrification?.replacementDecisions)
+                ? structuredClone(savedElectrification.replacementDecisions)
+                : []),
         motionProfile: null,
         layer,
     };
@@ -4962,13 +4971,22 @@ function splitTrackAtPoint(track, lat, lng) {
         ...TRACK_TOPOLOGY_API.normalize(track),
         reference: track.reference,
     };
+    const splitReplacementDecisions = window.__trackReplacements
+        ? window.__trackReplacements.splitTrackReplacementDecisions(
+            track.replacementDecisions,
+            latlngsA,
+            latlngsB,
+        )
+        : { a: [], b: [] };
     const trackA = createRuntimeTrack(track.gauge, latlngsA, levelsA, {
         ...sharedElectrification,
         electrificationSegments: splitSegments(0, splitM),
+        replacementDecisions: splitReplacementDecisions.a,
     });
     const trackB = createRuntimeTrack(track.gauge, latlngsB, levelsB, {
         ...sharedElectrification,
         electrificationSegments: splitSegments(splitM, track.lengthKm * 1000),
+        replacementDecisions: splitReplacementDecisions.b,
     });
 
     carrySplitProfile(track, trackA, trackB, junctionPt);
@@ -6531,6 +6549,15 @@ function normalizeSavedProjectData(rawData) {
                 reference: track.reference && typeof track.reference === 'object'
                     ? { ...track.reference }
                     : undefined,
+                replacementDecisions: window.__trackReplacements
+                    ? window.__trackReplacements.seedReplacementDecisions({
+                        replacementDecisions: track.replacementDecisions,
+                        reference: track.reference,
+                        gauge: normalizeGauge(track.gauge),
+                    })
+                    : (Array.isArray(track.replacementDecisions)
+                        ? structuredClone(track.replacementDecisions)
+                        : undefined),
                 verticalProfile: window.__verticalProfile
                     ? window.__verticalProfile.parseVerticalProfile(track.verticalProfile)
                     : null,
@@ -6680,6 +6707,8 @@ function buildCanonicalProjectData() {
             electrificationSegments: track.electrificationSegments?.length ? track.electrificationSegments : undefined,
             corridorContext: track.corridorContext && typeof track.corridorContext === 'object'
                 ? structuredClone(track.corridorContext) : undefined,
+            replacementDecisions: Array.isArray(track.replacementDecisions) && track.replacementDecisions.length > 0
+                ? structuredClone(track.replacementDecisions) : undefined,
             // persisting — a stale one would be wrong data with authority.
             // displayRegimes is a runtime display annotation (re-stamped on
             // every load) — keep the saved profile canonical solver output.
@@ -11832,6 +11861,23 @@ function buildSelectionHTML(type, ref) {
         const vpViolationHTML = vpFresh && vp.violations.length > 0
             ? `<div class="sel-profile-warn">⚠ ${escapeHtml(vp.violations[0].message)}</div>`
             : '';
+        const replacementDecisions = Array.isArray(track.replacementDecisions)
+            ? track.replacementDecisions : [];
+        const replacementHTML = replacementDecisions.length > 0
+            ? `<div class="sel-row sel-row-replacement">
+                <span class="sel-label">${ui('Existing corridor:', 'Postojeći koridor:')}</span>
+                <div class="sel-replacement-list">${replacementDecisions.map((decision) => {
+                    const replacing = decision.action !== 'keep';
+                    const corridorLabel = decision.ref
+                        ? (decision.name ? `${decision.ref} · ${decision.name}` : decision.ref)
+                        : (decision.name || decision.target.replace(/^corridor:/, ''));
+                    return `<div class="sel-replacement-item">
+                        <span class="sel-replacement-corridor" title="${escapeHtml(corridorLabel)}">${escapeHtml(corridorLabel)}</span>
+                        <button type="button" class="sel-replacement-toggle" data-replacement-target="${escapeHtml(decision.target)}" aria-pressed="${replacing ? 'true' : 'false'}">${replacing ? ui('Replace existing', 'Zamijeni postojeću') : ui('Keep existing', 'Zadrži postojeću')}</button>
+                    </div>`;
+                }).join('')}</div>
+            </div>`
+            : '';
         // The elevation graph itself lives in the map-docked strip (#elevationDock,
         // updateElevationDock) — the sheet keeps only the one-line summary + any warning.
         detailsHTML = `
@@ -11843,6 +11889,7 @@ function buildSelectionHTML(type, ref) {
             <div class="sel-row"><span class="sel-label">Linije:</span><span class="sel-value">${linesLabel}</span></div>
             <div class="sel-row"><span class="sel-label">Visinski profil:</span><span class="sel-value">${vpSummary}</span></div>
             <div class="sel-row"><span class="sel-label">Elektrifikacija:</span><span class="sel-value">${trackElectrificationSummaryLabel(track)}${trackElectrificationProvenanceNoteHTML(track)}</span></div>
+            ${replacementHTML}
             ${vpViolationHTML}
         `;
         // Track mutation actions are only shown when Edit mode is ON.
@@ -12350,6 +12397,20 @@ function attachSelectionHandlers(root) {
                 const href = window.UgtLink.parcelUrl(CITY_CONFIG.providers.ugtUrl, selectedObject.ref);
                 if (href) window.open(href, '_blank', 'noopener');
             }
+        } else if (btn.classList.contains('sel-replacement-toggle') && btn.dataset.replacementTarget) {
+            if (selectedObject?.type !== 'track') return;
+            const track = selectedObject.ref;
+            const target = btn.dataset.replacementTarget;
+            const current = (track.replacementDecisions || []).find((d) => d.target === target);
+            if (!current) return;
+            const nextAction = current.action === 'keep' ? 'replace' : 'keep';
+            track.replacementDecisions = window.__trackReplacements
+                ? window.__trackReplacements.setTrackReplacementAction(track.replacementDecisions, target, nextAction)
+                : (track.replacementDecisions || []).map((d) => (
+                    d.target === target ? { ...d, action: nextAction } : d
+                ));
+            if (projectLifecyclePolicy().canEdit) markProjectDirty();
+            renderSelectionSheet();
         } else if (btn.classList.contains('sel-popup-btn-edit-track')) {
             if (rejectProjectMutation() || selectedObject?.type !== 'track' || currentMode === 'drawLine') return;
             enterEditMode({ focusTrack: selectedObject.ref });
@@ -13995,6 +14056,30 @@ function buildWalkOtherTracks({ photoDatumM = null } = {}) {
             const modelGradeTrack = !authoredPhotoProfile
                 && modelTerrainActive()
                 && trackHasFreshAslProfile(t);
+            const coordinates = smoothedLatLngs.map(([lat, lng]) => {
+                const authoredAsl = (authoredPhotoProfile || modelGradeTrack)
+                    ? getTrackAbsoluteAslAt(t, lat, lng)?.aslM
+                    : null;
+                const elev = Number.isFinite(authoredAsl)
+                    ? (authoredPhotoProfile ? authoredAsl - photoDatumM : authoredAsl)
+                    : (getTrackElevationAt(t, lat, lng)?.elevM ?? 0);
+                return [lng, lat, roundElevationMeters(elev)];
+            });
+            const civilProps = (authoredPhotoProfile || modelGradeTrack) && window.__trackReplacements
+                ? {
+                    railSourceChainagesM: window.__trackReplacements.computeCumulativeChainagesM(
+                        coordinates,
+                        (t.lengthKm || 0) * 1000,
+                    ),
+                    railCivilRuns: window.__trackReplacements.buildRailCivilRunsFromProfile(
+                        t.verticalProfile,
+                        (t.lengthKm || 0) * 1000,
+                    ),
+                }
+                : {};
+            const trackReplacementDecisions = window.__trackReplacements
+                ? window.__trackReplacements.buildTrackReplacementDecisionsFor3D(t, coordinates)
+                : [];
             return {
                 type: 'Feature',
                 properties: {
@@ -14012,6 +14097,10 @@ function buildWalkOtherTracks({ photoDatumM = null } = {}) {
                     voltage: t.voltage,
                     frequency: t.frequency,
                     electrificationSegments: t.electrificationSegments,
+                    ...(projectIsReference() && t.reference ? { alignmentSource: 'reference-project' } : {}),
+                    ...civilProps,
+                    ...(trackReplacementDecisions.length > 0
+                        ? { replacementDecisions: trackReplacementDecisions } : {}),
                     ...(authoredPhotoProfile
                         ? { elevationDatum: 'asl' }
                         : modelGradeTrack
@@ -14024,15 +14113,7 @@ function buildWalkOtherTracks({ photoDatumM = null } = {}) {
                     // alignment as train motion, plus the project's localized
                     // ramp elevation sampled at every generated point. In photo/asl
                     // sessions this is authored ASL minus the ONE session datum.
-                    coordinates: smoothedLatLngs.map(([lat, lng]) => {
-                        const authoredAsl = (authoredPhotoProfile || modelGradeTrack)
-                            ? getTrackAbsoluteAslAt(t, lat, lng)?.aslM
-                            : null;
-                        const elev = Number.isFinite(authoredAsl)
-                            ? (authoredPhotoProfile ? authoredAsl - photoDatumM : authoredAsl)
-                            : (getTrackElevationAt(t, lat, lng)?.elevM ?? 0);
-                        return [lng, lat, roundElevationMeters(elev)];
-                    }),
+                    coordinates,
                 },
             };
         });
@@ -14040,6 +14121,18 @@ function buildWalkOtherTracks({ photoDatumM = null } = {}) {
     // and never to driverTracks or customTrackCorridors, so the player cannot
     // drive onto it and the planner's civil works never follow it.
     return osm.concat(userTracks, referenceRailWorldFeatures({ photoDatumM }));
+}
+
+function buildProjectReplacementDecisionsFor3D() {
+    if (!window.__trackReplacements) return [];
+    const out = [];
+    for (const track of project.tracks || []) {
+        if (!Array.isArray(track?.latlngs) || track.latlngs.length < 2) continue;
+        const smoothed = resampleLatLngsSmooth(track.latlngs, track.gauge);
+        const coords = smoothed.map(([lat, lng]) => [lng, lat]);
+        out.push(...window.__trackReplacements.buildTrackReplacementDecisionsFor3D(track, coords));
+    }
+    return out;
 }
 
 function buildPlannerWalkOptions(lat, lng) {
@@ -14070,6 +14163,7 @@ function buildPlannerWalkOptions(lat, lng) {
         customTrackCorridors: otherTracks.filter(
             feature => feature?.properties?.source === 'user',
         ),
+        replacementDecisions: buildProjectReplacementDecisionsFor3D(),
         allStops: buildPlanner3DStops(walkStations, { photoDatumM }),
         ambientTrainServices: buildPlannerAmbientTrainServices({ photoDatumM }),
         altitudeDatumM: Number.isFinite(photoDatumM) ? photoDatumM : null,
@@ -14295,6 +14389,40 @@ function plannerCabElectrificationProps(line, coordinates) {
     return { ...fields, electrificationSegments: segments };
 }
 
+function plannerCabCivilAndReplacementProps(line, coordinates) {
+    const api = window.__trackReplacements;
+    if (!api) return {};
+    const tracks = getTracksUsedByLine(line);
+    const props = {};
+    if (tracks.length === 1) {
+        const track = tracks[0];
+        if ((plannerCabAslActive || plannerCabModelGradeActive) && trackHasFreshAslProfile(track)) {
+            const lengthM = (track.lengthKm || 0) * 1000;
+            let runs = api.buildRailCivilRunsFromProfile(track.verticalProfile, lengthM);
+            const firstCoordinate = coordinates?.[0];
+            const start = track.latlngs?.[0];
+            const end = track.latlngs?.at?.(-1);
+            if (firstCoordinate && start && end && runs.length > 0) {
+                const toStart = (Number(firstCoordinate[0]) - Number(start[1])) ** 2
+                    + (Number(firstCoordinate[1]) - Number(start[0])) ** 2;
+                const toEnd = (Number(firstCoordinate[0]) - Number(end[1])) ** 2
+                    + (Number(firstCoordinate[1]) - Number(end[0])) ** 2;
+                if (toEnd < toStart) runs = api.reverseRailCivilRuns(runs, lengthM);
+            }
+            if (runs.length > 0) {
+                props.railCivilRuns = runs;
+                props.railSourceChainagesM = api.computeCumulativeChainagesM(coordinates, lengthM);
+            }
+        }
+        const decisions = api.buildTrackReplacementDecisionsFor3D(track, coordinates);
+        if (decisions.length > 0) props.replacementDecisions = decisions;
+    } else if (tracks.length > 1) {
+        const decisions = tracks.flatMap((t) => api.buildTrackReplacementDecisionsFor3D(t));
+        if (decisions.length > 0) props.replacementDecisions = decisions;
+    }
+    return props;
+}
+
 function buildPlannerCabTracksForLine(line) {
     if (!line) return [];
     const lineTracks = getTracksUsedByLine(line);
@@ -14325,6 +14453,7 @@ function buildPlannerCabTracksForLine(line) {
                     ...plannerCabElectrificationProps(line, coordinates),
                     ...plannerCabTrackElevationProps(line),
                     ...plannerCabAlignmentProps(line),
+                    ...plannerCabCivilAndReplacementProps(line, coordinates),
                 },
                 geometry: {
                     type: 'LineString',
@@ -14359,6 +14488,7 @@ function buildPlannerCabTracksForLine(line) {
             ...plannerCabElectrificationProps(line, coordinates),
             ...plannerCabTrackElevationProps(line),
             ...plannerCabAlignmentProps(line),
+            ...plannerCabCivilAndReplacementProps(line, coordinates),
         },
         geometry: {
             type: 'LineString',
@@ -14621,6 +14751,7 @@ function openPlannerTrainCab(train, line, opts = {}) {
             photoDatumM: plannerCabAslActive ? plannerCabAslDatumM : null,
         }),
         customTrackCorridors: plannerCabTracks,
+        replacementDecisions: buildProjectReplacementDecisionsFor3D(),
         // The legacy dedicated underground scene had a separate station model
         // and no surface exits. Planner routes now always use the unified,
         // elevation-aware world; their own geometry supplies the tunnel.

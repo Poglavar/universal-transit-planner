@@ -1788,6 +1788,73 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
 .sel-popup-details .sel-label { color: #555; }
 .sel-popup-details .sel-value { font-weight: bold; }
 .sel-popup-details .sel-row-line-color { align-items: center; gap: 8px; margin-bottom: 6px; }
+.sel-popup-details .sel-row-replacement {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+.sel-replacement-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+}
+.sel-replacement-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.sel-replacement-corridor {
+    flex: 1 1 auto;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #334155;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sel-replacement-toggle {
+    flex: none;
+    width: auto;
+    margin: 0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.3;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.sel-replacement-toggle:hover { background: #e2e8f0; }
+.sel-replacement-toggle[aria-pressed="true"] {
+    background: #fff7ed;
+    border-color: #fb923c;
+    color: #c2410c;
+}
+.sel-replacement-toggle[aria-pressed="true"]:hover { background: #ffedd5; }
+:root[data-resolved-theme="dark"] .sel-popup-details .sel-row-replacement {
+    border-top-color: rgba(248, 250, 252, 0.12);
+}
+:root[data-resolved-theme="dark"] .sel-replacement-corridor { color: #cbd5e1; }
+:root[data-resolved-theme="dark"] .sel-replacement-toggle {
+    background: #1e293b;
+    border-color: #475569;
+    color: #e2e8f0;
+}
+:root[data-resolved-theme="dark"] .sel-replacement-toggle:hover { background: #334155; }
+:root[data-resolved-theme="dark"] .sel-replacement-toggle[aria-pressed="true"] {
+    background: rgba(234, 88, 12, 0.2);
+    border-color: #fb923c;
+    color: #fdba74;
+}
 .line-color-picker {
     display: inline-flex;
     align-items: center;
