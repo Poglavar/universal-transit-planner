@@ -96,3 +96,14 @@ test('legacy explorer links hand off only when a deployment configures a host', 
         null,
     );
 });
+
+test('the engine looks for its own files beside the planner\'s, also where <base> moves them', async () => {
+    const source = await readFile(new URL('../web/station3d-planner.js', import.meta.url), 'utf8');
+    const window = {
+        location: { href: 'https://planner.example/transit/?st3d=walk' },
+        document: { baseURI: 'https://planner.example/transit/files/' },
+        addEventListener() {},
+    };
+    new Function('window', 'module', source)(window, undefined);
+    assert.equal(window.__station3DAssetConfig.rootUrl, 'https://planner.example/transit/files/vendor/station3d/');
+});

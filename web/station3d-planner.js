@@ -6,7 +6,8 @@
     if (!root || !root.document) return;
     root.__transitPlannerStation3DConfig = api;
     root.__station3DAssetConfig = Object.freeze({
-        rootUrl: new URL('vendor/station3d/', root.location.href).href,
+        // Beside the page's own files: a deployment may keep them in a folder of their own (<base>).
+        rootUrl: new URL('vendor/station3d/', root.document.baseURI).href,
     });
     root.__transitPlannerStation3DReady = api.install(root);
 }(typeof window === 'undefined' ? null : window, function createPlannerStation3DAdapter() {
