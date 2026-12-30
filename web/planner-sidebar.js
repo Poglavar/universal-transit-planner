@@ -172,27 +172,37 @@
   const terrain= q('.compact-toggle-row');
   layers.append(networks,make('div','b-rule'),row('toggleStationDistances'),terrain,heat);
 
-  // "Map symbols" (Oznake na karti): what is drawn of the project (its tracks, the numbers above its stations),
+  // "Map symbols" (Oznake na karti): what is drawn of the project (on the flat map its tracks and the numbers above
+  // its stations, in 3D its coloured lines and the stations' names),
   // track legend, station icon size picker, and 3 selectable vehicle styles.
   const mapEl = id('map');
   const STATION_SIZE_KEY = 'utp-station-icon-size-v1';
   const VEHICLE_STYLE_KEY = 'utp-vehicle-style-v1';
-  const TRACK_LINES_KEY = 'utp-track-lines-v1';
+  // Switches that are on until somebody turns them off, and where the browser remembers that. The two of
+  // the 3D view are read by view-3d.js.
+  const REMEMBERED_SWITCHES = { toggleTrackLines: 'utp-track-lines-v1', toggle3dLines: 'utp-3d-lines-v1', toggle3dStationNames: 'utp-3d-station-names-v1' };
   const VALID_STATION_SIZES = ['sm', 'md', 'lg'];
   const VALID_VEHICLE_STYLES = ['classic', 'articulated', 'sleek'];
 
   let stationIconSize = 'md';
   let vehicleStyle = 'classic';
   const trackLinesToggle = id('toggleTrackLines');
+  for (const [name, key] of Object.entries(REMEMBERED_SWITCHES)) {
+    const input = id(name);
+    try { input.checked = localStorage.getItem(key) !== 'off'; } catch { /* on */ }
+    input.addEventListener('change', () => {
+      try { localStorage.setItem(key, input.checked ? 'on' : 'off'); } catch { /* session only */ }
+      applyMapSymbolPrefs();
+    });
+  }
   try {
-    trackLinesToggle.checked = localStorage.getItem(TRACK_LINES_KEY) !== 'off';
     const savedSize = localStorage.getItem(STATION_SIZE_KEY);
     if (VALID_STATION_SIZES.includes(savedSize)) stationIconSize = savedSize;
     const savedVehicle = localStorage.getItem(VEHICLE_STYLE_KEY);
     if (VALID_VEHICLE_STYLES.includes(savedVehicle)) vehicleStyle = savedVehicle;
   } catch { /* defaults apply */ }
 
-  symbols.append(row('toggleTrackLines'), row('toggleDemandLabels'), make('div', 'b-rule'));
+  symbols.append(row('toggleTrackLines'), row('toggleDemandLabels'), row('toggle3dLines'), row('toggle3dStationNames'), make('div', 'b-rule'));
   const trackLegendEl = id('trackLevelLegend');
   if (trackLegendEl) {
     trackLegendEl.classList.add('is-sidebar-legend');
@@ -232,11 +242,6 @@
       btn.setAttribute('aria-pressed', String(btn.dataset.vehicleStyle === vehicleStyle));
     }
   }
-
-  trackLinesToggle.addEventListener('change', () => {
-    try { localStorage.setItem(TRACK_LINES_KEY, trackLinesToggle.checked ? 'on' : 'off'); } catch { /* session only */ }
-    applyMapSymbolPrefs();
-  });
 
   stationSizeBlock.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-station-size]');

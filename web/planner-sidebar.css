@@ -60,6 +60,9 @@ body #controls [hidden]{display:none}
 .b-label small{display:block;color:var(--b-gray);font-size:12px;margin-top:3px;letter-spacing:0;font-weight:450}
 .b-inside{border-top:1px solid var(--b-line);padding:6px 0 10px}
 #controls .compact-toggle{flex-direction:row-reverse;justify-content:space-between;align-items:center;min-height:calc(var(--b-hit) + 1px);margin:0}
+/* A switch of the flat map or of the 3D view shows only there; the simpler 3D viewer has neither. */
+#controls [data-map-mode="3d"],body.is-3d #controls [data-map-mode="2d"]{display:none}
+body.is-3d:has(.view-3d[data-places="itself"]) #controls [data-map-mode="3d"]{display:flex}
 #controls .compact-toggle:hover .compact-toggle-label{color:var(--b-blue)}
 #controls .compact-toggle-label{font-size:13.5px;color:var(--b-ink);font-weight:480}
 #controls .compact-toggle-switch{width:36px;height:21px}

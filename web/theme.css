@@ -315,6 +315,9 @@
 :root[data-resolved-theme="dark"] #controls .compact-toggle-track {
     background: #334155;
 }
+:root[data-resolved-theme="dark"] #controls .compact-toggle-input:checked + .compact-toggle-track {
+    background: var(--action-primary);
+}
 :root[data-resolved-theme="dark"] #controls .compact-toggle-track::after {
     background: #f8fafc;
 }

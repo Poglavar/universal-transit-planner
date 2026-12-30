@@ -420,6 +420,8 @@
         'Protok vremena': 'Time simulation',
         'Razmaci stanica (plan)': 'Station spacing',
         'Trase na karti': 'Tracks on the map',
+        'Obojene crte trasa': 'Coloured route lines',
+        'Nazivi stanica': 'Station names',
         'Brojke nad stanicama': 'Station demand labels',
         'Vrijeme hodanja:': 'Walking time:',
         'isklj.': 'off',

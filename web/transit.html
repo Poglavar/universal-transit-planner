@@ -162,14 +162,28 @@
                 </span>
                 <span class="compact-toggle-label">Razmaci stanica (plan)</span>
             </label>
-            <label class="compact-toggle" for="toggleTrackLines">
+            <label class="compact-toggle" for="toggle3dLines" data-map-mode="3d">
+                <span class="compact-toggle-switch">
+                    <input id="toggle3dLines" class="compact-toggle-input" type="checkbox" checked>
+                    <span class="compact-toggle-track" aria-hidden="true"></span>
+                </span>
+                <span class="compact-toggle-label">Obojene crte trasa</span>
+            </label>
+            <label class="compact-toggle" for="toggle3dStationNames" data-map-mode="3d">
+                <span class="compact-toggle-switch">
+                    <input id="toggle3dStationNames" class="compact-toggle-input" type="checkbox" checked>
+                    <span class="compact-toggle-track" aria-hidden="true"></span>
+                </span>
+                <span class="compact-toggle-label">Nazivi stanica</span>
+            </label>
+            <label class="compact-toggle" for="toggleTrackLines" data-map-mode="2d">
                 <span class="compact-toggle-switch">
                     <input id="toggleTrackLines" class="compact-toggle-input" type="checkbox" checked>
                     <span class="compact-toggle-track" aria-hidden="true"></span>
                 </span>
                 <span class="compact-toggle-label">Trase na karti</span>
             </label>
-            <label class="compact-toggle" for="toggleDemandLabels" data-requires-capability="population,jobs">
+            <label class="compact-toggle" for="toggleDemandLabels" data-map-mode="2d" data-requires-capability="population,jobs">
                 <span class="compact-toggle-switch">
                     <input id="toggleDemandLabels" class="compact-toggle-input" type="checkbox" checked>
                     <span class="compact-toggle-track" aria-hidden="true"></span>

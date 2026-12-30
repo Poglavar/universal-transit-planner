@@ -369,6 +369,32 @@ test('a click in 3D opens what it met in the panel, and what is selected there i
   await expect.poll(marked).toEqual({ kind: 'track', index: 0 });
 });
 
+test('station names and coloured lines are switched in 3D, and the flat map keeps its own switches', async ({ page }) => {
+  await openSaved(page);
+  const row = id => page.locator(`#group-symbols label[for="${id}"]`);
+  await page.evaluate(() => setSidebarOpen(true));
+  await page.locator('#group-symbols summary').click();
+  await expect(row('toggleTrackLines')).toBeVisible();
+  await expect(row('toggle3dLines')).toBeHidden();
+
+  await in3D(page).click();
+  const marks = async () => lastPart(await told(page), 'marks');
+  await expect.poll(marks).toEqual({ stationNames: true, lines: true });
+  await expect(row('toggleTrackLines')).toBeHidden();
+  await expect(row('toggleDemandLabels')).toBeHidden();
+  await row('toggle3dStationNames').click();
+  await expect.poll(marks).toEqual({ stationNames: false, lines: true });
+  await row('toggle3dLines').click();
+  await expect.poll(marks).toEqual({ stationNames: false, lines: false });
+
+  await in2D(page).click();
+  await expect(row('toggle3dLines')).toBeHidden();
+  await expect(page.locator('#toggleTrackLines')).toBeChecked();
+  await page.reload();
+  await waitForPlanner(page);
+  await expect(page.locator('#toggle3dLines')).not.toBeChecked();
+});
+
 test('the clock and its sky are written only when they change, so that 3D beside them can rest', async ({ page }) => {
   await openSaved(page);
   const writes = act => page.evaluate(async run => {

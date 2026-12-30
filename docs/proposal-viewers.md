@@ -78,7 +78,7 @@ All of the first contract, and:
 
 | Direction | Message |
 | --- | --- |
-| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, selected, whenDrawn, whenThere }`, each part optional |
+| planner → viewer | `{ type: 'viewer:state', view, cut, insets, clock, vehicles, marks, selected, whenDrawn, whenThere }`, each part optional |
 | viewer → planner | `{ type: 'viewer:drawn', whenDrawn }`: the view that was asked for is on the screen |
 | viewer → planner | `{ type: 'viewer:coming', whenDrawn, share }`: another piece of that view has come; `share` is how much is there, 0 to 1 |
 | viewer → planner | `{ type: 'viewer:stuck', whenDrawn }`: nothing more of that view arrives; without `whenDrawn`, the viewer could not start |
@@ -97,6 +97,8 @@ All of the first contract, and:
   as real time it runs; 0 stands still.
 - `vehicles`: `{ designs, existing }`, whether the proposal's trains run, and which of
   `tram`, `bus` and `train` of today's do.
+- `marks`: `{ stationNames, lines }`, whether the proposal's stations have their names over them
+  and its tracks their coloured lines. Both are switched under **Map symbols** while 3D is open.
 - `selected`: `{ kind, index, train }`, what the viewer marks, or `null` for nothing. `kind` is
   `station`, `track`, `line` or `train`; `index` is its place in the `stations`, `tracks` or
   `lines` of the project that was sent last, for a train that of its line, and `train` is its

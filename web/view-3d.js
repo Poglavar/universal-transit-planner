@@ -326,11 +326,14 @@
         return (sheet.width > 0 && x < sheet.right + CLEAR_PX && nowY < sheet.bottom + CLEAR_PX) || nowY > window.innerHeight - bottom - CLEAR_PX;
     }
 
-    // What the panels cover, which vehicles run and what is selected, when it has changed.
+    // What is drawn over the project in 3D, as switched under Map symbols.
+    const marks = () => ({ stationNames: byId('toggle3dStationNames').checked, lines: byId('toggle3dLines').checked });
+
+    // What the panels cover, which vehicles run, what is drawn over the project and what is selected, when it has changed.
     function syncState() {
         const covered = insets();
         for (const [side, pixels] of Object.entries(covered)) panel.style.setProperty(`--view-3d-covered-${side}`, `${pixels}px`);
-        const state = { insets: covered, vehicles: vehicles(), selected: selectedIn3d() };
+        const state = { insets: covered, vehicles: vehicles(), marks: marks(), selected: selectedIn3d() };
         const serialized = JSON.stringify(state);
         if (!viewerReady || serialized === lastState) return;
         lastState = serialized;
