@@ -60,14 +60,14 @@
         });
     }
 
-    function configure(station3D, runtimeConfig) {
+    function configure(station3D, runtimeConfig, onExit = null) {
         if (!station3D || typeof station3D.configureWorld !== 'function'
             || typeof station3D.configureHost !== 'function') {
             throw new Error('Installed Station3D package does not expose configuration APIs');
         }
         const configuration = createConfiguration(runtimeConfig);
         station3D.configureWorld(configuration.world);
-        station3D.configureHost(configuration.host);
+        station3D.configureHost(onExit ? { ...configuration.host, onExit } : configuration.host);
         return station3D;
     }
 
@@ -82,7 +82,8 @@
 
     async function install(root) {
         const station3D = await waitForPackageLoader(root);
-        return configure(station3D, root.__TRANSIT_RUNTIME_CONFIG__ || {});
+        const onExit = root.__station3dDeepLink?.station3DExit(root, () => station3D.close());
+        return configure(station3D, root.__TRANSIT_RUNTIME_CONFIG__ || {}, onExit);
     }
 
     return Object.freeze({ DEFAULT_WORLD_PROFILE, createConfiguration, configure, install });
