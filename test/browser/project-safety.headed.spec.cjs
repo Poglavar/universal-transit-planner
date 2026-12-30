@@ -249,7 +249,8 @@ test('a section takes time to build, shows how far it is, and pauses the game wh
   await expect(page.locator('#selectionSheet [data-works-status]')).toHaveCount(0);
   await dialog.locator('[data-opening="pause"]').uncheck();
   await dialog.locator('[data-opening="close"]').click();
-  expect(await page.evaluate(() => simClock.isPaused())).toBe(false);
+  // The dialog says it closed a moment after it has.
+  await expect.poll(() => page.evaluate(() => simClock.isPaused())).toBe(false);
   await expect(page.locator('#togglePauseOnOpening')).not.toBeChecked();
 
   // The next opening is only a message. In the Play tab too a click on the track is for the track, not the land under it.
