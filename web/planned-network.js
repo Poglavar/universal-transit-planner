@@ -154,7 +154,7 @@ function eachLayerElement(layer, visit) {
 // The plan is dashed, and what is being built is in the colour of works. The replay leaves out what work had not started on.
 let plannedLookShown = false;
 function syncPlannedLook() {
-    const replayed = Boolean(window.gameReplay?.isOpen()), day = shownDay();
+    const replayed = Boolean(window.gameReplay?.isOpen?.()), day = shownDay();
     const special = Boolean(buildLedger) && (replayed || hasUnopenedParts());
     if (!special && !plannedLookShown) return;
     plannedLookShown = special;

@@ -98,7 +98,7 @@
             setStatusMessage(ui('Finish the track you are drawing first.', 'Najprije završite trasu koju crtate.'), true);
             return;
         }
-        root.gameReplay?.close();
+        root.gameReplay?.close?.();
         root.view3d?.showMap();
         setMode('explore');
         if (selectedObject) deselectObject();

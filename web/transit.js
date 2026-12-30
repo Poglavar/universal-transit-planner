@@ -8661,7 +8661,9 @@ function makeOtherTrainsFn(myTrain) {
                     id: train.id,
                     lat: runningPosition.lat,
                     lon: runningPosition.lon,
-                    y: roundElevationMeters(elevation.elevM),
+                    // The height with what it is measured from, as for the ridden train.
+                    ...plannerCabPoseElevationAt(line, pos.latlng.lat, pos.latlng.lng, elevation.elevM),
+                    pitchDeg: elevation.slopeDeg * (train.direction >= 0 ? 1 : -1),
                     headingDeg,
                     color,
                     lineNumber: String(line.number || line.id),
@@ -12709,7 +12711,7 @@ function deselectObject({ keepMode = false } = {}) {
 }
 
 function selectObject(type, id, ref, clickLatLng) {
-    if (window.gameReplay?.day() != null || window.sectionPicker?.active()) return;
+    if (window.gameReplay?.day?.() != null || window.sectionPicker?.active()) return;
     if (currentMode === 'edit') {
         if (selectedObject?.type === type && selectedObject.id === id) renderSelectionSheet();
         return;
@@ -15323,7 +15325,7 @@ async function loadPointTerrainElevation(latlng, pointRef) {
 }
 
 map.on('click', function (e) {
-    if (window.gameReplay?.day() != null) return;
+    if (window.gameReplay?.day?.() != null) return;
     if (window.sectionPicker?.active()) {
         const track = nearestTrackInScreenSpace(e.latlng);
         if (track) window.sectionPicker.click('track', track);
@@ -18224,7 +18226,7 @@ copyScreenshotBtn.onclick = () => runShareImageAction(
 // ─── Load Saved Project ─────────────────────────────────────────────────────
 const demandLabelLayers = new Map(); // stationId -> L.marker
 function clearExistingProject() {
-    window.gameReplay?.close();
+    window.gameReplay?.close?.();
     clearUgtPlans();
     projectGeneration += 1;
     stationCatchmentRefreshToken += 1;

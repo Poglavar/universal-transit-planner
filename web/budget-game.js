@@ -11,7 +11,7 @@ function gameDateLabel(day) {
     return ui(`Year ${year}, month ${month}`, `${year}. godina, ${month}. mjesec`);
 }
 // The day the map shows: the replay's while it is open, else today.
-const shownDay = () => window.gameReplay?.day() ?? budgetDay();
+const shownDay = () => window.gameReplay?.day?.() ?? budgetDay();
 
 window.cityFinance = window.__cityFinance
     ? window.__cityFinance.createController(null, { onChange: () => window.refreshPlayPanel?.() })
@@ -656,7 +656,7 @@ function saveGame(stations) {
 // `tracks` are the project's in the saved order; a track that failed to open leaves a gap.
 function loadGame(game, tracks) {
     if (!window.cityFinance) return;
-    window.gameReplay?.close();
+    window.gameReplay?.close?.();
     const restore = (objects, saved) => objects.forEach((object, index) => {
         if (!object) return;
         if (saved?.[index] === null) return buildLedger.plan(object);
