@@ -1351,16 +1351,21 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
 }
 .sim-sheet[hidden], .sim-time-range[hidden] { display: none; }
 .sim-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-/* Slower, play or pause, faster; the speed stands under the middle one. */
-.sim-speed-row { flex-wrap: wrap; row-gap: 4px; }
+/* The speed stands over play, between the time and the way out. */
+.sim-sheet-head { display: grid; grid-template-columns: 1fr auto 1fr; }
+.sim-sheet-head .popup-icon-btn { justify-self: end; }
 .time-clock-display {
     font-size: 1.15rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
 }
-/* A year and a month in place of the hour. */
-.sim-sheet:has(.sim-time-range[hidden]) .time-clock-display { font-size: 0.86rem; line-height: 1.2; cursor: default; }
+/* A year and a month in place of the hour, one under the other. */
+.sim-sheet:has(.sim-time-range[hidden]) {
+    .sim-sheet-head { grid-template-columns: min-content 1fr auto; font-size: 0.86rem; line-height: 1.2; }
+    .time-clock-display { font-size: inherit; cursor: default; }
+    .sim-clock-speed { font-size: inherit; text-align: center; white-space: normal; }
+}
 /* The hour while it is typed (sim-clock.js). */
 .time-clock-input {
     box-sizing: content-box;
@@ -1424,7 +1429,7 @@ body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
 .sim-clock-play:hover:not(:disabled) { background: #166534; }
 .sim-clock-play[aria-pressed="true"] { background: #b45309; border-color: #fbbf24; }
 .sim-clock-play[aria-pressed="true"]:hover:not(:disabled) { background: #92400e; }
-.sim-clock-speed { flex: 0 0 100%; font-size: 0.95rem; font-weight: 700; line-height: 1.2; text-align: center; white-space: nowrap; }
+.sim-clock-speed { font-size: 0.95rem; font-weight: 700; white-space: nowrap; }
 
 .train-marker {
     width: 44px;
@@ -3256,7 +3261,8 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
         height: 48px;
     }
     .sim-sheet { width: min(216px, 100vw - 132px); }
-    .sim-sheet .popup-icon-btn { width: 44px; height: 44px; }
+    .sim-sheet:has(.sim-time-range[hidden]) .sim-sheet-head { gap: 6px; font-size: min(0.86rem, 4vw); }
+    .sim-sheet .popup-icon-btn { width: 44px; min-width: 44px; height: 44px; margin: -4px -6px -4px 0; }
     body:not(.work-bar-open):has(#selectionSheet:not(.hidden)) :is(#toggleControls.floating, .toast[data-kind="cab"]) { display: none; }
     /* Undo waits on the map between the card and the profile. */
     body:not(.work-bar-open):has(#selectionSheet:not(.hidden)) .map-action-toolbar {

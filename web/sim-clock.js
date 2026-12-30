@@ -167,11 +167,11 @@
 
     const ICONS = { play: 'M8 5v14l11-7z', pause: 'M7 5h4v14H7zm6 0h4v14h-4z' };
     const inWords = (en, hr) => (document.documentElement.lang === 'hr' ? hr : en);
-    // "4×", or how long a year takes.
+    // "4×", or how long a year takes; where it is narrow it breaks after the slash.
     function speedLabel(index = speedIndex) {
         const { trains, secondsPerYear } = SPEEDS[index];
         if (!secondsPerYear) return `${trains}×`;
-        return `${secondsPerYear < 60 ? `${secondsPerYear} s` : `${secondsPerYear / 60} min`}/${inWords('yr', 'god.')}`;
+        return `${secondsPerYear < 60 ? `${secondsPerYear}\u00a0s` : `${secondsPerYear / 60}\u00a0min`}/\u200b${inWords('yr', 'god.')}`;
     }
 
     const control = name => document.getElementById(name);

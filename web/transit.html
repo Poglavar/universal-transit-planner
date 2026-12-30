@@ -39,7 +39,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261230-4">
+    <link rel="stylesheet" href="transit.css?v=20261230-5">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261226-1">
     <link rel="stylesheet" href="leaderboard-dialog.css?v=20261226-1">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
@@ -494,12 +494,12 @@
             <svg class="sim-dial-rim" viewBox="0 0 40 40" aria-hidden="true"><circle class="sim-dial-night" cx="20" cy="20" r="18"/><circle class="sim-dial-day" cx="20" cy="20" r="18" pathLength="1440" transform="rotate(90 20 20)"/><circle class="sim-dial-hour" cx="20" cy="38" r="2.4"/></svg>
         </button>
         <div id="simPanelSheet" class="sim-sheet" hidden>
-            <div class="sim-sheet-row">
+            <div class="sim-sheet-row sim-sheet-head">
                 <span id="timeClockDisplay" class="time-clock-display">06:00</span>
+                <span id="simSpeedLabel" class="sim-clock-speed">4×</span>
                 <button id="closeSimPanel" class="popup-icon-btn popup-close" type="button">&times;</button>
             </div>
-            <input id="simTimeRange" class="sim-time-range" type="range" min="0" max="1439" step="1" value="360">
-            <div class="sim-sheet-row sim-speed-row">
+            <div class="sim-sheet-row">
                 <button id="simSpeedDown" class="sim-clock-btn" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10.8h14v2.4H5z"/></svg>
                 </button>
@@ -509,8 +509,8 @@
                 <button id="simSpeedUp" class="sim-clock-btn" type="button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.8 5h2.4v5.8H19v2.4h-5.8V19h-2.4v-5.8H5v-2.4h5.8z"/></svg>
                 </button>
-                <span id="simSpeedLabel" class="sim-clock-speed">4×</span>
             </div>
+            <input id="simTimeRange" class="sim-time-range" type="range" min="0" max="1439" step="1" value="360">
         </div>
     </div>
 
@@ -709,7 +709,7 @@
     <script src="planner-project-lifecycle.js?v=20261219-1"></script>
     <script src="rail-project-connections.js?v=20261224-12"></script>
     <script src="daylight.js?v=20261230-2"></script>
-    <script src="sim-clock.js?v=20261230-3"></script>
+    <script src="sim-clock.js?v=20261230-4"></script>
     <script src="tram-switch-utils.js"></script>
     <script src="route-edit-history.js?v=20261217-2"></script>
     <script src="route-edit-midpoints.js?v=20261217-1"></script>
@@ -789,7 +789,7 @@
     <script src="build-time.js?v=20261224-15"></script>
     <script src="demand-models.js?v=20261224-15"></script>
     <script src="planned-network.js?v=20261224-16"></script>
-    <script src="budget-game.js?v=20261224-16"></script>
+    <script src="budget-game.js?v=20261230-1"></script>
     <script src="transit.js?v=20261230-3"></script>
     <script src="section-picker.js?v=20261226-1"></script>
     <script src="works-progress.js?v=20261224-15"></script>

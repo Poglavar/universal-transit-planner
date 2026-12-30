@@ -285,10 +285,11 @@ for (const width of [320, 360, 375, 390]) {
     await page.evaluate(() => { setSidebarOpen(false); document.getElementById('undoMapAction').classList.remove('hidden'); });
     await in3D(page).click();
     await told(page);
-    for (const clock of ['closed', 'open']) {
+    for (const clock of ['closed', 'open', 'years']) {
       if (clock === 'open') await page.locator('#simPanelToggle').click();
+      if (clock === 'years') await page.evaluate(() => simClock.playYears());
       const boxes = [];
-      for (const id of [clock === 'open' ? '#simPanelSheet' : '#simPanel', '#mapViewSwitch', '#undoMapAction', '#toggleControls']) boxes.push({ id, ...await page.locator(id).boundingBox() });
+      for (const id of [clock === 'closed' ? '#simPanel' : '#simPanelSheet', '#mapViewSwitch', '#undoMapAction', '#toggleControls']) boxes.push({ id, ...await page.locator(id).boundingBox() });
       for (const box of boxes) {
         expect(box.x, box.id).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width, box.id).toBeLessThanOrEqual(width);

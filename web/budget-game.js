@@ -8,7 +8,8 @@ const gameFactor = key => gameParam(key) / 100;
 const budgetDay = () => window.cityFinance?.getState().simDaysElapsed ?? 0;
 function gameDateLabel(day) {
     const year = 1 + Math.floor(day / 365), month = 1 + Math.min(11, Math.floor(window.__cityFinance.monthOf(day) % 12));
-    return ui(`Year ${year}, month ${month}`, `${year}. godina, ${month}. mjesec`);
+    // It breaks only after the comma, where there is no room for one line.
+    return ui(`Year\u00a0${year}, month\u00a0${month}`, `${year}.\u00a0godina, ${month}.\u00a0mjesec`);
 }
 // The day the map shows: the replay's while it is open, else today.
 const shownDay = () => window.gameReplay?.day() ?? budgetDay();
