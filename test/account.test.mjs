@@ -19,6 +19,13 @@ test('sign-in is asked for only when the service says nobody is signed in', asyn
     assert.equal(await create({ provider, fetchImpl: async () => ({ ok: false }) }).needsSignIn(), false);
 });
 
+test('the votes marked are the signed-in account\'s own; none without accounts or an answer', async () => {
+    assert.deepEqual(await create({ provider, fetchImpl: answers({ votes: { 8: -1 } }) }).votes('/votes'), { 8: -1 });
+    assert.deepEqual(await create({ fetchImpl: () => assert.fail('nothing to ask') }).votes('/votes'), {});
+    assert.deepEqual(await create({ provider, fetchImpl: async () => ({ ok: false }) }).votes('/votes'), {});
+    assert.deepEqual(await create({ provider, fetchImpl: async () => { throw new Error('offline'); } }).votes('/votes'), {});
+});
+
 test('the planner API\'s refusal is told apart from other errors', () => {
     const account = create({ provider });
     assert.equal(account.refused(401, { reason: 'sign_in_required' }), true);

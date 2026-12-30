@@ -83,6 +83,7 @@
     const leaderboardDataApi = window.__leaderboardApi.createClient({ apiBaseUrl: API_BASE_URL });
     const account = window.__plannerAccount.create({ provider: APP_CONFIG.city?.providers?.account, language: isCroatian ? 'hr' : 'en' });
     const pendingVotes = new Set();
+    let ownVotes = {};
     const pendingExports = new Set();
     const projectDetailCache = new Map();
     const previewQueue = window.__leaderboardApi.createLazyPreviewQueue({
@@ -100,7 +101,6 @@
         },
     });
     const RANK_MEDALS = ['🥇', '🥈', '🥉'];
-    const VOTE_STORAGE_KEY = 'transit-leaderboard-votes-v1';
     const DEFAULT_PRICING = pricingApi.DEFAULT_PRICING;
 
     const SORTABLE_COLUMNS = [
@@ -542,28 +542,12 @@
             .replace(/>/g, '&gt;');
     }
 
-    function getStoredVotes() {
-        try {
-            const raw = window.localStorage.getItem(VOTE_STORAGE_KEY);
-            const parsed = raw ? JSON.parse(raw) : {};
-            return parsed && typeof parsed === 'object' ? parsed : {};
-        } catch (error) {
-            return {};
-        }
-    }
-
-    function getStoredVote(projectId) {
-        const votes = getStoredVotes();
-        return votes[String(projectId)] || null;
-    }
-
-    function storeVote(projectId, direction) {
-        const votes = getStoredVotes();
-        votes[String(projectId)] = direction;
-        try {
-            window.localStorage.setItem(VOTE_STORAGE_KEY, JSON.stringify(votes));
-        } catch (error) {
-        }
+    // The votes of whoever is signed in, by project id: 1 up, -1 down. Another account in this browser has its own.
+    async function loadOwnVotes() {
+        const votes = await account.votes(`${API_BASE_URL}/transit/votes`);
+        if (JSON.stringify(votes) === JSON.stringify(ownVotes)) return;
+        ownVotes = votes;
+        if (currentProjects.length && contentDiv.querySelector('.project-row')) renderLeaderboard();
     }
 
     function showFeedback(message, isError = false, link = null) {
@@ -1383,7 +1367,7 @@
 
         currentProjects.forEach((project, index) => {
             const rank = index + 1;
-            const storedVote = getStoredVote(project.id);
+            const ownVote = ownVotes[project.id];
             const isPending = pendingVotes.has(project.id);
             const parcelCellsMarkup = parcelsEnabled
                 ? ['parcels_all', 'parcels_owners', 'parcels_up_to_five', 'parcels_up_to_three',
@@ -1410,7 +1394,7 @@
                     <div class="vote-controls">
                         <button
                             type="button"
-                            class="vote-btn ${storedVote === 'up' ? 'active-up' : ''}"
+                            class="vote-btn ${ownVote === 1 ? 'active-up' : ''}"
                             data-project-id="${project.id}"
                             data-direction="up"
                             aria-label="Glasaj pozitivno za ${escapeAttribute(displayProjectName(project.author_name))}"
@@ -1419,7 +1403,7 @@
                         <span class="vote-score">${formatVoteScore(project.vote_score)}</span>
                         <button
                             type="button"
-                            class="vote-btn ${storedVote === 'down' ? 'active-down' : ''}"
+                            class="vote-btn ${ownVote === -1 ? 'active-down' : ''}"
                             data-project-id="${project.id}"
                             data-direction="down"
                             aria-label="Glasaj negativno za ${escapeAttribute(displayProjectName(project.author_name))}"
@@ -1660,6 +1644,7 @@
     let previousSummary;
     async function loadLeaderboard({ preserveContent = false } = {}) {
         const revision = ++listRevision;
+        loadOwnVotes();
         if (!preserveContent) {
             contentDiv.innerHTML = `<div class="loading">${i18n.t('loading')}</div>`;
         }
@@ -1698,7 +1683,6 @@
 
     async function handleVote(projectId, direction) {
         if (pendingVotes.has(projectId)) return;
-        if (getStoredVote(projectId) === direction) return;
 
         pendingVotes.add(projectId);
         renderLeaderboard();
@@ -1719,7 +1703,7 @@
             }
 
             updateProjectsVoteData(projectId, payload);
-            storeVote(projectId, direction);
+            ownVotes = { ...ownVotes, [projectId]: payload.current_vote };
             renderLeaderboard();
             showFeedback(direction === 'up' ? 'Glas za projekt je spremljen.' : 'Negativan glas je spremljen.');
         } catch (error) {

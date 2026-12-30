@@ -19,6 +19,16 @@
                     return false;
                 }
             },
+            // The signed-in account's own votes, { project id: 1 or -1 }; none where the city has no accounts.
+            async votes(url) {
+                if (!page) return {};
+                try {
+                    const response = await (fetchImpl || fetch)(url, { credentials: 'same-origin', cache: 'no-store' });
+                    return (response.ok && (await response.json()).votes) || {};
+                } catch {
+                    return {};
+                }
+            },
             // The planner API's refusal of someone not signed in.
             refused: (status, body) => Boolean(page) && status === 401 && body?.reason === 'sign_in_required',
             signInLink(label) {
