@@ -345,7 +345,7 @@ test.describe('phone controls', () => {
     // Collapse the sidebar to check map touch targets.
     if (await menu.getAttribute('aria-expanded') === 'true') await menu.tap();
     await page.locator('#simPanelToggle').tap();
-    for (const selector of ['#simPanelToggle', '#toggleSimPlayPause', '#simSpeedDown', '#simSpeedUp', '#toggleControls']) {
+    for (const selector of ['#simPanelToggle', '#closeSimPanel', '#toggleSimPlayPause', '#simSpeedDown', '#simSpeedUp', '#toggleControls']) {
       const box = await page.locator(selector).boundingBox();
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }

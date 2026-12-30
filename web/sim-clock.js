@@ -198,17 +198,22 @@
 
     function bindUI() {
         const toggle = control('simPanelToggle');
+        const close = control('closeSimPanel');
+        // The icon takes the focus back from what is closed.
+        const closePanel = () => { setOpen(false); toggle.focus(); };
         const range = control('simTimeRange');
         toggle.title = inWords('Time and speed', 'Vrijeme i brzina');
         toggle.setAttribute('aria-label', toggle.title);
         range.setAttribute('aria-label', inWords('Time of day', 'Doba dana'));
         toggle.addEventListener('click', () => setOpen(control('simPanelSheet').hidden));
+        close.title = inWords('Close', 'Zatvori');
+        close.setAttribute('aria-label', close.title);
+        close.addEventListener('click', closePanel);
         // Escape while an hour is typed only leaves the field.
         control('simPanel').addEventListener('keydown', event => {
             if (event.key !== 'Escape' || event.defaultPrevented || control('simPanelSheet').hidden) return;
             event.preventDefault();
-            setOpen(false);
-            toggle.focus();
+            closePanel();
         });
         range.addEventListener('input', () => setSimHour(Number(range.value) / 60));
         control('simSpeedDown').addEventListener('click', () => setSpeed(speedIndex - 1));
