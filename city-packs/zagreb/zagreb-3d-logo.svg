@@ -1,0 +1,55 @@
+<!-- Product-authored Zagreb 3D loading-screen wordmark. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 240" role="img" aria-labelledby="title desc">
+  <title id="title">Zagreb 3D</title>
+  <desc id="desc">Four city blocks seen from above, one with a red roof, beside the Zagreb 3D wordmark.</desc>
+  <g transform="translate(18 20)">
+    <rect width="200" height="200" rx="48" fill="#0ea5e9"/>
+    <path d="M100 90 180 130 100 170 20 130Z" fill="#0369a1"/>
+    <path d="M72 37 100 51v76l-28-14Z" fill="#e2e8f0"/>
+    <path d="M100 51 128 37v76l-28 14Z" fill="#94a3b8"/>
+    <path d="M100 23 128 37 100 51 72 37Z" fill="#f8fafc"/>
+    <path d="M38 94 66 108v36l-28-14Z" fill="#bae6fd"/>
+    <path d="M66 108 94 94v36l-28 14Z" fill="#38bdf8"/>
+    <path d="M66 80 94 94 66 108 38 94Z" fill="#f0f9ff"/>
+    <path d="M106 74 134 88v56l-28-14Z" fill="#1e4b6e"/>
+    <path d="M134 88 162 74v56l-28 14Z" fill="#0f2942"/>
+    <path d="M134 60 162 74 134 88 106 74Z" fill="#facc15"/>
+    <path d="M72 127 100 141v20l-28-14Z" fill="#fef3c7"/>
+    <path d="M100 141 128 127v20l-28 14Z" fill="#fcd9a4"/>
+    <path d="M100 113 128 127 100 141 72 127Z" fill="#dc2626"/>
+  </g>
+  <defs>
+    <g id="raised"><text transform="matrix(1.12 0 -0.32 0.78 30 0)" font-family="Inter, Montserrat, Arial, sans-serif" font-size="128" font-weight="900" letter-spacing="2">3D</text></g>
+  </defs>
+  <text x="252" y="92" fill="#f8fafc" font-family="Inter, Montserrat, Arial, sans-serif" font-size="60" font-weight="800" letter-spacing="-1">ZAGREB</text>
+  <!-- The letters lie on the ground and rise from it: their outline drawn once for each step of the height. -->
+  <g transform="translate(216 216)">
+    <use href="#raised" y="0" fill="#073b66"/>
+    <use href="#raised" y="-1" fill="#073d69"/>
+    <use href="#raised" y="-2" fill="#08406c"/>
+    <use href="#raised" y="-3" fill="#08426f"/>
+    <use href="#raised" y="-4" fill="#084473"/>
+    <use href="#raised" y="-5" fill="#084676"/>
+    <use href="#raised" y="-6" fill="#094979"/>
+    <use href="#raised" y="-7" fill="#094b7c"/>
+    <use href="#raised" y="-8" fill="#094d7f"/>
+    <use href="#raised" y="-9" fill="#0a5082"/>
+    <use href="#raised" y="-10" fill="#0a5286"/>
+    <use href="#raised" y="-11" fill="#0a5489"/>
+    <use href="#raised" y="-12" fill="#0a568c"/>
+    <use href="#raised" y="-13" fill="#0b598f"/>
+    <use href="#raised" y="-14" fill="#0b5b92"/>
+    <use href="#raised" y="-15" fill="#0b5d95"/>
+    <use href="#raised" y="-16" fill="#0b5f99"/>
+    <use href="#raised" y="-17" fill="#0c629c"/>
+    <use href="#raised" y="-18" fill="#0c649f"/>
+    <use href="#raised" y="-19" fill="#0c66a2"/>
+    <use href="#raised" y="-20" fill="#0d69a5"/>
+    <use href="#raised" y="-21" fill="#0d6ba8"/>
+    <use href="#raised" y="-22" fill="#0d6dac"/>
+    <use href="#raised" y="-23" fill="#0d6faf"/>
+    <use href="#raised" y="-24" fill="#0e72b2"/>
+    <use href="#raised" y="-25" fill="#0e74b5"/>
+    <use href="#raised" y="-26" fill="#7dd3fc"/>
+  </g>
+</svg>

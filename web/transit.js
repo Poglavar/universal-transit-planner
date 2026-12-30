@@ -806,8 +806,8 @@ function plannerBootLoadingVisible() {
 function hidePlannerBootLoading() {
     document.querySelector(LOADING_CURTAIN_SELECTOR)?.remove();
 }
-// Give the reader the planner after all: a link that failed, or one that is
-// taking so long they would rather go look at the map. Idempotent.
+// Give the reader the planner after all: a link that failed, or one they want to
+// leave with no page to go back to. Idempotent.
 // It also cancels the 3D open. Before, the button only removed the loading
 // screen: the ride still opened underneath, and until its world was built the
 // reader looked at an empty blue sky. A newer intent stops a pending open at its
@@ -829,7 +829,10 @@ if (station3DDeepLinkBoot && bootLoadingCurtain) {
     bootLoadingCurtain.hidden = false;
     document.body.classList.add(STATION3D_SUSPEND_CLASS);
     const escapeBtn = bootLoadingCurtain.querySelector('.station-3d-campaign-curtain-cancel');
-    if (escapeBtn) escapeBtn.addEventListener('click', () => revealPlannerMap());
+    if (escapeBtn) escapeBtn.addEventListener('click', () => {
+        escapeBtn.disabled = true;
+        window.__station3dDeepLink.leaveStation3DDeepLink(window, revealPlannerMap);
+    });
 }
 
 function setStation3DMapSuspended(active) {

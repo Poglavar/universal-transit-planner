@@ -82,7 +82,7 @@ test('Zagreb deployment build emits branded metadata and isolated asset base', a
         const planner = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
         assert.equal(app.__TRANSIT_APP_CONFIG__.release.version, planner.version);
         assert.match(app.__TRANSIT_APP_CONFIG__.release.date, /^\d{4}-\d{2}-\d{2}$/);
-        assert.match(cityConfig, /"logoUrl": "city-pack\/zagreb-prijevoz-logo\.svg"/);
+        assert.match(cityConfig, /"logoUrl": "city-pack\/zagreb-3d-logo\.svg"/);
         const window = {};
         runInNewContext(cityConfig, { window });
         const profile = window.__TRANSIT_CITY_CONFIG__.station3d.worldProfile;
@@ -94,7 +94,7 @@ test('Zagreb deployment build emits branded metadata and isolated asset base', a
             access(join(output, 'objekti.html')),
             access(join(output, 'objekti.js')),
             access(join(output, 'objekti.css')),
-            access(join(output, 'city-pack/zagreb-prijevoz-logo.svg')),
+            access(join(output, 'city-pack/zagreb-3d-logo.svg')),
         ]);
         await assert.rejects(access(join(output, 'json/rail-tunnels-osm.json')));
     } finally {

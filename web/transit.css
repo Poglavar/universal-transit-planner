@@ -135,6 +135,9 @@ select, button { width: 100%; padding: 8px; margin-top: 5px; font-size: 0.95em; 
 button { background-color: #007bff; color: white; border: none; border-radius: 3px; cursor: pointer; }
 button:disabled { background-color: #cccccc; cursor: not-allowed; }
 button:hover:not(:disabled) { background-color: #0056b3; }
+/* The 3D loading screen's button is as wide as its word, not a form's row. */
+.station-3d-campaign-curtain-cancel { width: auto; min-width: 140px; }
+.station-3d-campaign-curtain-cancel:disabled { background: transparent; opacity: 0.6; }
 .map-action-toolbar {
     position: fixed;
     top: calc(var(--visual-viewport-top) + 10px);
