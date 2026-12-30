@@ -123,6 +123,17 @@ give a GeoJSON `FeatureCollection` of `LineString`s that share a vertex where tr
 The first is all the map needs to draw trams; the last four are read by the simulators of the Zagreb pack. A table that was
 never filled answers 503, and the planner then shows no vehicles rather than an empty timetable.
 
+## Accounts
+
+`providers.account` names two addresses, over HTTPS:
+
+- `statusUrl`: `GET` answers `{ "signed_in": true | false }` for the visitor's own cookies. The planner reads it on its
+  own origin only; when it cannot, the planner API's answer decides.
+- `pageUrl`: where a visitor signs in. It opens in a new tab with `?lang=en` for English, so that the drawing stays.
+
+The planner API answers a save, a connection or a vote without an account with status 401 and
+`{ "error", "reason": "sign_in_required" }`. A project may carry `published_by`, the name its publisher shows.
+
 ## Adapter boundary
 
 City manifests select adapters by stable IDs. Credentials, hostnames and

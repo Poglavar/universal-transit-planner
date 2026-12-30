@@ -81,6 +81,7 @@
         return;
     }
     const leaderboardDataApi = window.__leaderboardApi.createClient({ apiBaseUrl: API_BASE_URL });
+    const account = window.__plannerAccount.create({ provider: APP_CONFIG.city?.providers?.account, language: isCroatian ? 'hr' : 'en' });
     const pendingVotes = new Set();
     const pendingExports = new Set();
     const projectDetailCache = new Map();
@@ -565,13 +566,13 @@
         }
     }
 
-    function showFeedback(message, isError = false) {
+    function showFeedback(message, isError = false, link = null) {
         if (!message) {
             feedbackDiv.textContent = '';
             feedbackDiv.className = 'feedback hidden';
             return;
         }
-        feedbackDiv.textContent = message;
+        feedbackDiv.replaceChildren(message, ...(link ? [' ', link] : []));
         feedbackDiv.className = isError ? 'feedback error' : 'feedback';
     }
 
@@ -617,7 +618,8 @@
 
     function projectNameMarkup(project) {
         const href = escapeAttribute(getPlannerProjectHref(project.id));
-        return `<a class="project-link" href="${href}">${escapeHtml(displayProjectName(project.author_name))}</a>`;
+        const publisher = project.published_by ? `<span class="project-publisher">${ui('by', 'objava:')} ${escapeHtml(project.published_by)}</span>` : '';
+        return `<a class="project-link" href="${href}">${escapeHtml(displayProjectName(project.author_name))}</a>${publisher}`;
     }
 
     if (TEST_CONFIG.exposeLeaderboardPathHelpers) {
@@ -1708,6 +1710,10 @@
                 body: JSON.stringify({ direction }),
             });
             const payload = await response.json().catch(() => ({}));
+            if (account.refused(response.status, payload)) {
+                showFeedback(ui('Voting needs an account.', 'Za glasanje je potreban račun.'), true, account.signInLink(ui('Sign in', 'Prijavi se')));
+                return;
+            }
             if (!response.ok) {
                 throw new Error(payload.error || `Greska: ${response.status}`);
             }

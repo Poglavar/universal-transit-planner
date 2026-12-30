@@ -17312,6 +17312,7 @@ const authorInput = document.getElementById('authorInput');
 const modalCancel = document.getElementById('modalCancel');
 const modalConfirm = document.getElementById('modalConfirm');
 const saveModalError = document.getElementById('saveModalError');
+const saveModalAccount = document.getElementById('saveModalAccount');
 let saveDisabledUntil = 0;
 let pendingDraftDiscardAction = null;
 
@@ -17805,7 +17806,25 @@ saveBtn.onclick = () => {
     saveModalError.classList.add('hidden');
     saveModal.classList.remove('hidden');
     authorInput.focus();
+    void showSaveAccount();
 };
+
+// Where the city asks for an account to publish, the save window says so and waits for it; the drawing stays as it is.
+const plannerAccount = window.__plannerAccount.create({ provider: CITY_CONFIG.providers?.account, language: UI_LANGUAGE });
+let savingProject = false;
+async function showSaveAccount() {
+    const needed = await plannerAccount.needsSignIn();
+    saveModalAccount.classList.toggle('hidden', !needed);
+    modalConfirm.disabled = needed || savingProject;
+    if (needed) {
+        saveModalAccount.replaceChildren(
+            ui('Saving needs an account. It opens in a new tab, and your drawing stays here. ',
+                'Za spremanje je potreban račun. Otvara se u novoj kartici, a crtež ostaje ovdje. '),
+            plannerAccount.signInLink(ui('Sign in', 'Prijavi se')),
+        );
+    }
+}
+window.addEventListener('focus', () => { if (!saveModal.classList.contains('hidden')) void showSaveAccount(); });
 
 modalCancel.onclick = () => saveModal.classList.add('hidden');
 // "Odbaci izmjene": back to the saved version by reloading it, so no editor,
@@ -18022,7 +18041,7 @@ modalConfirm.onclick = async () => {
     const authorName = authorInput.value.trim();
     if (!authorName) { authorInput.focus(); return; }
     saveModal.classList.add('hidden');
-    modalConfirm.disabled = true;
+    savingProject = modalConfirm.disabled = true;
 
     const projectData = buildCanonicalProjectData();
     // The project stays unsaved until the server answers, so leaving still asks.
@@ -18049,7 +18068,9 @@ modalConfirm.onclick = async () => {
         });
         if (!resp.ok) {
             const body = await resp.json().catch(() => ({}));
-            throw new Error(body.error || ui(`Error: ${resp.status}`, `Greska: ${resp.status}`));
+            throw new Error(plannerAccount.refused(resp.status, body)
+                ? ui('Sign in to save the project.', 'Prijavite se da spremite projekt.')
+                : body.error || ui(`Error: ${resp.status}`, `Greska: ${resp.status}`));
         }
         const result = await resp.json();
         // Each version owns its prices: the new one starts with those it was saved with.
@@ -18058,7 +18079,7 @@ modalConfirm.onclick = async () => {
         }
         if (savedGeneration !== projectGeneration) {
             leaderboardDialog.invalidate();
-            modalConfirm.disabled = false;
+            savingProject = modalConfirm.disabled = false;
             setStatusMessage(ui(`Project saved as #${result.id}.`, `Projekt spremljen kao #${result.id}.`));
             return;
         }
@@ -18119,7 +18140,7 @@ modalConfirm.onclick = async () => {
             connectionResult.failed.length > 0,
             metricsPending ? null : { label: ui('View leaderboard', 'Pogledaj ljestvicu'), onClick: () => leaderboardDialog.open() },
         );
-        modalConfirm.disabled = false;
+        savingProject = modalConfirm.disabled = false;
         if (!stillOpen) return;
         shareBtn.classList.remove('hidden');
         updateShareActionAvailability();
@@ -18129,7 +18150,7 @@ modalConfirm.onclick = async () => {
     } catch (err) {
         console.error(err);
         if (savedGeneration !== projectGeneration) {
-            modalConfirm.disabled = false;
+            savingProject = modalConfirm.disabled = false;
             setStatusMessage(ui('The previous project was not saved.', 'Prethodni projekt nije spremljen.'), true);
             return;
         }
@@ -18140,7 +18161,8 @@ modalConfirm.onclick = async () => {
         saveModalError.textContent = err.message;
         saveModalError.classList.remove('hidden');
         saveModal.classList.remove('hidden');
-        modalConfirm.disabled = false;
+        savingProject = modalConfirm.disabled = false;
+        void showSaveAccount();
     }
 };
 

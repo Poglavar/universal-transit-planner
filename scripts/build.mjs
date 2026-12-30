@@ -88,6 +88,11 @@ const ugtUrl = optionalUrl('TRANSIT_UGT_URL');
 if (ugtUrl) runtimeCity.providers.ugtUrl = ugtUrl;
 const ugtApiUrl = optionalUrl('TRANSIT_UGT_API_URL');
 if (ugtApiUrl) runtimeCity.providers.ugtApiUrl = ugtApiUrl;
+const accountOrigin = optionalUrl('TRANSIT_ACCOUNT_ORIGIN');
+if (accountOrigin && city.providers.account) {
+    runtimeCity.providers.account = Object.fromEntries(Object.entries(city.providers.account)
+        .map(([key, url]) => [key, new URL(new URL(url).pathname, accountOrigin).href]));
+}
 // The page gets the city's 3D viewers resolved from the catalog, best first.
 runtimeCity.proposalViewers = resolveProposalViewers(city, viewerCatalog);
 if (city.cityPack) {

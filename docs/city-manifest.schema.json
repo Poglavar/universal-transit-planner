@@ -49,6 +49,16 @@
         "ugtUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
         "ugtApiUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
         "landPricesUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
+        "account": {
+          "type": "object",
+          "description": "The account publishing and voting ask for. Without it both are open to everyone.",
+          "required": ["statusUrl", "pageUrl"],
+          "properties": {
+            "statusUrl": { "type": "string", "format": "uri", "pattern": "^https://" },
+            "pageUrl": { "type": "string", "format": "uri", "pattern": "^https://" }
+          },
+          "additionalProperties": false
+        },
         "proposalViewers": {
           "type": "array",
           "description": "3D viewers by id from config/proposal-viewers.json, best first. Without it the city gets its country's default viewers; an empty list means none.",

@@ -130,10 +130,12 @@ test('the optional UGT destination must use HTTPS', () => {
     invalid.providers.ugtUrl = 'http://map.test/';
     invalid.providers.ugtApiUrl = 'http://api.test/';
     invalid.providers.landPricesUrl = 'http://prices.test/';
+    invalid.providers.account = { statusUrl: 'https://city.test/me', pageUrl: '/account/' };
     const errors = validateCityManifest(invalid);
     assert.ok(errors.some(error => error.includes('providers.ugtUrl')));
     assert.ok(errors.some(error => error.includes('providers.ugtApiUrl')));
     assert.ok(errors.some(error => error.includes('providers.landPricesUrl')));
+    assert.deepEqual(errors.filter(error => error.includes('providers.account')), ['providers.account.pageUrl must be an HTTPS URL']);
 });
 
 test('optional companion tool paths cannot escape the selected build', () => {

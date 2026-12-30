@@ -59,7 +59,11 @@
     "stationParcels": "land-register",
     "referenceTransit": "planner-api",
     "referenceRail": "planner-api",
-    "persistence": "planner-api"
+    "persistence": "planner-api",
+    "account": {
+      "statusUrl": "https://zagreb.lol/api/auth/community",
+      "pageUrl": "https://zagreb.lol/racun/"
+    }
   },
   "demand": {
     "model": "four-step",

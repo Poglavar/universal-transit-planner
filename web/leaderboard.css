@@ -136,6 +136,7 @@ h1 {
     text-decoration: none;
 }
 .project-link:hover { text-decoration: underline; }
+.project-publisher { display: block; font-size: 0.75rem; color: var(--text-muted); }
 /* "Dodano": secondary information, and it must never wrap — dd.mon.hh:mm
    has to stay one line at 320 px or the row height jumps. */
 .created-cell {

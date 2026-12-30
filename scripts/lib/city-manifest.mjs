@@ -179,6 +179,11 @@ export function validateCityManifest(city, expectedId = null) {
             add(`providers.${key} must be an HTTPS URL`);
         }
     }
+    if (city.providers?.account !== undefined) {
+        for (const key of ['statusUrl', 'pageUrl']) {
+            if (URL.parse(city.providers.account?.[key])?.protocol !== 'https:') add(`providers.account.${key} must be an HTTPS URL`);
+        }
+    }
     // 3D viewers by id from config/proposal-viewers.json, best first; whether each id exists
     // is checked against that catalog when the build resolves the list (proposal-viewers.mjs).
     if (city.providers?.proposalViewers !== undefined) {

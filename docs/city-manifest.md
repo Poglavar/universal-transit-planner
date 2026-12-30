@@ -118,6 +118,11 @@ the Fund tab: the buildings, residents and jobs of published UGT plans join
 the stations as the budget calendar passes. `TRANSIT_UGT_API_URL` replaces it
 at build time.
 
+`providers.account` makes saving a line for everyone and voting ask for an
+account ([contract](provider-contracts.md#accounts)); drawing, opening and
+comparing stay open. Without it a city's planner API takes both from anyone.
+`TRANSIT_ACCOUNT_ORIGIN` points both addresses at another server at build time.
+
 `providers.landPricesUrl` names another land price service than the planner's
 own API, over HTTPS ([contract](provider-contracts.md#land-prices)).
 
