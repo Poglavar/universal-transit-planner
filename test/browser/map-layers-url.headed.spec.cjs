@@ -13,6 +13,8 @@ test.describe('map layers URL synchronization', () => {
 
     // Expand "Slojevi karte" accordion so checkboxes are clickable.
     await page.locator('#controls summary').filter({ hasText: 'Slojevi karte' }).click();
+    // The numbers above stations are switched under "Oznake na karti".
+    await page.locator('#group-symbols summary').click();
 
     // Initially default layers -> no layers param in URL.
     expect(new URL(page.url()).searchParams.has('layers')).toBe(false);

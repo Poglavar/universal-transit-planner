@@ -70,6 +70,9 @@ const STATION_CATCHMENT_PANE = 'station-catchment-pane';
 const stationCatchmentPane = map.createPane(STATION_CATCHMENT_PANE);
 stationCatchmentPane.style.zIndex = '380';
 stationCatchmentPane.style.pointerEvents = 'none';
+// On every stroke that draws a track; "Tracks on the map" under Map symbols hides them by it. The click
+// strip and the highlight of what is selected do not carry it, so a hidden track can still be found.
+const TRACK_LINE_CLASS = 'project-track-line';
 const TRACK_LEVEL_PANE = 'track-level-pane';
 const trackLevelPane = map.createPane(TRACK_LEVEL_PANE);
 trackLevelPane.style.zIndex = '455';
@@ -1300,7 +1303,7 @@ function createRuntimeTrack(
     const lineGeoJSON = turf.lineString(latlngs.map(p => [p[1], p[0]]));
     const lengthKm = turf.length(lineGeoJSON, { units: 'kilometers' });
     const style = getTrackStyle(normalizedGauge);
-    const layer = L.polyline(latlngs, style).addTo(map);
+    const layer = L.polyline(latlngs, { ...style, className: TRACK_LINE_CLASS }).addTo(map);
     const electrificationApi = window.__trackElectrification;
     const sourceFields = savedElectrification === undefined
         ? electrificationApi.authoredDefaultFields(normalizedGauge)
@@ -4598,6 +4601,7 @@ function rebuildTrackDecor(track) {
         if (pts.length < 2) return;
         layers.push(L.polyline(pts, {
             pane: TRACK_LEVEL_PANE,
+            className: TRACK_LINE_CLASS,
             color: REGIME_MAP_COLORS[regime] || REGIME_MAP_COLORS['at-grade'],
             weight: levelWeight,
             opacity: 1,
@@ -4759,6 +4763,7 @@ function buildStationEnvelopeLayers(track, { live = false } = {}) {
         if (points.length < 2) continue;
         layers.push(L.polyline(points, {
             pane: TRACK_LEVEL_PANE,
+            className: TRACK_LINE_CLASS,
             color,
             weight: halfWidth * 2,
             opacity: 0.55,
@@ -4786,6 +4791,7 @@ function buildStationEnvelopeLayers(track, { live = false } = {}) {
                 localMetersToLatLng({ x: -nx, y: -ny }, origin),
             ], {
                 pane: TRACK_LEVEL_PANE,
+                className: TRACK_LINE_CLASS,
                 color,
                 weight: 2,
                 opacity: 0.9,
@@ -17889,11 +17895,12 @@ document.addEventListener('keydown', (e) => {
         return;
     }
 
-    // Map shortcuts: 3 switches between 2D and 3D, T toggles today's trams, R today's railways, K rides the
-    // cab. Skip when the user is typing into a field, has a modifier held, or
+    // Map shortcuts: 3 switches between 2D and 3D, T toggles today's trams, R today's railways, P plays and
+    // pauses the clock, K rides the cab. Skip when the user is typing into a field, has a modifier held, or
     // any modal is open.
     const target = e.target;
-    const isTyping = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+    // A switch just clicked keeps the focus, but nothing is typed into it.
+    const isTyping = target && ((target.tagName === 'INPUT' && !['checkbox', 'radio'].includes(target.type)) || target.tagName === 'TEXTAREA' || target.isContentEditable);
     if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
     const aModalOpen = document.querySelector('dialog[open]') ||
         (discardDraftModal && !discardDraftModal.classList.contains('hidden')) ||
@@ -17910,6 +17917,9 @@ document.addEventListener('keydown', (e) => {
     } else if (key === '3') {
         e.preventDefault();
         window.view3d?.toggle();
+    } else if (key === 'p' && !isStation3DMapSuspended()) {
+        e.preventDefault();
+        if (!e.repeat) document.getElementById('toggleSimPlayPause')?.click();
     } else if (key === 'k') {
         // Same entry point as the "U kabinu" button, so the two can never drift
         // apart — including its profile/terrain pre-step, which re-enters this

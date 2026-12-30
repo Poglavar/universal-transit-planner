@@ -1200,6 +1200,7 @@ body.sidebar-open .map-action-toolbar {
     box-shadow: 0 0 6px rgba(0,0,0,0.5);
     transition: width 0.14s ease, height 0.14s ease, margin 0.14s ease;
 }
+#map[data-track-lines="off"] .project-track-line { visibility: hidden; }
 #map[data-station-size="sm"] { --station-icon-px: 12px; --station-icon-border: 2px; }
 #map[data-station-size="md"] { --station-icon-px: 16px; --station-icon-border: 3px; }
 #map[data-station-size="lg"] { --station-icon-px: 24px; --station-icon-border: 3.5px; }

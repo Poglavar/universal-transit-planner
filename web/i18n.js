@@ -419,6 +419,7 @@
         'Reljef nije dostupan': 'Terrain unavailable',
         'Protok vremena': 'Time simulation',
         'Razmaci stanica (plan)': 'Station spacing',
+        'Trase na karti': 'Tracks on the map',
         'Brojke nad stanicama': 'Station demand labels',
         'Vrijeme hodanja:': 'Walking time:',
         'isklj.': 'off',

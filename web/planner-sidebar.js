@@ -170,25 +170,29 @@
   const heat = q('.heatmap-buttons');
   id('b-heat-mix').textContent=ui('Overlap','Preklapanje slojeva');
   const terrain= q('.compact-toggle-row');
-  layers.append(networks,make('div','b-rule'),row('toggleStationDistances'),row('toggleDemandLabels'),terrain,heat);
+  layers.append(networks,make('div','b-rule'),row('toggleStationDistances'),terrain,heat);
 
-  // "Map symbols" (Oznake na karti): track legend (moved from lower-left map corner),
-  // station icon size picker, and 3 selectable vehicle styles.
+  // "Map symbols" (Oznake na karti): what is drawn of the project (its tracks, the numbers above its stations),
+  // track legend, station icon size picker, and 3 selectable vehicle styles.
   const mapEl = id('map');
   const STATION_SIZE_KEY = 'utp-station-icon-size-v1';
   const VEHICLE_STYLE_KEY = 'utp-vehicle-style-v1';
+  const TRACK_LINES_KEY = 'utp-track-lines-v1';
   const VALID_STATION_SIZES = ['sm', 'md', 'lg'];
   const VALID_VEHICLE_STYLES = ['classic', 'articulated', 'sleek'];
 
   let stationIconSize = 'md';
   let vehicleStyle = 'classic';
+  const trackLinesToggle = id('toggleTrackLines');
   try {
+    trackLinesToggle.checked = localStorage.getItem(TRACK_LINES_KEY) !== 'off';
     const savedSize = localStorage.getItem(STATION_SIZE_KEY);
     if (VALID_STATION_SIZES.includes(savedSize)) stationIconSize = savedSize;
     const savedVehicle = localStorage.getItem(VEHICLE_STYLE_KEY);
     if (VALID_VEHICLE_STYLES.includes(savedVehicle)) vehicleStyle = savedVehicle;
   } catch { /* defaults apply */ }
 
+  symbols.append(row('toggleTrackLines'), row('toggleDemandLabels'), make('div', 'b-rule'));
   const trackLegendEl = id('trackLevelLegend');
   if (trackLegendEl) {
     trackLegendEl.classList.add('is-sidebar-legend');
@@ -219,6 +223,7 @@
     if (mapEl) {
       mapEl.dataset.stationSize = stationIconSize;
       mapEl.dataset.vehicleStyle = vehicleStyle;
+      mapEl.dataset.trackLines = trackLinesToggle.checked ? 'on' : 'off';
     }
     for (const btn of stationSizeBlock.querySelectorAll('[data-station-size]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.stationSize === stationIconSize));
@@ -227,6 +232,11 @@
       btn.setAttribute('aria-pressed', String(btn.dataset.vehicleStyle === vehicleStyle));
     }
   }
+
+  trackLinesToggle.addEventListener('change', () => {
+    try { localStorage.setItem(TRACK_LINES_KEY, trackLinesToggle.checked ? 'on' : 'off'); } catch { /* session only */ }
+    applyMapSymbolPrefs();
+  });
 
   stationSizeBlock.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-station-size]');
@@ -1106,14 +1116,14 @@
       networkLevel('tram') && (networkLevel('tram')===2 ? ui('Trams','Tramvaji') : ui('Tram tracks','Tramvajske pruge')),
       networkLevel('rail') && (networkLevel('rail')===2 ? ui('Trains','Vlakovi') : ui('Rail tracks','Željezničke pruge')),
       on('toggleTerrainMap') && ui('Terrain','Reljef'),
-      on('toggleStationDistances') && ui('Spacing','Razmaci'),
-      on('toggleDemandLabels') && ui('Demand labels','Brojke na karti')
+      on('toggleStationDistances') && ui('Spacing','Razmaci')
     ].filter(Boolean);
     text(groups.layers.sub,(activeLayers.length>2 ? join(activeLayers.slice(0,2))+' +'+(activeLayers.length-2) : join(activeLayers)) || ui('No active layers','Bez aktivnih slojeva'));
     const sizeLabels = { sm: ui('Small', 'Malo'), md: ui('Medium', 'Srednje'), lg: ui('Large', 'Veliko') };
     const vehicleLabels = { classic: ui('Classic', 'Klasični'), articulated: ui('Articulated', 'Zglobni'), sleek: ui('Express', 'Brzi') };
     const legendModeGrade = trackLegendEl?.querySelector('[data-mode="grade"]')?.getAttribute('aria-pressed') === 'true';
     text(groups.symbols.sub, join([
+      !trackLinesToggle.checked && ui('Tracks hidden', 'Trase skrivene'),
       legendModeGrade ? ui('Grade', 'Nagib') : ui('Structure', 'Građevine'),
       sizeLabels[stationIconSize],
       vehicleLabels[vehicleStyle],

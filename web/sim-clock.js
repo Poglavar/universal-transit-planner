@@ -184,7 +184,7 @@
         play.querySelector('path').setAttribute('d', paused ? ICONS.play : ICONS.pause);
         const label = paused ? inWords('Play', 'Pokreni') : inWords('Pause', 'Pauziraj');
         play.setAttribute('aria-label', label);
-        play.title = label;
+        play.title = `${label} (P)`;
         play.setAttribute('aria-pressed', String(!paused));
         control('timeClockDisplay').classList.toggle('is-date', Boolean(speed().secondsPerYear));
     }

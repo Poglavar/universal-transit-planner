@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures.cjs');
-const { openPlanner, waitForPlanner } = require('./planner-ui.cjs');
+const { clickRoute, openPlanner, sheet, waitForPlanner } = require('./planner-ui.cjs');
 
 const polygon = { type: 'Polygon', coordinates: [[[15.95, 45.8], [15.96, 45.8], [15.96, 45.81], [15.95, 45.8]]] };
 const tracks = [45.8, 45.81].map(lat => ({
@@ -136,6 +136,42 @@ test('legend lives in Map symbols accordion and switches Structure, Grade, and f
   await expect(key).toContainText('Prema km');
   await group.locator('summary').click();
   await expect(key).toBeHidden();
+});
+
+test('Map symbols switches the tracks and the station numbers, both on at first, and P plays and pauses the clock', async ({ page }) => {
+  await openSaved(page, '');
+  const strokes = () => page.evaluate(() => [...new Set(
+    [...document.querySelectorAll('.project-track-line')].map(el => getComputedStyle(el).visibility),
+  )]);
+  const group = page.locator('#group-symbols');
+  await group.locator('summary').click();
+  await expect(group.locator('#toggleTrackLines')).toBeChecked();
+  await expect(group.locator('#toggleDemandLabels')).toBeChecked();
+  expect(await strokes()).toEqual(['visible']);
+
+  await group.locator('label[for="toggleTrackLines"]').click();
+  await expect.poll(strokes).toEqual(['hidden']);
+  // The choice outlives a reload, and a hidden track can still be selected.
+  await page.reload();
+  await waitForPlanner(page);
+  await expect.poll(strokes).toEqual(['hidden']);
+  await clickRoute(page, 0, 0.25);
+  await expect(sheet(page)).toBeVisible();
+  await group.locator('summary').click();
+  await group.locator('label[for="toggleTrackLines"]').click();
+  await expect.poll(strokes).toEqual(['visible']);
+
+  // The switch still has the keyboard: P works all the same.
+  const paused = () => page.evaluate(() => window.simClock.isPaused());
+  const before = await paused();
+  await page.keyboard.press('p');
+  expect(await paused()).toBe(!before);
+  await page.keyboard.press('P');
+  expect(await paused()).toBe(before);
+  // A letter typed into a field is only a letter.
+  await page.evaluate(() => { const field = document.createElement('input'); field.id = 'typed'; document.body.append(field); field.focus(); });
+  await page.keyboard.press('p');
+  expect(await paused()).toBe(before);
 });
 
 test('map keeps only the basemap credit beside the scale; the gear panel lists version and every source', async ({ page }) => {
