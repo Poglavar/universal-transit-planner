@@ -10904,7 +10904,7 @@ async function fetchPlanProposalRecords(explicitProposalIds) {
     if (ids.length === 0) return { proposalIds: [], loaded: [] };
     const records = await Promise.all(ids.map(async (id) => {
         const url = consensusUrlForWalkLink(
-            `/proposals/${encodeURIComponent(id)}`,
+            `/designs/${encodeURIComponent(id)}?format=drawing`,
             `/dev-proposal-fixtures/${encodeURIComponent(id)}.json`,
         );
         try {
