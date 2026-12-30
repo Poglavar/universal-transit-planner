@@ -15169,7 +15169,21 @@ function showTrackEditPrompt(track, clickLatLng) {
     });
 }
 
+// A click on bare map only offers a "+", which fades if ignored. The gauge
+// choice opens in its place once the "+" is clicked.
 function showBareMapAddMenu(latlng) {
+    if (!projectLifecyclePolicy().canEdit || currentMode !== 'explore') return;
+    const title = ui('Start a new track here', 'Započni novu trasu ovdje');
+    showMapContextMenu(latlng, [{
+        action: 'new-track',
+        title,
+        ariaLabel: title,
+        html: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 3v12M3 9h12"/></svg>',
+        onClick: () => showGaugeMenu(latlng),
+    }], { placement: 'above', autoDismissMs: 10000 });
+}
+
+function showGaugeMenu(latlng) {
     if (!projectLifecyclePolicy().canEdit || currentMode !== 'explore') return;
     const startWithGauge = (gauge) => {
         if (!isEditingUnlocked()) setEditUnlocked(true);
@@ -15198,7 +15212,7 @@ function showBareMapAddMenu(latlng) {
             html: '🚇 1435',
             onClick: () => startWithGauge('g1435'),
         },
-    ], { placement: 'above', autoDismissMs: 10000 });
+    ], { placement: 'above' });
 }
 
 function showTrackContextMenu(track, clickLatLng) {

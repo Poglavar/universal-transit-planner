@@ -6,6 +6,7 @@
 // Draft plan UGT deep link), and Settings/Theme.
 const { test, expect } = require('./fixtures.cjs');
 const {
+  openGaugeChoice,
   openPlanner,
   plannerState,
   clickMap,
@@ -28,9 +29,7 @@ async function confirmDialog(page) {
 
 async function drawTrackViaBareMap(page, gauge, points) {
   await clickMap(page, points[0][0], points[0][1]);
-  const gaugeBtn = page.locator(`.map-ctx-btn[data-ctx-action="start-track-${gauge}"]`);
-  await expect(gaugeBtn).toBeVisible();
-  await gaugeBtn.click();
+  await (await openGaugeChoice(page, gauge)).click();
   for (let i = 1; i < points.length; i++) {
     await clickMap(page, points[i][0], points[i][1]);
   }

@@ -8,6 +8,7 @@ const {
   drag,
   drawRoute,
   nodeSpot,
+  openGaugeChoice,
   openPlanner,
   plannerState,
   sheet,
@@ -19,7 +20,7 @@ test.describe('contextual map-click editing', () => {
     await openPlanner(page);
   });
 
-  test('clicking bare map opens point catchment dialog without walk popup and shows gauge choice buttons', async ({ page }) => {
+  test('clicking bare map opens point catchment dialog without walk popup and offers a + that opens the gauge choice', async ({ page }) => {
     await clickMap(page, 0.5, 0.5);
 
     await expect(page.locator('.walk-popup-pill')).toHaveCount(0);
@@ -36,8 +37,13 @@ test.describe('contextual map-click editing', () => {
     await expect(dialog.locator('.sel-popup-btn-3d')).toHaveCount(0);
     await expect(dialog.locator('.sel-popup-btn-delete')).toHaveCount(0);
 
-    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]')).toBeVisible();
-    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]')).toBeVisible();
+    // Only the "+" is offered at first; the gauges replace it once it is clicked.
+    const offered = () => page.locator('.map-ctx-btn').evaluateAll(els => els.map(el => el.dataset.ctxAction));
+    await expect.poll(offered).toEqual(['new-track']);
+    await page.locator('.map-ctx-btn[data-ctx-action="new-track"]').click();
+    await expect.poll(offered).toEqual(['start-track-g1000', 'start-track-g1435']);
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => ({ mode: currentMode, points: currentLinePoints.length }))).toEqual({ mode: 'explore', points: 0 });
   });
 
   test('clicking bare map a second time and changing walking time while Doseg pješaka is open never hangs', async ({ page }) => {
@@ -143,9 +149,7 @@ test.describe('contextual map-click editing', () => {
 
   test('choosing a gauge on bare map places node 1 in that gauge, shows floating Undo, and draws a track without an edit bar', async ({ page }) => {
     await clickMap(page, 0.36, 0.48);
-    const start1000 = page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]');
-    await expect(start1000).toBeVisible();
-    await start1000.click();
+    await (await openGaugeChoice(page, 'g1000')).click();
 
     expect(await page.evaluate(() => currentMode)).toBe('drawLine');
     expect(await page.evaluate(() => currentLinePoints.length)).toBe(1);
@@ -291,10 +295,10 @@ test.describe('contextual map-click editing', () => {
     await expect(page.locator('.vertex-handle-preview')).toHaveCount(0);
   });
 
-  test('clicking upper-left map pans the point and gauge popup clear of the catchment dialog', async ({ page }) => {
+  test('clicking upper-left map pans the point and the gauge choice clear of the catchment dialog', async ({ page }) => {
     await clickMap(page, 0.14, 0.18);
     await expect(sheet(page)).toBeVisible();
-    await expect(page.locator('.map-ctx-pill')).toBeVisible();
+    await openGaugeChoice(page);
 
     await expect.poll(async () => page.evaluate(() => {
       const sheetRect = document.getElementById('selectionSheet').getBoundingClientRect();
@@ -346,12 +350,12 @@ test.describe('contextual map-click editing', () => {
     await expect(sheet(page).locator('.sel-popup-btn-delete')).toHaveCount(0);
     await expect(page.locator('[data-del-track-id]')).toHaveCount(0);
 
-    // Clicking bare map in Browse mode opens catchment dialog and ephemeral 10s gauge choices
+    // Clicking bare map in Browse mode opens catchment dialog and an ephemeral 10s "+"
     // (without unlocking edit until a gauge is clicked).
     await page.keyboard.press('Escape');
     await clickMap(page, 0.5, 0.65);
     await expect(sheet(page)).toBeVisible();
-    await expect(page.locator('.map-ctx-btn[data-ctx-action="start-track-g1000"]')).toBeVisible();
+    await openGaugeChoice(page);
     expect(await page.evaluate(() => isEditingUnlocked())).toBe(false);
 
     // Clicking the track in Browse mode inspects it WITHOUT Node|Station or Ukloni,
@@ -408,7 +412,7 @@ test.describe('contextual map-click editing', () => {
   test('1435 mm track drawing, canceling node 1, extending from end node, and branching onto an existing track', async ({ page }) => {
     // Cancel draft immediately after placing node 1 via × -> returns cleanly to explore with 0 tracks.
     await clickMap(page, 0.35, 0.55);
-    await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').click();
+    await (await openGaugeChoice(page, 'g1435')).click();
     expect(await page.evaluate(() => ({ mode: currentMode, pts: currentLinePoints.length, gauge: draftGauge() }))).toEqual({
       mode: 'drawLine', pts: 1, gauge: 'g1435',
     });
@@ -419,7 +423,7 @@ test.describe('contextual map-click editing', () => {
 
     // Draw a 1435 mm track and finish via Enter key.
     await clickMap(page, 0.30, 0.50);
-    await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').click();
+    await (await openGaugeChoice(page, 'g1435')).click();
     await clickMap(page, 0.50, 0.50);
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(() => ({
@@ -444,7 +448,7 @@ test.describe('contextual map-click editing', () => {
     // Branch a second 1435 mm track and snap-join its end onto the middle node
     // of the first track -> splits track 1 at the junction + adds branch = 3 tracks.
     await clickMap(page, 0.50, 0.30);
-    await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').click();
+    await (await openGaugeChoice(page, 'g1435')).click();
     const joinTarget = await nodeSpot(page, 0, 1);
     await page.mouse.move(joinTarget.x, joinTarget.y);
     await page.mouse.click(joinTarget.x, joinTarget.y);
@@ -595,8 +599,9 @@ test.describe('touch-only draw pill', () => {
     await expect(page.locator('#touchDrawPill')).toBeHidden();
     await expect(page.locator('#mapCenterTarget')).toBeHidden();
 
-    // Tap empty map -> choose 1435 mm -> touch draw pill and center target appear.
+    // Tap empty map -> "+" -> choose 1435 mm -> touch draw pill and center target appear.
     await clickMap(page, 0.5, 0.5);
+    await page.locator('.map-ctx-btn[data-ctx-action="new-track"]').tap();
     await page.locator('.map-ctx-btn[data-ctx-action="start-track-g1435"]').tap();
 
     await expect(page.locator('#touchDrawPill')).toBeVisible();

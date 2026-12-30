@@ -176,19 +176,25 @@ const barButton = (page, id) => (
     : page.locator(`[data-work-action="${id}"]`)
 );
 
-// Starts a route on the map by clicking a spot and choosing its gauge.
+// Clicks the "+" a bare-map click offers and returns the button of the given gauge it opens.
+async function openGaugeChoice(page, gauge = 'g1435') {
+  await page.locator('.map-ctx-btn[data-ctx-action="new-track"]').click();
+  const gaugeBtn = page.locator(`.map-ctx-btn[data-ctx-action="start-track-${gauge}"]`);
+  await expect(gaugeBtn).toBeVisible();
+  return gaugeBtn;
+}
+
+// Starts a route on the map by clicking a spot, its "+" and a gauge.
 async function startRoute(page, gauge = 'g1435', spot = [0.2, 0.5]) {
   await openTools(page);
   await clickMap(page, spot[0], spot[1]);
-  const startBtn = page.locator(`.map-ctx-btn[data-ctx-action="start-track-${gauge}"]`);
-  await expect(startBtn).toBeVisible();
-  await startBtn.click();
+  await (await openGaugeChoice(page, gauge)).click();
 }
 
 // The default route: three points across the middle of the map.
 const ROUTE = [[0.2, 0.5], [0.38, 0.54], [0.56, 0.5]];
 
-// Draws a route via bare-map click + inline gauge popup and finishes it with the floating ✓ button.
+// Draws a route via bare-map click, "+" and gauge choice and finishes it with the floating ✓ button.
 async function drawRoute(page, spots = ROUTE, { gauge = 'g1435', leaveEdit = false } = {}) {
   const before = (await plannerState(page)).tracks.length;
   const [first, ...rest] = spots;
@@ -246,6 +252,7 @@ module.exports = {
   drawRoute,
   mapSpot,
   nodeSpot,
+  openGaugeChoice,
   openPlanner,
   openTools,
   placeStation,
