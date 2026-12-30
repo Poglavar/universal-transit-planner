@@ -2,7 +2,7 @@
 
 // Short messages (web/messages.js): one look, in the middle of what no open panel covers.
 const { test, expect } = require('./fixtures.cjs');
-const { openPlanner } = require('./planner-ui.cjs');
+const { openPlanner, startRoute, plannerState } = require('./planner-ui.cjs');
 
 const middle = async (locator) => {
   const { x, y, width, height } = await locator.boundingBox();
@@ -44,6 +44,34 @@ test('news, errors and the cab hint look alike', async ({ page }) => {
   const news = await look({});
   expect(await look({ kind: 'cab' })).toEqual(news);
   expect((await look({ isError: true })).slice(0, 6)).toEqual(news.slice(0, 6));
+});
+
+test('while a route is drawn a click on a message goes to the map, one on its button to the button, and otherwise it copies', async ({ page }) => {
+  await openPlanner(page);
+  const show = () => page.evaluate(() => {
+    messages.clear();
+    messages.show('Doseg prikazan', { actions: [{ label: 'Gumb', onClick: () => { window.pressed = true; } }] });
+    document.querySelector('.toast').style.animation = 'none';
+  });
+  // The words of the message, away from its button.
+  const clickWords = async () => {
+    const box = await page.locator('.toast').boundingBox();
+    await page.mouse.click(box.x + 8, box.y + 8);
+  };
+  await show();
+  await clickWords();
+  await expect(page.locator('.toast[data-copied], .toast[data-copy-failed]')).toHaveCount(1);
+  expect((await plannerState(page)).mode).toBe('explore');
+
+  await startRoute(page, 'g1435', [0.2, 0.7]);
+  await show();
+  await clickWords();
+  await expect.poll(async () => (await plannerState(page)).draftPoints).toBe(2);
+  await expect(page.locator('.toast[data-copied], .toast[data-copy-failed]')).toHaveCount(0);
+  await show();
+  await page.locator('.toast-action-btn').click();
+  expect(await page.evaluate(() => window.pressed)).toBe(true);
+  expect((await plannerState(page)).draftPoints).toBe(2);
 });
 
 test('on a phone a message stands on the open menu, and inside the screen', async ({ page }) => {

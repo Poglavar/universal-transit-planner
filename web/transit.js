@@ -5326,6 +5326,7 @@ function setMode(mode) {
 
     // Clear overlays from explore mode
     catchmentRequestToken += 1;
+    window.messages.hide('catchment');
     if (catchmentLayer) { map.removeLayer(catchmentLayer); catchmentLayer = null; }
     if (catchmentMarker) { map.removeLayer(catchmentMarker); catchmentMarker = null; }
     loadingDiv.classList.add('hidden');
@@ -9531,7 +9532,8 @@ function allocateLineNumber(preferredNumber) {
 
 // action: optional { label, onClick }, or a list of them, each a button inside the message (messages.js)
 // (e.g. a shortcut to the sidebar Linije tab from delete-guard messages).
-function showToast(message, isError = false, action = null) {
+// kind: a name to take the message away by (messages.js).
+function showToast(message, isError = false, action = null, kind = '') {
     if (!message) return;
     message = I18N?.translateText(message) || message;
     const actions = [action || []].flat().map(({ label, onClick }) => ({ label: I18N?.translateText(label) || label, onClick }));
@@ -9555,12 +9557,12 @@ function showToast(message, isError = false, action = null) {
         if (!isError || !plannerBootLoadingVisible()) return;
         revealPlannerMap();
     }
-    window.messages.show(message, { isError, actions });
+    window.messages.show(message, { isError, actions, kind });
 }
 
 // Keep backward-compatible alias used throughout
-function setStatusMessage(message, isError = false, action = null) {
-    showToast(message, isError, action);
+function setStatusMessage(message, isError = false, action = null, kind = '') {
+    showToast(message, isError, action, kind);
 }
 
 // Native disabled buttons suppress click. Pointer-up still reaches the
@@ -9599,7 +9601,7 @@ function showPlannerCabHint() {
         key.textContent = hint.key;
         words.push(' ', key, ' ');
     }
-    window.messages.show([...words, hint.rest], { kind: 'cab' });
+    window.messages.show([...words, hint.rest], { kind: 'cab', lasting: true });
 }
 const hidePlannerCabHint = () => window.messages.hide('cab');
 
@@ -12687,6 +12689,7 @@ function deselectObject({ keepMode = false } = {}) {
         }
     } else if (selectedObject.type === 'catchmentPoint') {
         catchmentRequestToken += 1;
+        window.messages.hide('catchment');
         if (terrainElevationAbortController) {
             terrainElevationAbortController.abort();
             terrainElevationAbortController = null;
@@ -15529,7 +15532,7 @@ async function renderCatchmentCheckerAt(latlng) {
         keyboard: false,
     }).addTo(map);
 
-    setStatusMessage(`Računam doseg za ${walkMinutes} min hodanja...`);
+    setStatusMessage(`Računam doseg za ${walkMinutes} min hodanja...`, false, null, 'catchment');
 
     try {
         const polygonData = await fetchPedestrianCatchment(latlng.lat, latlng.lng, walkMinutes);
@@ -15541,7 +15544,7 @@ async function renderCatchmentCheckerAt(latlng) {
             interactive: false,
         }).addTo(map);
 
-        setStatusMessage(`Doseg prikazan: ${walkMinutes} min hodanja.`);
+        setStatusMessage(`Doseg prikazan: ${walkMinutes} min hodanja.`, false, null, 'catchment');
 
         const geometry = getOutermostPolygon(polygonData);
         if (geometry) {
@@ -15562,7 +15565,7 @@ async function renderCatchmentCheckerAt(latlng) {
         if (selectedObject?.type === 'catchmentPoint' && selectedObject.ref === pointRef) {
             renderSelectionSheet();
         }
-        setStatusMessage(err.message, true);
+        setStatusMessage(err.message, true, null, 'catchment');
     }
 }
 

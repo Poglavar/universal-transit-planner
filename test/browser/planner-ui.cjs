@@ -88,17 +88,31 @@ function plannerState(page) {
   }));
 }
 
+// The spot, once the map under it has come to rest and no message stands over it: outside drawing a
+// click on a message copies it, so a person waits those few seconds too.
+async function clearSpot(page, find) {
+  let spot;
+  await expect.poll(async () => {
+    const before = spot;
+    spot = await find();
+    if (!spot) return 'clear';
+    if (!before || Math.hypot(spot.x - before.x, spot.y - before.y) > 0.5) return 'moving';
+    return page.evaluate(({ x, y }) => (document.elementFromPoint(x, y)?.closest('.toast') ? 'under a message' : 'clear'), spot);
+  }, { message: 'the spot to click', timeout: 12000, intervals: [50, 100, 250] }).toBe('clear');
+  return spot;
+}
+
 // Page coordinates of a spot given as fractions of the map, checked to be bare map: a spot under
 // a panel would test the panel, not the map. A route's own hit strip counts as map.
 async function mapSpot(page, fx, fy) {
-  const spot = await page.evaluate(([x, y]) => {
+  const spot = await clearSpot(page, () => page.evaluate(([x, y]) => {
     const rect = map.getContainer().getBoundingClientRect();
     const point = { x: rect.left + rect.width * x, y: rect.top + rect.height * y };
     const element = document.elementFromPoint(point.x, point.y);
     const blockedBy = element?.closest('#mapActionToolbar, #elevationDock, #selectionSheet, .leaflet-control, .toast, .drawing-toolbar')
       || (element?.closest('#map') ? null : element);
     return { ...point, blockedBy: blockedBy ? (blockedBy.id || String(blockedBy.className) || blockedBy.tagName) : null };
-  }, [fx, fy]);
+  }, [fx, fy]));
   expect(spot.blockedBy, `map spot ${fx},${fy} is covered`).toBeNull();
   return { x: spot.x, y: spot.y };
 }
@@ -111,7 +125,7 @@ async function clickMap(page, fx, fy) {
 
 // The screen point at fraction t of a route's length, measured on screen.
 function routeSpot(page, trackIndex, t) {
-  return page.evaluate(([index, fraction]) => {
+  return clearSpot(page, () => page.evaluate(([index, fraction]) => {
     const track = project.tracks[index];
     const rect = map.getContainer().getBoundingClientRect();
     const points = track.latlngs.map(latlng => map.latLngToContainerPoint(latlng));
@@ -128,24 +142,24 @@ function routeSpot(page, trackIndex, t) {
       remaining -= lengths[i];
     }
     return null;
-  }, [trackIndex, t]);
+  }, [trackIndex, t]));
 }
 
 // The screen point of a route's node.
 function nodeSpot(page, trackIndex, vertexIndex) {
-  return page.evaluate(([index, vertex]) => {
+  return clearSpot(page, () => page.evaluate(([index, vertex]) => {
     const rect = map.getContainer().getBoundingClientRect();
     const point = map.latLngToContainerPoint(project.tracks[index].latlngs[vertex]);
     return { x: rect.left + point.x, y: rect.top + point.y };
-  }, [trackIndex, vertexIndex]);
+  }, [trackIndex, vertexIndex]));
 }
 
 function stationSpot(page, stationIndex) {
-  return page.evaluate(index => {
+  return clearSpot(page, () => page.evaluate(index => {
     const rect = map.getContainer().getBoundingClientRect();
     const point = map.latLngToContainerPoint(project.stations[index].latlng);
     return { x: rect.left + point.x, y: rect.top + point.y };
-  }, stationIndex);
+  }, stationIndex));
 }
 
 async function drag(page, from, to, steps = 8) {

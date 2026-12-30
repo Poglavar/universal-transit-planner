@@ -99,14 +99,14 @@
 
     // content: text, or a list of texts and elements. Messages carry link parameters, server errors and
     // names typed by other people, so a text is never markup.
-    // actions: a button for each { label, onClick }; kind: a name to take the message away by.
-    function show(content, { isError = false, actions = [], kind = '' } = {}) {
+    // actions: a button for each { label, onClick }; kind: a name to take the message away by; a new
+    // one takes the place of the last of its kind. lasting: something to be learnt, stays longer.
+    function show(content, { isError = false, actions = [], kind = '', lasting = false } = {}) {
         if (kind) hide(kind);
         const message = document.createElement('div');
         message.className = 'toast';
         message.classList.toggle('toast-error', isError);
-        // Something to be pressed or learnt stays longer.
-        const isLong = Boolean(actions.length || kind);
+        const isLong = Boolean(actions.length || lasting);
         message.classList.toggle('is-long', isLong);
         if (kind) message.dataset.kind = kind;
         const plainText = extractPlainText(content);

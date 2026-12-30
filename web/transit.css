@@ -342,6 +342,9 @@ body.sidebar-open .map-action-toolbar {
     cursor: copy;
     animation: toast-in 0.25s ease, toast-out 0.3s ease var(--toast-stays) forwards;
 }
+/* While a route is drawn or edited the click is meant for the map under the message: only the
+   message's own buttons take it. */
+body:has(#map.is-worked-on) .toast { pointer-events: none; }
 .toast:focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
