@@ -204,14 +204,7 @@
 
   symbols.append(row('toggleTrackLines'), row('toggleDemandLabels'), row('toggle3dLines'), row('toggle3dStationNames'), make('div', 'b-rule'));
   const trackLegendEl = id('trackLevelLegend');
-  if (trackLegendEl) {
-    trackLegendEl.classList.add('is-sidebar-legend');
-    const legendToggle = trackLegendEl.querySelector('.track-level-legend-toggle');
-    if (legendToggle) legendToggle.hidden = true;
-    const legendKey = id('trackLevelKey');
-    if (legendKey) legendKey.hidden = false;
-    symbols.append(trackLegendEl);
-  }
+  symbols.append(trackLegendEl);
 
   const stationSizeBlock = make('div', 'b-symbols-block');
   stationSizeBlock.innerHTML = `<span class="b-symbols-label">${ui('Station icon size', 'Veličina oznaka stanica')}</span>
@@ -1126,7 +1119,7 @@
     text(groups.layers.sub,(activeLayers.length>2 ? join(activeLayers.slice(0,2))+' +'+(activeLayers.length-2) : join(activeLayers)) || ui('No active layers','Bez aktivnih slojeva'));
     const sizeLabels = { sm: ui('Small', 'Malo'), md: ui('Medium', 'Srednje'), lg: ui('Large', 'Veliko') };
     const vehicleLabels = { classic: ui('Classic', 'Klasični'), articulated: ui('Articulated', 'Zglobni'), sleek: ui('Express', 'Brzi') };
-    const legendModeGrade = trackLegendEl?.querySelector('[data-mode="grade"]')?.getAttribute('aria-pressed') === 'true';
+    const legendModeGrade = trackLegendEl.querySelector('[data-mode="grade"]')?.getAttribute('aria-pressed') === 'true';
     text(groups.symbols.sub, join([
       !trackLinesToggle.checked && ui('Tracks hidden', 'Trase skrivene'),
       legendModeGrade ? ui('Grade', 'Nagib') : ui('Structure', 'Građevine'),
@@ -1161,4 +1154,6 @@
   }).observe(draw,{attributes:true,attributeFilter:['class']});
   for(const el of [projectBox,pointStats]) new MutationObserver(sync).observe(el,{attributes:true,attributeFilter:['class']});
   sync();
+  q('.controls-wait').remove();
+  root.removeAttribute('aria-busy');
 })();

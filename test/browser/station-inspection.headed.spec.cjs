@@ -1,5 +1,5 @@
 const { test, expect } = require('./fixtures.cjs');
-const { clickRoute, openPlanner, sheet, waitForPlanner } = require('./planner-ui.cjs');
+const { mockPlannerApi, clickRoute, openPlanner, sheet, waitForPlanner } = require('./planner-ui.cjs');
 
 const polygon = { type: 'Polygon', coordinates: [[[15.95, 45.8], [15.96, 45.8], [15.96, 45.81], [15.95, 45.8]]] };
 const tracks = [45.8, 45.81].map(lat => ({
@@ -116,6 +116,26 @@ test('chainage opens like the structures: beside the heights, with a link of its
   await expect(page.locator('#civilObjectsTitle')).toHaveText('Objekti na mreži');
   await expect(rows).toHaveCount(0);
   expect(new URL(page.url()).searchParams.get('structures')).toBe('1');
+});
+
+test('until the side panel is put together only a spinner stands in it, and on a phone the map is free', async ({ page }) => {
+  await mockPlannerApi(page);
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/planner-sidebar.js*', async route => { await held; await route.continue(); });
+  await page.goto('/transit.html?new=1&lang=hr', { waitUntil: 'commit' });
+  await page.waitForFunction(() => typeof renderTrackLevelLegend === 'function');
+  await expect(page.locator('#controls')).toBeVisible();
+  await expect(page.locator('.controls-wait')).toBeVisible();
+  expect(await page.evaluate(() => [...document.querySelectorAll('#controls *, #trackLevelLegend')]
+    .filter(part => part.checkVisibility({ visibilityProperty: true })).map(part => part.className))).toEqual(['ui-spinner ui-spinner--lg controls-wait']);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect(page.locator('#controls')).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  release();
+  await expect(page.locator('#tabDraw')).toBeVisible();
+  await expect(page.locator('.controls-wait')).toHaveCount(0);
+  await expect(page.locator('#controls')).not.toHaveAttribute('aria-busy');
 });
 
 test('legend lives in Map symbols accordion and switches Structure, Grade, and flip direction', async ({ page }) => {

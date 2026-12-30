@@ -4480,20 +4480,12 @@ function getTrackLevelColor(level) {
 
 const trackLevelLegend = document.getElementById('trackLevelLegend');
 
-function setTrackLegendExpanded(expanded) {
-    const button = trackLevelLegend.querySelector('.track-level-legend-toggle');
-    button.setAttribute('aria-expanded', String(expanded));
-    button.title = expanded ? ui('Hide legend', 'Sakrij legendu') : ui('Show legend', 'Prikaži legendu');
-    button.setAttribute('aria-label', button.title);
-    document.getElementById('trackLevelKey').hidden = !expanded;
-}
-
 function renderTrackLevelLegend() {
     const gradeMode = trackDisplayMode === 'grade';
     const maxPct = GAUGES[normalizeGauge(project.tracks?.[0]?.gauge)].maxInclinePct;
     const { bandColor, GRADE_BANDS } = window.__gradeView;
-    // Keep the controls in place: a keyboard user's focus and the disclosure
-    // survive changing the colours or reversing the direction.
+    // Keep the controls in place: a keyboard user's focus survives changing
+    // the colours or reversing the direction.
     for (const button of trackLevelLegend.querySelectorAll('[data-mode]')) {
         button.setAttribute('aria-pressed', String(button.dataset.mode === trackDisplayMode));
     }
@@ -4545,15 +4537,8 @@ function setGradeViewFlipped(flipped) {
 }
 
 function addTrackLevelLegend() {
-    if (!trackLevelLegend) return;
-    setTrackLegendExpanded(true);
     renderTrackLevelLegend();
     trackLevelLegend.addEventListener('click', (event) => {
-        const toggle = event.target.closest('.track-level-legend-toggle');
-        if (toggle) {
-            setTrackLegendExpanded(toggle.getAttribute('aria-expanded') !== 'true');
-            return;
-        }
         const modeButton = event.target.closest('[data-mode]');
         if (modeButton) { setTrackDisplayMode(modeButton.dataset.mode); return; }
         if (event.target.closest('[data-flip]')) setGradeViewFlipped(!gradeViewFlipped);
@@ -4570,7 +4555,6 @@ L.control.scale({
     updateWhenIdle: false,
 }).addTo(map);
 
-// Leaflet prepends bottom controls, so the legend opens above the scale.
 addTrackLevelLegend();
 
 // Restore the user's snap clearances (dock ⚙) before any strip drag happens.

@@ -39,7 +39,7 @@
     <link rel="icon"
         href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23007bff'/%3E%3Ccircle cx='32' cy='32' r='14' fill='white' fill-opacity='0.9'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff4d4d'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-    <link rel="stylesheet" href="transit.css?v=20261230-2">
+    <link rel="stylesheet" href="transit.css?v=20261230-3">
     <link rel="stylesheet" href="planner-grade/civil-objects.css?v=20261226-1">
     <link rel="stylesheet" href="leaderboard-dialog.css?v=20261226-1">
     <!-- Station3D's shell styles, here rather than left to vendor/station3d/loader.js:
@@ -71,7 +71,9 @@
     </dialog>
     <div id="controlsScrim" class="hidden" aria-hidden="true"></div>
 
-    <div id="controls">
+    <!-- Busy until planner-sidebar.js has put its parts in their places. -->
+    <div id="controls" aria-busy="true">
+        <span class="ui-spinner ui-spinner--lg controls-wait" aria-hidden="true"></span>
         <div class="nav-row">
             <a href="leaderboard.html" id="leaderboardNavLink" class="nav-pill" aria-haspopup="dialog" aria-controls="leaderboardDialog"
                 data-requires-capability="persistence">Ljestvica</a>
@@ -190,6 +192,24 @@
                 </span>
                 <span class="compact-toggle-label">Brojke nad stanicama</span>
             </label>
+        </div>
+
+        <!-- How the tracks are coloured on the map, and the switch between the two ways. -->
+        <div id="trackLevelLegend" class="track-level-legend is-sidebar-legend">
+            <div id="trackLevelKey">
+                <button type="button" class="track-level-legend-flip" data-flip title="Promijeni smjer čitanja" hidden></button>
+                <div class="track-level-legend-rows"></div>
+            </div>
+            <div class="track-level-legend-header">
+                <div class="track-level-legend-modes" role="group" aria-label="Prikaz trase">
+                    <button type="button" data-mode="structure" aria-label="Građevine" title="Građevine">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h20M4 4v3m4-3v3m4-3v3m4-3v3m4-3v3M3 19V10h18v9M6 19a6 7 0 0 1 12 0"/></svg>
+                    </button>
+                    <button type="button" data-mode="grade" aria-label="Nagib" title="Nagib">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18V7L3 19Zm0-6 13-9m-5 0h5v5"/></svg>
+                    </button>
+                </div>
+            </div>
         </div>
 
         <!-- Walk-time controls -->
@@ -523,26 +543,6 @@
         <dl class="section-figures" data-section="figures"></dl>
         <button type="button" class="map-card-btn is-primary" data-section="build"></button>
     </section>
-    <!-- Leaflet moves this control into the lower left of the map. -->
-    <div id="trackLevelLegend" class="track-level-legend">
-        <div id="trackLevelKey">
-            <button type="button" class="track-level-legend-flip" data-flip title="Promijeni smjer čitanja" hidden></button>
-            <div class="track-level-legend-rows"></div>
-        </div>
-        <div class="track-level-legend-header">
-            <div class="track-level-legend-modes" role="group" aria-label="Prikaz trase">
-                <button type="button" data-mode="structure" aria-label="Građevine" title="Građevine">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7h20M4 4v3m4-3v3m4-3v3m4-3v3m4-3v3M3 19V10h18v9M6 19a6 7 0 0 1 12 0"/></svg>
-                </button>
-                <button type="button" data-mode="grade" aria-label="Nagib" title="Nagib">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18V7L3 19Zm0-6 13-9m-5 0h5v5"/></svg>
-                </button>
-            </div>
-            <button type="button" class="track-level-legend-toggle" aria-controls="trackLevelKey" aria-expanded="true">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-            </button>
-        </div>
-    </div>
     <div id="terrainMapLegend" class="terrain-map-legend hidden" aria-hidden="true"
         data-requires-capability="terrain">
         <strong>Reljef · m n. m.</strong>
@@ -789,7 +789,7 @@
     <script src="demand-models.js?v=20261224-15"></script>
     <script src="planned-network.js?v=20261224-16"></script>
     <script src="budget-game.js?v=20261224-16"></script>
-    <script src="transit.js?v=20261230-2"></script>
+    <script src="transit.js?v=20261230-3"></script>
     <script src="section-picker.js?v=20261226-1"></script>
     <script src="works-progress.js?v=20261224-15"></script>
     <script src="game-replay.js?v=20261225-1"></script>
@@ -803,7 +803,7 @@
          The dependency-free facade still defers the renderer graph until use. -->
     <script src="station3d-planner.js?v=20261230-1"></script>
     <script src="vendor/station3d/loader.js"></script>
-    <script src="planner-sidebar.js?v=20261230-2"></script>
+    <script src="planner-sidebar.js?v=20261230-3"></script>
 </body>
 
 </html>

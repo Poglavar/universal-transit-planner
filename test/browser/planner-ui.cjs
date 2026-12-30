@@ -265,6 +265,7 @@ module.exports = {
   drag,
   drawRoute,
   mapSpot,
+  mockPlannerApi,
   nodeSpot,
   openGaugeChoice,
   openPlanner,
