@@ -226,7 +226,7 @@ test('local terrain configuration declares source identity', () => {
     assert.deepEqual(zagreb.providers.terrain, ['best-available', 'dgu-dtm-20m']);
     assert.equal(zagreb.station3d.worldProfile.terrain.source, 'dgu-dtm-20m');
     assert.equal(zagreb.station3d.worldProfile.terrain.detail.source, 'best-available');
-    assert.equal(zagreb.station3d.loadingScreen.logoUrl, 'city-pack/zagreb-prijevoz-logo.svg');
+    assert.equal(zagreb.station3d.loadingScreen.logoUrl, 'city-pack/zagreb-3d-logo.svg');
     assert.ok(zagreb.attributions.some(attribution => attribution.name === 'Državna geodetska uprava'));
 });
 

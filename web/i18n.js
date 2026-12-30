@@ -521,7 +521,7 @@
         'Doseg isključen.': 'Catchment disabled.',
         'Visina nedostupna': 'Elevation unavailable',
         'Pokušajte ponovno': 'Try again',
-        'Prikaži kartu': 'Show map',
+        'Natrag': 'Back',
         'Učitavam okolinu…': 'Loading surroundings…',
         'Postavi cijene': 'Set prices',
         'Lokalne cijene gradnje': 'Local construction prices',

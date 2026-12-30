@@ -34,7 +34,21 @@
         return LIVE_NETWORK_CABS.has((params.get('cab') || '').trim());
     }
 
-    const api = { isStation3DDeepLink, ST3D_MODES, LIVE_NETWORK_CABS };
+    // The loading screen's "Natrag". Other sites open these links, so back is the
+    // page the reader came from, not this planner's map: the page before it in
+    // this tab, or, in a tab of its own (a browser lets a page close one that
+    // holds nothing else), the tab underneath. stay: neither happened.
+    const LEAVE_WAIT_MS = { back: 3000, close: 400 };
+    function leaveStation3DDeepLink(win, stay) {
+        const way = win.history.length > 1 ? 'back' : 'close';
+        if (way === 'back') win.history.back();
+        else win.close();
+        const timer = win.setTimeout(stay, LEAVE_WAIT_MS[way]);
+        win.addEventListener('pagehide', () => win.clearTimeout(timer), { once: true });
+        return way;
+    }
+
+    const api = { isStation3DDeepLink, leaveStation3DDeepLink, ST3D_MODES, LIVE_NETWORK_CABS };
     if (typeof module === 'object' && module.exports) module.exports = api;
     root.__station3dDeepLink = api;
 }(typeof globalThis !== 'undefined' ? globalThis : this));

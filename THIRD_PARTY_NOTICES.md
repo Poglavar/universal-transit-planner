@@ -66,7 +66,7 @@ deployment from the storeys or floor area the permit states, or from published
 renders.
 
 `city-packs/zagreb/zagreb-logo.svg` and
-`city-packs/zagreb/zagreb-prijevoz-logo.svg` are project-authored media created
+`city-packs/zagreb/zagreb-3d-logo.svg` are project-authored media created
 by the project maintainer and released under the repository's MIT licence. The
 first brands the planner shell; the second brands its Station3D loading screen.
 

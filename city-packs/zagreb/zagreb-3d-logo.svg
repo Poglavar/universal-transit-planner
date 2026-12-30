@@ -1,0 +1,25 @@
+<!-- Product-authored Zagreb 3D loading-screen wordmark. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 240" role="img" aria-labelledby="title desc">
+  <title id="title">Zagreb 3D</title>
+  <desc id="desc">Four city blocks seen from above, one with a red roof, beside the Zagreb 3D wordmark.</desc>
+  <g transform="translate(18 20)">
+    <rect width="200" height="200" rx="48" fill="#0ea5e9"/>
+    <path d="M100 90 180 130 100 170 20 130Z" fill="#0369a1"/>
+    <path d="M72 37 100 51v76l-28-14Z" fill="#e2e8f0"/>
+    <path d="M100 51 128 37v76l-28 14Z" fill="#94a3b8"/>
+    <path d="M100 23 128 37 100 51 72 37Z" fill="#f8fafc"/>
+    <path d="M38 94 66 108v36l-28-14Z" fill="#bae6fd"/>
+    <path d="M66 108 94 94v36l-28 14Z" fill="#38bdf8"/>
+    <path d="M66 80 94 94 66 108 38 94Z" fill="#f0f9ff"/>
+    <path d="M106 74 134 88v56l-28-14Z" fill="#1e4b6e"/>
+    <path d="M134 88 162 74v56l-28 14Z" fill="#0f2942"/>
+    <path d="M134 60 162 74 134 88 106 74Z" fill="#facc15"/>
+    <path d="M72 127 100 141v20l-28-14Z" fill="#fef3c7"/>
+    <path d="M100 141 128 127v20l-28 14Z" fill="#fcd9a4"/>
+    <path d="M100 113 128 127 100 141 72 127Z" fill="#dc2626"/>
+  </g>
+  <g transform="translate(252 54)" font-family="Inter, Montserrat, Arial, sans-serif" font-weight="800">
+    <text x="0" y="46" fill="#f8fafc" font-size="60" letter-spacing="-1">ZAGREB</text>
+    <text x="-3" y="134" fill="#38bdf8" font-size="104" letter-spacing="-2">3D</text>
+  </g>
+</svg>
