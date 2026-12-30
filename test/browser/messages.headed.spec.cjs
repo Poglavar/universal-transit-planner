@@ -103,17 +103,39 @@ test('the side panel keeps one margin all round, and the cards stand in the midd
   }
 });
 
-test('the clock goes away to its sun or moon, comes back, and is found as it was left', async ({ page }) => {
+test('the clock is one icon with the day on its rim, and opens the time and the speed', async ({ page }) => {
   await openPlanner(page);
-  const panel = page.locator('#simPanel');
   const toggle = page.locator('#simPanelToggle');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  const { width, height } = await panel.boundingBox();
+  const sheet = page.locator('#simPanelSheet');
+  const { width, height } = await page.locator('#simPanel').boundingBox();
   expect([width, height]).toEqual([40, 40]);
-  near(await middle(page.locator('#skyBody')), ...Object.values(await middle(panel)));
-  await page.reload();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(sheet).toBeHidden();
+  // Noon stands above and midnight below; the sun gives way to the moon, and both to a pause.
+  const dial = hour => page.evaluate(async at => {
+    simClock.setPaused(false);
+    simClock.setSimHour(at);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const dot = document.querySelector('.sim-dial-hour').getBoundingClientRect();
+    const rim = document.getElementById('simPanel').getBoundingClientRect();
+    return { above: dot.top + dot.height / 2 < rim.top + rim.height / 2, icons: [...document.querySelectorAll('.sim-dial-icon')].filter(icon => icon.checkVisibility()).map(icon => icon.classList[1]) };
+  }, hour);
+  expect(await dial(12)).toEqual({ above: true, icons: ['sim-dial-sun'] });
+  expect(await dial(0)).toEqual({ above: false, icons: ['sim-dial-moon'] });
+  await page.keyboard.press('p');
+  await expect(page.locator('.sim-dial-paused')).toBeVisible();
+  await expect(page.locator('.sim-dial-moon')).toBeHidden();
+
   await toggle.click();
-  await expect(page.locator('#toggleSimPlayPause')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('#simTimeRange').fill(String(9 * 60 + 30));
+  await expect(page.locator('#timeClockDisplay')).toHaveText('09:30');
+  await page.locator('#simSpeedUp').click();
+  await expect(page.locator('#simSpeedLabel')).toHaveText('16×');
+  await page.locator('#toggleSimPlayPause').click();
+  expect(await page.evaluate(() => simClock.isPaused())).toBe(false);
+  // While years pass there is a date and no hour to choose.
+  await page.evaluate(() => simClock.playYears());
+  await expect(page.locator('#simTimeRange')).toBeHidden();
+  await toggle.press('Escape');
+  await expect(sheet).toBeHidden();
 });

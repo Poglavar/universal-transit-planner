@@ -285,9 +285,10 @@ for (const width of [320, 360, 375, 390]) {
     await page.evaluate(() => { setSidebarOpen(false); document.getElementById('undoMapAction').classList.remove('hidden'); });
     await in3D(page).click();
     await told(page);
-    for (const clock of ['open', 'put away']) {
+    for (const clock of ['closed', 'open']) {
+      if (clock === 'open') await page.locator('#simPanelToggle').click();
       const boxes = [];
-      for (const id of ['#simPanel', '#mapViewSwitch', '#undoMapAction', '#toggleControls']) boxes.push({ id, ...await page.locator(id).boundingBox() });
+      for (const id of [clock === 'open' ? '#simPanelSheet' : '#simPanel', '#mapViewSwitch', '#undoMapAction', '#toggleControls']) boxes.push({ id, ...await page.locator(id).boundingBox() });
       for (const box of boxes) {
         expect(box.x, box.id).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width, box.id).toBeLessThanOrEqual(width);
@@ -296,13 +297,8 @@ for (const width of [320, 360, 375, 390]) {
           expect(apart, `${box.id} and ${other.id}, clock ${clock}`).toBe(true);
         }
       }
-      // The switch stands beside the menu button, or under it where the open clock leaves no room.
       const [, choice, , menu] = boxes;
-      if (clock === 'open' && width < 370) {
-        expect(choice.y).toBeGreaterThanOrEqual(menu.y + menu.height);
-        expect(choice.x + choice.width).toBeCloseTo(menu.x + menu.width, 0);
-      } else expect(choice.y).toBeCloseTo(menu.y, 0);
-      if (clock === 'open') await page.locator('#simPanelToggle').click();
+      expect(choice.y).toBeCloseTo(menu.y, 0);
     }
   });
 }
@@ -395,12 +391,12 @@ test('station names and coloured lines are switched in 3D, and the flat map keep
   await expect(page.locator('#toggle3dLines')).not.toBeChecked();
 });
 
-test('the clock and its sky are written only when they change, so that 3D beside them can rest', async ({ page }) => {
+test('the clock and its dial are written only when they change, so that 3D beside them can rest', async ({ page }) => {
   await openSaved(page);
   const writes = act => page.evaluate(async run => {
     let count = 0;
     const seen = new MutationObserver(records => { count += records.length; });
-    for (const id of ['timeClockDisplay', 'skyStrip']) seen.observe(document.getElementById(id), { attributes: true, childList: true, subtree: true });
+    for (const id of ['timeClockDisplay', 'simPanel']) seen.observe(document.getElementById(id), { attributes: true, childList: true, subtree: true });
     if (run) simClock.setSimHour(simClock.getSimHour() + 3);
     await new Promise(resolve => setTimeout(resolve, 500));
     seen.disconnect();

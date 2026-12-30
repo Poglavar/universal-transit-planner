@@ -2,7 +2,7 @@
 // trains), and the calendar of the game. One play button and one row of speeds run both. The first speeds are for
 // watching trains through a day, and the calendar stands still. At the others years pass; at the two fastest no
 // vehicle could be followed, so they leave the map, and with them the work of moving them and their passengers.
-// Fares do not depend on them. The panel is #simPanel; the Play tab names the speeds too.
+// Fares do not depend on them. The icon that opens its controls is #simPanel; the Play tab names the speeds too.
 
 (function () {
     'use strict';
@@ -126,7 +126,7 @@
     function bindTimeDisplay() {
         const display = document.getElementById('timeClockDisplay');
         if (!display) return;
-        display.title = 'Klikni za promjenu vremena (HH:MM)';
+        display.title = inWords('Click to type a time (HH:MM)', 'Klikni za promjenu vremena (HH:MM)');
         display.addEventListener('click', () => {
             // dataset.editing is also read by transit.js's per-frame clock
             // refresh to avoid clobbering the input while it's focused.
@@ -178,7 +178,7 @@
     function updatePanel() {
         const play = control('toggleSimPlayPause');
         if (!play) return;
-        control('simSpeedLabel').textContent = speedLabel().replace('/', '\n/'); // two short lines in a quarter of the row
+        control('simSpeedLabel').textContent = speedLabel();
         control('simSpeedDown').disabled = speedIndex === 0;
         control('simSpeedUp').disabled = speedIndex === SPEEDS.length - 1;
         play.querySelector('path').setAttribute('d', paused ? ICONS.play : ICONS.pause);
@@ -186,25 +186,31 @@
         play.setAttribute('aria-label', label);
         play.title = `${label} (P)`;
         play.setAttribute('aria-pressed', String(!paused));
-        control('timeClockDisplay').classList.toggle('is-date', Boolean(speed().secondsPerYear));
+        control('simPanel').classList.toggle('is-paused', paused);
+        // While years pass the clock shows a date, and there is no hour to choose.
+        control('simTimeRange').hidden = Boolean(speed().secondsPerYear);
     }
 
-    // The panel put away to its sun or moon, as it was left.
-    const COLLAPSED_KEY = 'transit.clockCollapsed';
-    function setCollapsed(collapsed) {
-        const toggle = control('simPanelToggle');
-        control('simPanel').classList.toggle('is-collapsed', collapsed);
-        toggle.setAttribute('aria-expanded', String(!collapsed));
-        const label = collapsed ? inWords('Show the clock and speed', 'Prikaži sat i brzinu') : inWords('Collapse the clock', 'Smanji sat');
-        toggle.setAttribute('aria-label', label);
-        toggle.title = label;
-        try { localStorage.setItem(COLLAPSED_KEY, collapsed ? 'yes' : 'no'); } catch (_) { /* no storage: open next time */ }
+    function setOpen(open) {
+        control('simPanelSheet').hidden = !open;
+        control('simPanelToggle').setAttribute('aria-expanded', String(open));
     }
-    const wasCollapsed = () => { try { return localStorage.getItem(COLLAPSED_KEY) === 'yes'; } catch (_) { return false; } };
 
     function bindUI() {
-        control('simPanelToggle').addEventListener('click', () => setCollapsed(!control('simPanel').classList.contains('is-collapsed')));
-        setCollapsed(wasCollapsed());
+        const toggle = control('simPanelToggle');
+        const range = control('simTimeRange');
+        toggle.title = inWords('Time and speed', 'Vrijeme i brzina');
+        toggle.setAttribute('aria-label', toggle.title);
+        range.setAttribute('aria-label', inWords('Time of day', 'Doba dana'));
+        toggle.addEventListener('click', () => setOpen(control('simPanelSheet').hidden));
+        // Escape while an hour is typed only leaves the field.
+        control('simPanel').addEventListener('keydown', event => {
+            if (event.key !== 'Escape' || event.defaultPrevented || control('simPanelSheet').hidden) return;
+            event.preventDefault();
+            setOpen(false);
+            toggle.focus();
+        });
+        range.addEventListener('input', () => setSimHour(Number(range.value) / 60));
         control('simSpeedDown').addEventListener('click', () => setSpeed(speedIndex - 1));
         control('simSpeedUp').addEventListener('click', () => setSpeed(speedIndex + 1));
         control('toggleSimPlayPause').addEventListener('click', () => setPaused(!paused));

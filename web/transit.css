@@ -1273,152 +1273,150 @@ body.is-exporting #infoModal,
 body.is-exporting #saveModal {
     display: none !important;
 }
-/* ─── Sim Panel (floating top-left clock + speed controls) ─────────── */
+/* ─── Clock (top left): one icon, which opens the time and the speed ─── */
 .sim-panel {
+    --sun: #f59e0b;
+    --control-height: 32px;
     position: fixed;
     top: 10px;
     left: 10px;
     z-index: 1100;
-    width: 176px;
-    background: rgba(15, 23, 42, 0.45);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border-radius: 16px;
-    overflow: hidden;
+    width: 40px;
+    height: 40px;
     user-select: none;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.15);
 }
 /* Upper-left selection panels (station, route, line, train, point catchment)
-   anchor to the same top-left corner and cover the simulation clock cleanly. */
+   anchor to the same top-left corner and cover the clock cleanly. */
 body:has(#selectionSheet:not(.hidden)) .sim-panel { display: none; }
-.sim-panel .sky-strip {
+.sim-dial {
     position: relative;
-    height: 36px;
-    margin-bottom: 0;
-    border-radius: 0;
-}
-/* Its corner puts the panel away; put away, the sun or moon is all of it and opens it again. */
-.sim-panel-toggle {
-    position: absolute;
-    inset: 0 0 0 auto;
-    z-index: 2;
     display: grid;
     place-items: center;
-    width: 36px;
+    width: 100%;
+    height: 100%;
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: 0;
-    background: none;
+    border-radius: 50%;
+    background: var(--surface-elevated);
+    color: var(--text-secondary);
+    box-shadow: var(--shadow-md);
     cursor: pointer;
 }
-.sim-panel-toggle:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
-.sim-panel-toggle svg {
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: #fff;
-    stroke-width: 2.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+.sim-dial:hover:not(:disabled) { background: var(--surface-control-hover); }
+.sim-dial svg { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.sim-dial-icon { width: 55%; height: 55%; stroke-width: 2; }
+.sim-dial-sun { color: var(--sun); }
+/* The sun by day, the moon at night, and two bars while time stands still. */
+.sim-panel.is-night .sim-dial-sun,
+.sim-panel:not(.is-night) .sim-dial-moon,
+.sim-panel.is-paused :is(.sim-dial-sun, .sim-dial-moon),
+.sim-panel:not(.is-paused) .sim-dial-paused { display: none; }
+/* The rim: transit.js sets --day-rise and --day-length in minutes, and --day-angle from midnight, which is below. */
+.sim-dial-rim { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 2.4; }
+.sim-dial .sim-dial-rim circle { stroke-linecap: butt; }
+.sim-dial-night { stroke: var(--border-strong); }
+.sim-dial-day {
+    stroke: var(--sun);
+    stroke-dasharray: var(--day-length, 0) 1440;
+    stroke-dashoffset: calc(-1 * var(--day-rise, 0));
 }
-.sim-panel.is-collapsed { width: 40px; border-radius: 12px; }
-.sim-panel.is-collapsed .sky-strip { height: 40px; }
-.sim-panel.is-collapsed :is(.sim-panel-row, .time-clock-display, .sim-panel-toggle svg) { display: none; }
-.sim-panel.is-collapsed .sim-panel-toggle { width: 100%; }
-.sim-panel.is-collapsed .sky-body {
-    top: 50%;
-    left: 50%;
-    width: 20px;
-    height: 20px;
-    transform: translate(-50%, -50%);
+.sim-dial-hour {
+    fill: var(--text-primary);
+    stroke: var(--surface-elevated);
+    stroke-width: 1;
+    transform-origin: 20px 20px;
+    transform: rotate(var(--day-angle, 0deg));
 }
-.sim-panel-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    color: rgba(255, 255, 255, 0.9);
-}
-/* The editable hour floats directly over the animated sky without a chip. Its
-   two-sided shadow remains legible against both daylight and the night sky,
-   while leaving the sun/moon visible underneath. */
-.sim-panel .sky-strip .time-clock-display {
+.sim-sheet {
     position: absolute;
-    inset: 0;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    font-size: 0.98rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    color: #fff;
-    cursor: pointer;
-    background: transparent;
-    text-shadow:
-        0 1px 3px rgba(0, 0, 0, 0.95),
-        0 0 5px rgba(0, 0, 0, 0.72);
+    top: calc(100% + 8px);
+    left: 0;
+    display: grid;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 216px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-default);
+    border-radius: 12px;
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-md);
 }
+.sim-sheet[hidden], .sim-time-range[hidden] { display: none; }
+.sim-sheet-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.time-clock-display {
+    font-size: 1.15rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+/* A year and a month in place of the hour. */
+.sim-sheet:has(.sim-time-range[hidden]) .time-clock-display { font-size: 0.86rem; line-height: 1.2; cursor: default; }
 /* The hour while it is typed (sim-clock.js). */
 .time-clock-input {
     box-sizing: content-box;
     width: 56px;
     padding: 0 4px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
+    border: 1px solid var(--border-strong);
     border-radius: 4px;
-    background: rgba(15, 23, 42, 0.85);
+    background: var(--surface-control);
     color: inherit;
     font: inherit;
-    text-align: center;
+}
+/* The day against the night, drawn as wide as the knob's centre goes. */
+.sim-time-range {
+    --knob: 18px;
+    --rise: calc(var(--day-rise, 0) / 1440 * 100%);
+    --set: calc((var(--day-rise, 0) + var(--day-length, 0)) / 1440 * 100%);
+    appearance: none;
+    width: 100%;
+    height: 24px;
+    margin: 0;
+    background: linear-gradient(to right, var(--border-strong) var(--rise), var(--sun) var(--rise), var(--sun) var(--set), var(--border-strong) var(--set)) center / calc(100% - var(--knob)) 6px no-repeat;
+    cursor: pointer;
+}
+.sim-time-range::-webkit-slider-runnable-track { background: none; }
+.sim-time-range::-moz-range-track { background: none; }
+.sim-time-range::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--knob);
+    height: var(--knob);
+    border: 2px solid var(--surface-elevated);
+    border-radius: 50%;
+    background: var(--text-primary);
+}
+.sim-time-range::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--knob);
+    height: var(--knob);
+    border: 2px solid var(--surface-elevated);
+    border-radius: 50%;
+    background: var(--text-primary);
 }
 .sim-clock-btn {
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(255, 255, 255, 0.55);
-    color: #fff;
-    /* The global `select, button` rule adds margin-top:5px, which under
-       align-items:center pushes the buttons 2.5px below the digits. */
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: var(--control-height);
     margin: 0;
-    width: 100%;
-    height: 28px;
-    border-radius: 6px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     padding: 0;
-    line-height: 1;
+    border: 1px solid var(--border-default);
+    border-radius: 8px;
+    background: var(--surface-control);
+    color: var(--text-primary);
+    cursor: pointer;
 }
-.sim-clock-btn:disabled {
-    opacity: 0.45;
-    cursor: default;
-}
-.sim-clock-btn svg {
-    width: 16px;
-    height: 16px;
-    fill: currentColor;
-}
-.sim-panel .sky-strip .time-clock-display.is-date { font-size: 0.86rem; }
-.sim-clock-btn:hover {
-    background: #1d4ed8;
-    border-color: #bfdbfe;
-}
+.sim-clock-btn:hover:not(:disabled) { background: var(--surface-control-hover); }
+.sim-clock-btn:disabled { opacity: 0.45; cursor: default; }
+.sim-clock-btn svg { width: 18px; height: 18px; fill: currentColor; }
 /* Green starts the time, amber stops it. */
-.sim-panel-row .sim-clock-play { background: #15803d; border-color: #4ade80; }
-.sim-panel-row .sim-clock-play:hover { background: #166534; }
-.sim-panel-row .sim-clock-play[aria-pressed="true"] { background: #b45309; border-color: #fbbf24; }
-.sim-panel-row .sim-clock-play[aria-pressed="true"]:hover { background: #92400e; }
-.sim-clock-speed {
-    text-align: center;
-    font-size: 0.8rem;
-    font-weight: 700;
-    line-height: 1.15;
-    white-space: pre;
-}
+.sim-clock-play { background: #15803d; border-color: #4ade80; color: #fff; }
+.sim-clock-play:hover:not(:disabled) { background: #166534; }
+.sim-clock-play[aria-pressed="true"] { background: #b45309; border-color: #fbbf24; }
+.sim-clock-play[aria-pressed="true"]:hover:not(:disabled) { background: #92400e; }
+.sim-clock-speed { font-size: 0.95rem; font-weight: 700; white-space: nowrap; }
 
 .train-marker {
     width: 44px;
@@ -3049,28 +3047,6 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     color: #fff;
 }
 
-/* --- Sky animation --- */
-.sky-strip {
-    position: relative;
-    width: 100%;
-    height: 48px;
-    border-radius: 8px;
-    overflow: hidden;
-    margin-bottom: 8px;
-    background: #0f172a;
-    transition: background 2s linear;
-}
-.sky-body {
-    position: absolute;
-    left: calc(var(--sky-across, 0.5) * 100%);
-    top: calc((100% - 14px) * (1 - var(--sky-height, 1)));
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    transform: translate(-50%, 50%);
-    transition: box-shadow 2s linear;
-    pointer-events: none;
-}
 /* Revenue floats independently at the top centre of the visible map and stays absent until earned. */
 .time-clock-revenue-hud {
     position: fixed;
@@ -3263,26 +3239,15 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
         max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
         padding: 16px;
     }
-    /* Sim panel: compact for mobile */
+    /* The clock: room for a finger, and its sheet clear of undo beside it. */
     .sim-panel {
-        width: 216px;
-        min-width: 0;
-        left: calc(10px + env(safe-area-inset-left, 0px));
+        --control-height: 44px;
         top: calc(var(--visual-viewport-top) + 10px + env(safe-area-inset-top, 0px));
-        position: fixed;
+        left: calc(10px + env(safe-area-inset-left, 0px));
+        width: 48px;
+        height: 48px;
     }
-    .sim-panel .sky-strip {
-        position: relative;
-        height: 36px;
-        opacity: 1;
-    }
-    .sim-panel-toggle { width: 44px; }
-    .sim-panel.is-collapsed { width: 48px; }
-    .sim-panel.is-collapsed .sky-strip { height: 48px; }
-    .sim-panel-row { padding: 6px 10px; gap: 6px; position: relative; z-index: 1; }
-    .sim-panel .sky-strip .time-clock-display { font-size: 1rem; }
-    .sim-clock-btn { height: 44px; }
-    .sim-clock-btn svg { width: 20px; height: 20px; }
+    .sim-sheet { width: min(216px, 100vw - 132px); }
     /* A phone's menu and the structures sheet cover the map controls. */
     body.objects-panel-open .track-level-legend:not(.is-sidebar-legend) { display: none; }
     body:not(.work-bar-open):has(#selectionSheet:not(.hidden)) :is(#toggleControls.floating, .toast[data-kind="cab"]) { display: none; }
@@ -3322,7 +3287,7 @@ body:has(#selectionSheet:not(.hidden) .sel-revenue) .time-clock-revenue-hud { di
     .modal-btn-confirm:hover { background: var(--action-primary); }
     .modal-btn-danger:hover { background: var(--action-danger); }
     .popup-icon-btn:hover:not(:disabled) { background: var(--surface-control); }
-    .sim-clock-btn:hover { background: rgba(15, 23, 42, 0.88); }
+    .sim-clock-btn:hover:not(:disabled, .sim-clock-play) { background: var(--surface-control); }
     .sel-popup-btn:hover:not(:disabled) { background: #f1f5f9; }
     .sel-popup-btn.sel-popup-btn-delete:hover:not(:disabled) { background: #fff; }
     .sel-popup-btn-add-line:hover { background: #16a34a !important; }
@@ -3622,21 +3587,9 @@ body.objects-panel-open .elevation-dock {
 @keyframes view-3d-wait { from { opacity: 0; } to { opacity: 1; } }
 .view-3d.is-waiting[data-size="window"]::after { --spinner-size: 28px; --spinner-border: 3px; }
 /* A phone has no room for undo between the clock and the menu button too: it goes under the
-   switch. On the narrowest the open clock leaves none for the switch either, and all of it goes
-   under the menu button. */
+   switch. */
 @media (max-width: 450px) {
     .map-action-toolbar { flex-direction: column; align-items: flex-end; }
-}
-@media (max-width: 385px) {
-    .sim-panel:not(.is-collapsed) { width: 200px; }
-}
-@media (max-width: 369px) {
-    /* It changes places at once: sliding there, it would cross the menu button. */
-    .map-action-toolbar { transition: none; }
-    body:not(.work-bar-open):has(.sim-panel:not(.is-collapsed)) .map-action-toolbar {
-        top: calc(var(--visual-viewport-top) + 66px + env(safe-area-inset-top));
-        right: calc(var(--visual-viewport-right) + 10px);
-    }
 }
 /* Trains are boarded on the flat map. */
 body.is-3d .toast[data-kind="cab"] { display: none; }

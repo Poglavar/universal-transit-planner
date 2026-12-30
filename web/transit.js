@@ -779,7 +779,7 @@ function isStation3DMapSuspended() {
 
 function refreshTransitMapAfter3D() {
     updateRevenueDisplay();
-    updateSkyAnimation();
+    updateDayDial();
     if (toggleDemandLabelsInput?.checked) updateDemandLabels();
     else clearDemandLabels();
     for (const line of animatedLines) {
@@ -19106,95 +19106,36 @@ function formatSimTime(hour) {
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
 }
 
-// Sky gradient keyframes: [hour, topColor, bottomColor]
-const SKY_PALETTE = [
-    [ 0,  '#0a0a1a', '#0f172a'],  // midnight
-    [ 5,  '#1e1b4b', '#312e81'],  // pre-dawn
-    [ 6,  '#7c3aed', '#f97316'],  // sunrise
-    [ 7,  '#f97316', '#fbbf24'],  // golden hour
-    [ 9,  '#0ea5e9', '#bae6fd'],  // morning
-    [12,  '#0284c7', '#7dd3fc'],  // noon
-    [16,  '#0ea5e9', '#bae6fd'],  // afternoon
-    [18,  '#f97316', '#fbbf24'],  // sunset
-    [19,  '#7c3aed', '#f97316'],  // dusk
-    [20,  '#1e1b4b', '#312e81'],  // twilight
-    [22,  '#0a0a1a', '#0f172a'],  // night
-    [24,  '#0a0a1a', '#0f172a'],  // midnight
-];
+// The dial last drawn: its minute, and the day and place its sunrise is for.
+let shownDial = '';
 
-function lerpColor(a, b, t) {
-    const r = c => parseInt(c.slice(1, 3), 16);
-    const g = c => parseInt(c.slice(3, 5), 16);
-    const bl = c => parseInt(c.slice(5, 7), 16);
-    const mix = (ca, cb) => Math.round(r(ca) + (r(cb) - r(ca)) * t).toString(16).padStart(2, '0')
-                          + Math.round(g(ca) + (g(cb) - g(ca)) * t).toString(16).padStart(2, '0')
-                          + Math.round(bl(ca) + (bl(cb) - bl(ca)) * t).toString(16).padStart(2, '0');
-    return '#' + mix(a, b);
-}
-
-function getSkyColors(hour) {
-    for (let i = 0; i < SKY_PALETTE.length - 1; i++) {
-        const [h0, top0, bot0] = SKY_PALETTE[i];
-        const [h1, top1, bot1] = SKY_PALETTE[i + 1];
-        if (hour >= h0 && hour <= h1) {
-            const t = (hour - h0) / (h1 - h0);
-            return { top: lerpColor(top0, top1, t), bottom: lerpColor(bot0, bot1, t) };
-        }
-    }
-    return { top: '#0a0a1a', bottom: '#0f172a' };
-}
-
-// The sky last painted: its minute, and the day and place its sunrise is for.
-let shownSky = '';
-
-function updateSkyAnimation() {
+// The clock's icon: a sun or a moon, the arc of the day's light and the hour on its rim, and the slider under it.
+function updateDayDial() {
     if (isStation3DMapSuspended()) return;
-    const strip = document.getElementById('skyStrip');
-    const body  = document.getElementById('skyBody');
-    if (!strip || !body) return;
+    const panel = document.getElementById('simPanel');
+    if (!panel) return;
     // Called on every frame, but a minute moves it by less than a pixel. Working out the sunrise and
     // writing styles each time took a tenth of the processor, with the clock stopped too, and made the
     // 3D city in the same page lay itself out again before each of its frames.
     const at = map?.getCenter?.();
-    const sky = [Math.floor(simHour * 60), new Date().toDateString(), at?.lat.toFixed(1), at?.lng.toFixed(1)].join();
-    if (sky === shownSky) return;
-    shownSky = sky;
-    // How far across the strip, and how high in it, both of 1.
-    const place = (across) => {
-        body.style.setProperty('--sky-across', across);
-        body.style.setProperty('--sky-height', Math.sin(Math.PI * across));
-    };
-
-    const hour = simHour;
+    const minute = Math.floor(simHour * 60);
+    const dial = [minute, new Date().toDateString(), at?.lat.toFixed(1), at?.lng.toFixed(1)].join();
+    if (dial === shownDial) return;
+    shownDial = dial;
     const daylight = window.Daylight?.solarWindow?.(
         new Date(),
         Number(at?.lat) || DEFAULT_MAP_CENTER[0],
         Number(at?.lng) || DEFAULT_MAP_CENTER[1],
         CITY_CONFIG.timezone || 'UTC',
     );
-    const paletteHour = window.Daylight?.paletteHour?.(hour, daylight) ?? hour;
-    const { top, bottom } = getSkyColors(paletteHour);
-    strip.style.background = `linear-gradient(to bottom, ${top}, ${bottom})`;
-
-    const SUN_RISE = Number(daylight?.sunriseHour) || 6;
-    const SUN_SET = Number(daylight?.sunsetHour) || 18;
-    const MOON_RISE = SUN_SET;
-    const MOON_SET = SUN_RISE + 24;
-
-    // Sun: arc from left at sunrise to right at sunset
-    if (hour >= SUN_RISE && hour <= SUN_SET) {
-        place((hour - SUN_RISE) / (SUN_SET - SUN_RISE));
-        body.style.background = 'radial-gradient(circle, #fff8 20%, #fbbf24 55%, transparent 100%)';
-        body.style.boxShadow  = '0 0 10px 5px rgba(251,191,36,0.55)';
-        body.style.opacity = '1';
-    } else {
-        // Moon: arc left-to-right like the sun (east to west)
-        const moonHour = hour >= MOON_RISE ? hour : hour + 24;
-        place((moonHour - MOON_RISE) / (MOON_SET - MOON_RISE));
-        body.style.background = 'radial-gradient(circle, #e2e8f0 30%, #94a3b8 70%, transparent 100%)';
-        body.style.boxShadow  = '0 0 8px 3px rgba(148,163,184,0.4)';
-        body.style.opacity = '1';
-    }
+    const sunrise = Math.round((Number(daylight?.sunriseHour) || 6) * 60);
+    const sunset = Math.round((Number(daylight?.sunsetHour) || 18) * 60);
+    panel.style.setProperty('--day-rise', sunrise);
+    panel.style.setProperty('--day-length', sunset - sunrise);
+    panel.style.setProperty('--day-angle', `${minute / 4}deg`);
+    panel.classList.toggle('is-night', minute < sunrise || minute >= sunset);
+    const range = document.getElementById('simTimeRange');
+    if (!range.matches(':active')) range.value = minute;
 }
 
 // Passengers give up and leave if they wait longer than this many sim-hours.
@@ -19497,7 +19438,7 @@ function updateDemandClock(timestamp) {
             const shown = window.simClock.showsDate() ? gameDateLabel(budgetDay()) : formatSimTime(simHour);
             if (demandClockDisplay.textContent !== shown) demandClockDisplay.textContent = shown;
         }
-        updateSkyAnimation();
+        updateDayDial();
     }
 
     // Accumulate passengers at a lower frequency than rendering

@@ -538,20 +538,6 @@
 :root[data-resolved-theme="dark"] .track-level-legend-swatch {
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
-:root[data-resolved-theme="dark"] .sim-panel {
-    background: var(--surface-elevated);
-    border-color: var(--border-default);
-    color: var(--text-primary);
-    box-shadow: var(--shadow-md);
-}
-:root[data-resolved-theme="dark"] .sim-panel-row button:not(.sim-clock-play) {
-    background: var(--surface-control);
-    color: var(--text-primary);
-    border-color: var(--border-default);
-}
-:root[data-resolved-theme="dark"] .sim-panel-row button:not(.sim-clock-play):hover {
-    background: var(--surface-control-hover);
-}
 :root[data-resolved-theme="dark"] .leaflet-bottom.leaflet-left {
     --map-mark-ink: #e2e8f0;
     --map-mark-halo: rgba(2, 6, 23, 0.95);

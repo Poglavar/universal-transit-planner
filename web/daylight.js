@@ -1,4 +1,4 @@
-// Date- and location-aware sunrise/sunset for the map's compact sky clock.
+// Date- and location-aware sunrise/sunset for the dial of the map's clock.
 // UMD keeps it usable from the classic planner and directly testable in Node.
 (function (root, factory) {
     const api = factory();
@@ -93,31 +93,8 @@
         };
     }
 
-    // Map a seasonally varying day onto the palette's canonical
-    // sunrise=06:00, noon=12:00, sunset=18:00 clock.
-    function paletteHour(hour, window) {
-        const value = ((Number(hour) % 24) + 24) % 24;
-        const sunrise = Number(window?.sunriseHour);
-        const noon = Number(window?.solarNoonHour);
-        const sunset = Number(window?.sunsetHour);
-        if (![sunrise, noon, sunset].every(Number.isFinite)
-            || !(sunrise < noon && noon < sunset)) {
-            return value;
-        }
-        if (value >= sunrise && value <= noon) {
-            return 6 + ((value - sunrise) / (noon - sunrise)) * 6;
-        }
-        if (value > noon && value <= sunset) {
-            return 12 + ((value - noon) / (sunset - noon)) * 6;
-        }
-        const nightHour = value < sunrise ? value + 24 : value;
-        const canonical = 18 + ((nightHour - sunset) / (sunrise + 24 - sunset)) * 12;
-        return canonical >= 24 ? canonical - 24 : canonical;
-    }
-
     return {
         DEFAULT_TIME_ZONE,
         solarWindow,
-        paletteHour,
     };
 }));
