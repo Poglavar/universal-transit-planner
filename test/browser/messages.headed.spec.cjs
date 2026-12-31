@@ -138,12 +138,16 @@ test('the clock is one icon with the day on its rim, and opens the time and the 
   await expect(page.locator('#simTimeRange')).toBeHidden();
   await toggle.press('Escape');
   await expect(sheet).toBeHidden();
-  // Play stands in the middle and the way out at the upper right, as in every other panel.
+  // Play stands in the middle with the speed over it and the day below, and the way out is at the upper right.
+  await page.evaluate(() => simClock.setSpeed(1));
   await toggle.click();
   const middle = async selector => { const box = await page.locator(selector).boundingBox(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
-  const [panel, play, close, slower] = await Promise.all(['#simPanelSheet', '#toggleSimPlayPause', '#closeSimPanel', '#simSpeedDown'].map(middle));
+  const [panel, play, close, slower, speed, day] = await Promise.all(['#simPanelSheet', '#toggleSimPlayPause', '#closeSimPanel', '#simSpeedDown', '#simSpeedLabel', '#simTimeRange'].map(middle));
   expect(Math.abs(play.x - panel.x)).toBeLessThan(1);
   expect(play.y).toBe(slower.y);
+  expect(Math.abs(speed.x - play.x)).toBeLessThan(1);
+  expect(speed.y).toBeLessThan(play.y);
+  expect(day.y).toBeGreaterThan(play.y);
   expect(close.x).toBeGreaterThan(panel.x);
   expect(close.y).toBeLessThan(panel.y);
   await page.locator('#closeSimPanel').click();
