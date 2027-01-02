@@ -9665,13 +9665,16 @@ function getNetworkErrorMessage(url) {
 
 // The API answers 429 or 503 with Retry-After when it is busy and has not
 // started the work. Asks again after that wait, unless it is a long one.
+// 502 means it is restarting, which takes a few seconds: the wait starts at two and doubles.
 const BUSY_RETRIES = 4;
 const BUSY_MAX_WAIT_S = 15;
+const RESTART_WAIT_S = 2;
 async function fetchWhenFree(url, init = {}) {
     for (let attempt = 0; ; attempt += 1) {
         const response = await fetch(url, init);
-        const waitS = Number(response.headers.get('Retry-After'));
-        if (![429, 503].includes(response.status) || attempt >= BUSY_RETRIES
+        const waitS = response.status === 502 ? Math.min(BUSY_MAX_WAIT_S, RESTART_WAIT_S * 2 ** attempt)
+            : Number(response.headers.get('Retry-After'));
+        if (![429, 502, 503].includes(response.status) || attempt >= BUSY_RETRIES
             || !(waitS > 0) || waitS > BUSY_MAX_WAIT_S) return response;
         // Spread out, so that many waiting stations do not all return at once.
         await new Promise(resolve => setTimeout(resolve, waitS * 1000 * (1 + Math.random())));

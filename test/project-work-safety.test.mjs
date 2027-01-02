@@ -187,13 +187,13 @@ test('only the parcel clicked last is shown, and closing the panel ends the look
     assert.deepEqual(shown, ['second']);
 });
 
-test('a busy server is asked again after its wait; other refusals are final', async () => {
+test('a busy or restarting server is asked again after a wait; other refusals are final', async () => {
     const answers = [];
     const waits = [];
     let asked = 0;
     const reply = (status, retryAfter = null) => ({ status, ok: status === 200, headers: { get: () => retryAfter } });
     const context = vm.createContext({
-        Math: { random: () => 0 }, setTimeout: (done, ms) => { waits.push(ms); done(); },
+        Math: { random: () => 0, min: Math.min }, setTimeout: (done, ms) => { waits.push(ms); done(); },
         fetch: async () => { asked += 1; return answers.shift(); },
     });
     vm.runInContext(source.match(/^const BUSY_RETRIES[\s\S]*?(?=^async function fetchWhenFree)/m)[0]
@@ -208,6 +208,7 @@ test('a busy server is asked again after its wait; other refusals are final', as
     assert.deepEqual(await ask(reply(429, '3000')), { status: 429, asked: 1, waits: [] });
     assert.deepEqual(await ask(reply(503)), { status: 503, asked: 1, waits: [] });
     assert.deepEqual(await ask(reply(400, '2')), { status: 400, asked: 1, waits: [] });
+    assert.deepEqual(await ask(reply(502), reply(502), reply(200)), { status: 200, asked: 3, waits: [2000, 4000] }, 'a restarting server');
     assert.equal((await ask(...Array(9).fill(reply(503, '1')))).asked, 5);
 });
 
